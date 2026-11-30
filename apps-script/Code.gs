@@ -854,7 +854,7 @@ function val_(v) {
 
 // ───────── التحديث التلقائي من GitHub ─────────
 // كل 10 دقايق السكريبت بيشوف apps-script/Code.gs و appsscript.json على فرع main في GitHub.
-// لو اتغيّروا: بيحطهم مكان القديم (من غير ما يلمس Usage.gs ولا أي ملف تاني)، يعمل نسخة جديدة،
+// لو اتغيّروا: بيحطهم مكان القديم (ملف السكريبت ده بس + الـ manifest، من غير ما يلمس أي ملف تاني)، يعمل نسخة جديدة،
 // ويحدّث نفس النشر (اللينك مبيتغيّرش). محتاج «Google Apps Script API» يكون ON من
 // https://script.google.com/home/usersettings — والتشغيل لأول مرة: الدالة enableAutoUpdate.
 const GH_RAW = 'https://raw.githubusercontent.com/ekotb55-code/modaqqeq-shifts/main/apps-script/';
@@ -893,13 +893,16 @@ function selfUpdate() {
       return t ? JSON.parse(t) : {};
     };
     const cur = call('get', API + '/content');
+    // ملف السكريبت ده نفسه: اسمه ممكن يكون «Code» أو «الرمز» (لو جوجل بالعربي)، فبندوّر عليه بمحتواه
+    const isMain = function (f) { return f.type === 'SERVER_JS' && (/function sendNotifications_\(/.test(f.source || '') || f.name === 'Code' || f.name === 'الرمز'); };
+    const mains = (cur.files || []).filter(isMain);
+    if (mains.length !== 1) return selfLog_(false, 'مش لاقي ملف السكريبت الأساسي (لقيت ' + mains.length + ')');
     const files = (cur.files || []).map(function (f) {
       const out = { name: f.name, type: f.type, source: f.source };
-      if (f.name === 'Code' && f.type === 'SERVER_JS') out.source = codeText;
+      if (f === mains[0]) out.source = codeText;
       if (f.name === 'appsscript' && f.type === 'JSON') out.source = manText;
       return out;
     });
-    if (!files.some(function (f) { return f.name === 'Code'; })) return selfLog_(false, 'مفيش ملف اسمه Code في المشروع');
     call('put', API + '/content', { files: files });
     const v = call('post', API + '/versions', { description: 'GitHub ' + Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm') });
     call('put', API + '/deployments/' + DEPLOY_ID, { deploymentConfig: { versionNumber: v.versionNumber, manifestFileName: 'appsscript', description: 'تحديث تلقائي من GitHub' } });
