@@ -9,7 +9,9 @@
     "https://www.googleapis.com/auth/spreadsheets",
     "https://www.googleapis.com/auth/datastore",
     "https://www.googleapis.com/auth/firebase.messaging",
-    "https://www.googleapis.com/auth/cloud-platform"
+    "https://www.googleapis.com/auth/cloud-platform",
+    "https://www.googleapis.com/auth/script.projects",
+    "https://www.googleapis.com/auth/script.deployments"
   ],
   "webapp": {
     "executeAs": "USER_DEPLOYING",

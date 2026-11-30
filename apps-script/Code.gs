@@ -41,6 +41,7 @@ function setup() {
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('tick').timeBased().everyMinutes(1).create();
   ScriptApp.newTrigger('cleanup').timeBased().everyDays(1).atHour(4).create();
+  ScriptApp.newTrigger('selfUpdate').timeBased().everyMinutes(10).create();
 
   // نتأكد إن السكريبت قادر يقرا قاعدة البيانات ويبعت إشعارات
   const r1 = req_('get', FS + '/users?pageSize=1');
@@ -848,4 +849,71 @@ function val_(v) {
   if ('arrayValue' in v) return ((v.arrayValue && v.arrayValue.values) || []).map(val_);
   if ('mapValue' in v) return fields_(v.mapValue);
   return null;
+}
+
+
+// ───────── التحديث التلقائي من GitHub ─────────
+// كل 10 دقايق السكريبت بيشوف apps-script/Code.gs و appsscript.json على فرع main في GitHub.
+// لو اتغيّروا: بيحطهم مكان القديم (من غير ما يلمس Usage.gs ولا أي ملف تاني)، يعمل نسخة جديدة،
+// ويحدّث نفس النشر (اللينك مبيتغيّرش). محتاج «Google Apps Script API» يكون ON من
+// https://script.google.com/home/usersettings — والتشغيل لأول مرة: الدالة enableAutoUpdate.
+const GH_RAW = 'https://raw.githubusercontent.com/ekotb55-code/modaqqeq-shifts/main/apps-script/';
+const DEPLOY_ID = 'AKfycbwOUayDsXPiUJPCXfE6JQWzMfKdWXbaDHNbvKv7qhrEkzcGSLHervdq5NzDZirfFg'; // نفس اللينك اللي في التطبيقات
+
+function enableAutoUpdate() {
+  const has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'selfUpdate'; });
+  if (!has) ScriptApp.newTrigger('selfUpdate').timeBased().everyMinutes(10).create();
+  PropertiesService.getScriptProperties().deleteProperty('SELF_HASH'); // أول مرة: نحدّث على طول
+  const r = selfUpdate();
+  Logger.log(r.ok ? '✅ التحديث التلقائي شغال. ' + (r.msg || '') : '❌ ' + r.msg);
+}
+
+function selfUpdate() {
+  const props = PropertiesService.getScriptProperties();
+  try {
+    const bust = '?t=' + Date.now();
+    const code = UrlFetchApp.fetch(GH_RAW + 'Code.gs' + bust, { muteHttpExceptions: true });
+    const man = UrlFetchApp.fetch(GH_RAW + 'appsscript.json' + bust, { muteHttpExceptions: true });
+    if (code.getResponseCode() !== 200 || man.getResponseCode() !== 200) return selfLog_(false, 'مقدرناش نقرا GitHub (' + code.getResponseCode() + ')');
+    const codeText = code.getContentText(), manText = man.getContentText();
+    // حماية: ميتحطش ملف ناقص أو مش سكريبتنا
+    if (codeText.length < 5000 || codeText.indexOf('function selfUpdate') < 0) return selfLog_(false, 'الملف على GitHub شكله ناقص · متحدّثش');
+    JSON.parse(manText);
+    const hash = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, codeText + '\n' + manText, Utilities.Charset.UTF_8));
+    if (props.getProperty('SELF_HASH') === hash) return { ok: true, msg: 'مفيش جديد' };
+
+    const API = 'https://script.googleapis.com/v1/projects/' + ScriptApp.getScriptId();
+    const h = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+    const call = function (method, url, body) {
+      const o = { method: method, headers: h, muteHttpExceptions: true, contentType: 'application/json' };
+      if (body) o.payload = JSON.stringify(body);
+      const r = UrlFetchApp.fetch(url, o);
+      const t = r.getContentText();
+      if (r.getResponseCode() >= 300) throw new Error(r.getResponseCode() + ' ' + t.slice(0, 400));
+      return t ? JSON.parse(t) : {};
+    };
+    const cur = call('get', API + '/content');
+    const files = (cur.files || []).map(function (f) {
+      const out = { name: f.name, type: f.type, source: f.source };
+      if (f.name === 'Code' && f.type === 'SERVER_JS') out.source = codeText;
+      if (f.name === 'appsscript' && f.type === 'JSON') out.source = manText;
+      return out;
+    });
+    if (!files.some(function (f) { return f.name === 'Code'; })) return selfLog_(false, 'مفيش ملف اسمه Code في المشروع');
+    call('put', API + '/content', { files: files });
+    const v = call('post', API + '/versions', { description: 'GitHub ' + Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm') });
+    call('put', API + '/deployments/' + DEPLOY_ID, { deploymentConfig: { versionNumber: v.versionNumber, manifestFileName: 'appsscript', description: 'تحديث تلقائي من GitHub' } });
+    props.setProperty('SELF_HASH', hash);
+    return selfLog_(true, 'اتحدّث للنسخة ' + v.versionNumber);
+  } catch (e) {
+    const m = String(e.message || e);
+    if (/has not been used|disabled|SERVICE_DISABLED|User has not enabled the Apps Script API/i.test(m))
+      return selfLog_(false, 'فعّل «Google Apps Script API» من https://script.google.com/home/usersettings وجرّب تاني · ' + m.slice(0, 200));
+    return selfLog_(false, m.slice(0, 300));
+  }
+}
+function selfLog_(ok, msg) {
+  console.log('selfUpdate: ' + msg);
+  PropertiesService.getScriptProperties().setProperty('SELF_LAST', Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm') + ' · ' + msg);
+  return { ok: ok, msg: msg };
 }
