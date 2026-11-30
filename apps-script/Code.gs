@@ -249,6 +249,11 @@ function doPost(e) {
     if (body.action === 'purchase') return json_(purchase_(body));
     if (body.action === 'pimage') return json_(purImage_(body));
     if (body.action === 'pstores') return json_(purStores_(body));
+    if (body.action === 'posShops') return json_(posShops_(body));
+    if (body.action === 'posFind') return json_(posFind_(body));
+    if (body.action === 'posLink') return json_(posLink_(body));
+    if (body.action === 'posPick') return json_(posPick_(body));
+    if (body.action === 'posSheet') return json_(posSheet_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -817,6 +822,207 @@ function getImg_(body) {
     if (file.isTrashed()) return { ok: false, error: 'deleted' };
     return { ok: true, data: 'data:' + (file.getMimeType() || 'image/jpeg') + ';base64,' + Utilities.base64Encode(file.getBlob().getBytes()) };
   } catch (err) { return { ok: false, error: 'deleted' }; }
+}
+
+// ───────── حساب صاحب المحل في البدر (سيستم البيع) ─────────
+// صاحب المحل ليه حساب عميل في البدر بتاع كل محل من محلاته. بيختاره مرة من Owners (posLink)، والسيرفر بيدخل البدر
+// بأكونت المحل اللي في تاب «ربط برامج البيع» بشيت «دليل الموظفين» (قراية بس) ويجيب «كشف حساب العميل».
+// الباسوردات بتفضل هنا على السيرفر ومبتنزلش على أي موبايل.
+function posSS_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('STAFF_SHEET');
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { /* اتشال أو اتغيّر: ندوّر تاني */ } }
+  const it = DriveApp.searchFiles("title = 'دليل الموظفين' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false");
+  if (!it.hasNext()) throw new Error('nosheet');
+  const f = it.next();
+  props.setProperty('STAFF_SHEET', f.getId());
+  return SpreadsheetApp.openById(f.getId());
+}
+// المحلات اللي ليها بدر: الاسم واللينك والأكونت (متخزنة نص ساعة)
+function posConns_() {
+  const cache = CacheService.getScriptCache();
+  const c = cache.get('posConns');
+  if (c) return JSON.parse(c);
+  const sh = posSS_().getSheetByName('ربط برامج البيع');
+  if (!sh || sh.getLastRow() < 2) return [];
+  const v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
+  const m = {}; v[0].forEach(function (h, i) { m[String(h).trim()] = i; });
+  const g = function (r, k) { return k in m ? String(r[m[k]] || '').trim() : ''; };
+  const list = v.slice(1).map(function (r) { return { name: g(r, 'الفرع'), url: g(r, 'رابط البرنامج'), user: g(r, 'اسم المستخدم'), pass: g(r, 'كلمة السر') }; })
+    .filter(function (x) { return x.name && /^https?:\/\//.test(x.url) && x.user && x.pass; });
+  cache.put('posConns', JSON.stringify(list), 1800);
+  return list;
+}
+function posKey_(s) { return normShop_(s).replace(/^فرع/, ''); }
+// المحل في الورديات ← البدر بتاعه. لو صاحب المحل اختار الصف بنفسه (posName) ده اللي بيمشي،
+// غير كده بالاسم (اسم المشتريات أو اسم المحل): الأول نفس الاسم بالظبط، وبعدين لو اسم واحد بس جوه التاني
+// (زي «الحوامدية» و«فرع الحوامدية»)
+function posConnFor_(shop) {
+  const conns = posConns_();
+  if (shop.posName) return conns.filter(function (c) { return posKey_(c.name) === posKey_(shop.posName); })[0] || null;
+  const keys = [shop.purchasesName, shop.name].filter(Boolean).map(posKey_).filter(Boolean);
+  for (let i = 0; i < keys.length; i++) {
+    const hit = conns.filter(function (c) { return posKey_(c.name) === keys[i]; })[0];
+    if (hit) return hit;
+  }
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const near = conns.filter(function (c) { const n = posKey_(c.name); return n.length > 2 && k.length > 2 && (n.indexOf(k) >= 0 || k.indexOf(n) >= 0); });
+    const names = near.map(function (c) { return posKey_(c.name); }).filter(function (x, j, a) { return a.indexOf(x) === j; });
+    if (names.length === 1) return near[0];
+  }
+  return null;
+}
+function posBase_(c) { return c.url.split('?')[0].replace(/[^\/]*$/, ''); }
+// طلب بالكوكيز اللي معانا، وبنمشي ورا التحويلات بإيدنا علشان نلم الكوكيز
+function posFetch_(jar, url, form) {
+  for (let i = 0; i < 8; i++) {
+    const opt = { method: form ? 'post' : 'get', followRedirects: false, muteHttpExceptions: true, headers: { Cookie: Object.keys(jar).map(function (k) { return k + '=' + jar[k]; }).join('; ') } };
+    if (form) opt.payload = form;
+    const r = UrlFetchApp.fetch(url, opt);
+    const h = r.getAllHeaders();
+    let sc = h['Set-Cookie'] || h['set-cookie'] || [];
+    if (!Array.isArray(sc)) sc = [sc];
+    sc.forEach(function (x) { const p = String(x).split(';')[0]; const k = p.indexOf('='); if (k > 0) jar[p.slice(0, k).trim()] = p.slice(k + 1); });
+    const code = r.getResponseCode();
+    if (code >= 300 && code < 400) {
+      const loc = h.Location || h.location;
+      url = /^https?:/.test(loc) ? loc : url.replace(/^(https?:\/\/[^\/]+).*$/, '$1') + (loc.charAt(0) === '/' ? loc : '/' + loc);
+      form = null; continue;
+    }
+    return { code: code, url: url, text: r.getContentText() };
+  }
+  throw new Error('redirects');
+}
+// دخول البدر (الصفحات القديمة + صفحات tools الجديدة)، والكوكيز بتتحفظ 20 دقيقة
+function posLogin_(c) {
+  const base = posBase_(c), jar = {};
+  const r = posFetch_(jar, base + 'logincheck.php', { username: c.user, password: c.pass, lang: 'ar' });
+  if (!(Number(r.text) > 0)) throw new Error('poslogin');
+  const idx = posFetch_(jar, base + 'index.php');
+  const m = idx.text.match(/tools\?user_id=([^&"']+)&(?:amp;)?shop_id=([^&"']+)/);
+  if (m) posFetch_(jar, base + 'tools/?user_id=' + m[1] + '&shop_id=' + m[2] + '&language=ar&type=0&id=&url=purchase.index');
+  CacheService.getScriptCache().put('posJar:' + md5_(base + c.user), JSON.stringify(jar), 1200);
+  return jar;
+}
+function posGet_(c, path) {
+  const base = posBase_(c);
+  const ck = CacheService.getScriptCache().get('posJar:' + md5_(base + c.user));
+  let jar = ck ? JSON.parse(ck) : posLogin_(c);
+  let r = posFetch_(jar, base + path);
+  if (/\/login(\.php)?(\?|$)/.test(r.url) || /id="loginform"/.test(r.text)) { jar = posLogin_(c); r = posFetch_(jar, base + path); }
+  return r.text;
+}
+function posText_(h) {
+  return String(h).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+}
+function posAccess_(d) {
+  const a = purAccess_(d.idToken);
+  if (a.error) return a;
+  const ur = req_('get', FS + '/users/' + a.uid);
+  a.linked = (ur.code === 200 ? fields_(ur.json).posAccounts : null) || {};
+  return a;
+}
+function posShop_(a, shopId) {
+  if (!a.shops.some(function (s) { return s.id === shopId; })) return null;
+  const sr = req_('get', FS + '/shops/' + shopId);
+  return sr.code === 200 ? fields_(sr.json) : null;
+}
+// محلاتك: مربوطة بالبدر ولا لأ، وحسابك فيها
+function posShops_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  let err = '';
+  const out = a.shops.map(function (s) {
+    const shop = posShop_(a, s.id) || {};
+    let c = null;
+    try { c = posConnFor_(shop); } catch (e) { err = String(e.message || e); }
+    return { shopId: s.id, shopName: s.name, connected: !!c, posName: c ? c.name : '', picked: !!shop.posName, account: a.linked[s.id] || null };
+  });
+  // أسامي البدر اللي في الشيت (من غير لينكات ولا باسوردات) علشان صاحب المحل يختار لو الاسم مختلف
+  let choices = [];
+  try { choices = posConns_().map(function (c) { return c.name; }).filter(function (x, i, a) { return a.indexOf(x) === i; }); } catch (e) { /* nosheet */ }
+  return { ok: true, shops: out, choices: choices, error: err === 'nosheet' ? 'nosheet' : '' };
+}
+// صاحب المحل بيختار أنهي صف في «ربط برامج البيع» هو بدر المحل ده (فاضي = يرجع للاسم)
+function posPick_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  if (['owner', 'admin', 'support'].indexOf(a.role) < 0) return { ok: false, error: 'role' };
+  if (!posShop_(a, d.shopId)) return { ok: false, error: 'shop' };
+  const name = String(d.posName || '').trim();
+  if (name && !posConns_().some(function (c) { return c.name === name; })) return { ok: false, error: 'noconn' };
+  const r = req_('patch', FS + '/shops/' + d.shopId + '?updateMask.fieldPaths=posName', { fields: { posName: { stringValue: name } } });
+  if (r.code !== 200) return { ok: false, error: 'save' };
+  // الحساب اللي كان مربوط كان في بدر تاني: نفكّه
+  if (a.linked[d.shopId]) { d.clientId = ''; posLink_(d); }
+  return { ok: true };
+}
+// دوّر على اسمك في عملاء البدر بتاع المحل
+function posFind_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  const shop = posShop_(a, d.shopId);
+  if (!shop) return { ok: false, error: 'shop' };
+  const c = posConnFor_(shop);
+  if (!c) return { ok: false, error: 'noconn' };
+  const q = posKey_(String(d.q || '')).replace(/^فرع/, '');
+  if (q.length < 2) return { ok: true, list: [] };
+  const h = posGet_(c, 'payments/receipt.php?type=1');
+  const i = h.indexOf('id="clients_list"');
+  if (i < 0) return { ok: false, error: 'noclients' };
+  const blk = h.slice(i, h.indexOf('</select', i));
+  const re = /<option[^>]*value="(\d+)"[^>]*balance="([^"]*)"[^>]*>([^<]*)/g;
+  const out = []; let m;
+  while ((m = re.exec(blk)) && out.length < 40) {
+    const name = posText_(m[3]);
+    if (normShop_(name).indexOf(q) >= 0) out.push({ id: m[1], name: name, balance: Number(m[2]) || 0 });
+  }
+  return { ok: true, list: out };
+}
+// اربط حسابك (أو فكّه لو clientId فاضي) — بيتحفظ على أكونتك في users/{uid}.posAccounts
+function posLink_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  if (!posShop_(a, d.shopId)) return { ok: false, error: 'shop' };
+  const linked = a.linked;
+  if (d.clientId) linked[d.shopId] = { id: String(d.clientId), name: String(d.name || '') };
+  else delete linked[d.shopId];
+  const f = {};
+  Object.keys(linked).forEach(function (k) { f[k] = { mapValue: { fields: toFields_({ id: String(linked[k].id), name: String(linked[k].name || '') }) } }; });
+  const r = req_('patch', FS + '/users/' + a.uid + '?updateMask.fieldPaths=posAccounts', { fields: { posAccounts: { mapValue: { fields: f } } } });
+  return r.code === 200 ? { ok: true } : { ok: false, error: 'save' };
+}
+// كشف حسابك في كل محل مربوط، آخر [days] يوم
+function posSheet_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  const days = Math.min(Math.max(Number(d.days) || 7, 1), 62);
+  const day = function (ms) { return Utilities.formatDate(new Date(ms), 'Africa/Cairo', 'yyyy-MM-dd'); };
+  const from = day(Date.now() - (days - 1) * 86400000), to = day(Date.now());
+  const out = [];
+  a.shops.filter(function (s) { return a.linked[s.id] && a.linked[s.id].id; }).forEach(function (s) {
+    const acc = a.linked[s.id];
+    const one = { shopId: s.id, shopName: s.name, clientId: acc.id, client: acc.name, rows: [] };
+    try {
+      const shop = posShop_(a, s.id) || {};
+      const c = posConnFor_(shop);
+      if (!c) { one.error = 'noconn'; out.push(one); return; }
+      const h = posGet_(c, 'tools/clients/balance-sheet/' + encodeURIComponent(acc.id) + '?from=' + from + '&to=' + to);
+      const t = h.indexOf('<tbody') >= 0 ? h.slice(h.indexOf('<tbody')) : h;
+      const prev = h.match(/رصيد سابق:[\s\S]*?<td>\s*(-?[\d.,]+)/);
+      one.prev = prev ? Number(prev[1].replace(/,/g, '')) : null;
+      (t.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || []).forEach(function (tr) {
+        const cells = (tr.match(/<td[^>]*>[\s\S]*?<\/td>/g) || []).map(posText_);
+        if (cells.length < 8 || !/^\d+$/.test(cells[0]) || !/^\d{4}-\d{2}-\d{2}/.test(cells[1])) return;
+        const n = function (x) { return Number(String(x || '').replace(/,/g, '')) || 0; };
+        one.rows.push({ at: cells[1], day: cells[2], to: n(cells[3]), from: n(cells[4]), balance: n(cells[5]), what: cells[6], safe: cells[7], notes: cells.length > 10 ? cells[10] : (cells.length > 9 ? cells[9] : '') });
+      });
+      one.balance = one.rows.length ? one.rows[one.rows.length - 1].balance : one.prev;
+    } catch (e) { one.error = String(e.message || e) === 'poslogin' ? 'poslogin' : 'pos'; }
+    out.push(one);
+  });
+  return { ok: true, from: from, to: to, shops: out };
 }
 
 // ───────── أدوات ─────────
