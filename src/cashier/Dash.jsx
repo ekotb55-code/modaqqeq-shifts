@@ -13,6 +13,7 @@ import EntryModal from './EntryModal.jsx';
 import { logAct } from '../activity.js';
 import { photoSrc } from '../cloud.js';
 import { ClaimModal, WalletInCard, useWalletIn } from './WalletIn.jsx';
+import ReturnsCard from './ReturnsCard.jsx';
 
 export function entryTitle(e) {
   if (e.type === 'expense') return [e.kindLabel || 'مصروف', e.sub, e.kind === 'supplier' ? (e.invoice === 'invoice' ? '(فاتورة)' : '(توريد بدون فاتورة)') : '', e.note].filter(Boolean).join(' · ');
@@ -137,6 +138,7 @@ export default function Dash({ shop, shift, entries, deleted = [], incoming = []
 
       <WalletInCard sms={sms} shop={shop} shift={shift} profile={profile} />
       <WalletSmsCard shift={shift} shop={shop} />
+      <ReturnsCard shop={shop} shift={shift} profile={profile} />
 
       {tiles.length > 0 && <div data-tour="tiles" className="tiles" style={tiles.length < 3 ? { gridTemplateColumns: `repeat(${tiles.length}, 1fr)` } : undefined}>
         {tiles.map((x) => (
