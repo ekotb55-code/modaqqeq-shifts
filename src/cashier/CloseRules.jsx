@@ -41,8 +41,8 @@ export default function CloseRules({ shop, shift, profile, cashiers = [], dkey, 
   const later = night.isNight ? 'هيتسلم بكرة' : 'الوردية الجاية هتستلمه';
   const ordersLeft = cfg.orders ? (!orders ? 1 : list.filter((o) => !confirmed[o.no]).length) : 0;
   // طلبات الأبليكيشن: لازم كلها «تم الاستلام» أو «ملغي» — دي بتمنع القفل لحد ما تتظبط في برنامج البيع
-  // بنحسب بس الطلبات اللي اتعملت في الوردية دي (من قبل فتحها بنص ساعة) — القديم المتعلّق في البرنامج مايمنعش القفل
-  const appSince = opened ? new Date(opened).getTime() - 30 * 60000 : new Date(new Date().setHours(0, 0, 0, 0)).getTime();
+  // أي طلب من يوم ٢٨/١١/٢٠٢٦ وطالع لازم يتقفل (قبل كده كان فيه طلبات قديمة متعلّقة في البرنامج، دي مابتمنعش القفل)
+  const appSince = new Date('2026-11-28T00:00:00').getTime();
   const appWhen = (o) => { const t = new Date(String(o.time || o.day || '').trim().replace(' ', 'T')).getTime(); return Number.isFinite(t) ? t : Infinity; };
   const appAll = orders?.app || [];
   const appList = appAll.filter((o) => appWhen(o) >= appSince);
@@ -141,8 +141,8 @@ export default function CloseRules({ shop, shift, profile, cashiers = [], dkey, 
             <button type="button" className="chip sm" onClick={load} disabled={loading}>{loading ? 'بندوّر…' : 'حدّث'}</button>
           </div>
           {orders.appError && <span className="small" style={{ color: '#8A5A00', fontWeight: 700, lineHeight: 1.7 }}>⚠️ مقدرناش نشوف طلبات الأبليكيشن ({orders.appError}) · تقدر تقفل، والمحاسب هيراجع</span>}
-          {!orders.appError && !appLeft && <span className="small" style={{ color: '#0E7A4F', fontWeight: 700 }}>✓ كل طلبات الأبليكيشن بتاعة الوردية «تم الاستلام» أو «ملغي»</span>}
-          {!orders.appError && appOld > 0 && <span className="tiny muted" style={{ lineHeight: 1.7 }}>فيه {appOld} طلب قديم مفتوح في البرنامج من قبل الوردية دي · مش بيمنع القفل</span>}
+          {!orders.appError && !appLeft && <span className="small" style={{ color: '#0E7A4F', fontWeight: 700 }}>✓ كل طلبات الأبليكيشن «تم الاستلام» أو «ملغي»</span>}
+          {!orders.appError && appOld > 0 && <span className="tiny muted" style={{ lineHeight: 1.7 }}>فيه {appOld} طلب قديم مفتوح في البرنامج من قبل يوم ٢٨/١١ · مش بيمنع القفل</span>}
           {appLeft > 0 && (
             <>
               <span className="small" style={{ lineHeight: 1.7 }}>مينفعش تقفل والطلبات دي مفتوحة. افتح «طلبات المتجر الإلكترونى» في برنامج البيع وخلّي كل طلب <b>«تم الاستلام»</b> أو <b>«ملغي»</b>، وبعدين دوس «حدّث».</span>
