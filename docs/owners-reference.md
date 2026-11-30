@@ -214,6 +214,7 @@
 - مشروع «مدقق الورديات» تحت حساب pos-assist@modaqqeq.com. الكود في `apps-script/Code.gs`. الإصدار الحالي 5.
 - بيستقبل رسايل المحافظ، بيبعت الإشعارات (للمتصفح ولموبايلات Owners)، وبيخدم Owners: مفاتيح المحافظ (`mykeys`, `pair`, `shopkeys`) والمشتريات (`purchases`, `purchase`, `pimage`, `pstores`).
 - المشروع فيه ملف `Usage.gs` بتاع شات تاني. ميتلمسش.
+- **التحديث التلقائي:** كل 10 دقايق السكريبت بيقرا `apps-script/Code.gs` و`appsscript.json` من فرع main على GitHub، ولو اتغيّروا يحطهم مكان القديم (من غير ما يلمس `Usage.gs`)، ويعمل نسخة جديدة ويحدّث نفس النشر (اللينك مبيتغيّرش). يعني الدمج في main = السكريبت بيتحدّث لوحده. الدالة `selfUpdate`، وبيتفعّل مرة واحدة بـ `enableAutoUpdate` (محتاج «Google Apps Script API» يكون ON من script.google.com/home/usersettings). آخر نتيجة في خاصية السكريبت `SELF_LAST`.
 
 ### قواعد Firestore
 الملف `firestore.rules` في المستودع هو المنشور. أي تعديل يتنشر من Firebase Console ← Firestore ← Rules.
