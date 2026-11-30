@@ -371,6 +371,14 @@ export const walletSum = (map, k, lines) => (lines
   ? r2(lines.reduce((a, _, i) => a + num(map?.[partKey(k, i)]), 0))
   : num(map?.[k]));
 export const walletPartsOf = (map, k, lines) => (lines ? lines.map((_, i) => num(map?.[partKey(k, i)])) : null);
+// صورة المحفظة: 'vf' صورة واحدة، 'vf#0' و'vf#1' صورة لكل رقم
+export const splitPhotoKey = (pk) => { const [w, l] = String(pk).split('#'); return [w, l === undefined ? null : Number(l)]; };
+// بيانات مستند الصورة (المحفظة، الرقم، الاسم، الرصيد اللي اتكتب)
+export function walletPhotoFields(pk, label, lines, map) {
+  const [k, line] = splitPhotoKey(pk);
+  if (line === null || !lines) return { wallet: k, label, amount: walletSum(map, k, lines) };
+  return { wallet: k, line, label: `${label} · ${lines[line]}`, amount: num(map?.[partKey(k, line)]) };
+}
 // النص اللي بيوضح الرقمين: «الرقم الأول 300 + الرقم التاني 200»
 export const partsText = (lines, parts) => (lines && parts ? lines.map((l, i) => `${l} ${fmt(parts[i])}`).join(' + ') : '');
 export const walletModesOf = (shop) => Object.fromEntries(WALLETS.map((w) => [w.key, walletModeOf(shop, w.key)]));

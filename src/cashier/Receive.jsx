@@ -5,7 +5,7 @@ import { collection, doc, onSnapshot, serverTimestamp, updateDoc, writeBatch , S
 import { db } from '../firebase';
 import { Icon, useToast, WalletField, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
-import { MAIN_REG, WALLETS, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
+import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
 import { logAct } from '../activity.js';
 import { receiveGapItems, gapCash } from '../staff/ReceiveGaps.jsx';
@@ -56,7 +56,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
       const m = {};
       const w = {};
       list.forEach((p) => {
-        if (p.kind === 'wallet') { w[p.wallet] = p.data; return; }
+        if (p.kind === 'wallet') { w[p.line !== undefined && p.line !== null ? partKey(p.wallet, p.line) : p.wallet] = p.data; return; }
         if (p.kind !== 'machine') return;
         for (let i = 0; i < machines.length; i += 1) {
           if (machinePhotoLabel(machines, i) === p.label) { m[i] = p.data; break; }
@@ -99,7 +99,9 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
     ...vis.map((i) => (String(mvals[i] ?? '').trim() === '' ? `اكتب رصيد ${machines[i].machine} · ${machines[i].account}` : null)).filter(Boolean),
   ];
   const missingPhotos = editShift ? [] : [
-    ...walletKeys.filter((w) => !wphotos[w.key]).map((w) => (linesOf(w.key) ? `صوّر الموبايلين بتوع ${w.label} صورة واحدة` : `صوّر ${w.label}`)),
+    ...walletKeys.flatMap((w) => (linesOf(w.key)
+      ? linesOf(w.key).map((l, i) => (wphotos[partKey(w.key, i)] ? null : `صوّر ${w.label} · ${l}`)).filter(Boolean)
+      : wphotos[w.key] ? [] : [`صوّر ${w.label}`])),
     ...machineGroupsOf(machines).filter((g) => !machines[g.items[0]].startZero && !photos[g.items[0]]).map((g) => `صوّر ${g.name}`),
   ];
   const missing = [...missingNums, ...missingPhotos];
@@ -123,13 +125,15 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   };
 
   const addWalletPhoto = async (k, src) => {
-    const data = await takePhoto(src, { maxSide: 1100, quality: 0.7, kind: 'phone', title: `صوّر شاشة ${walletKeys.find((x) => x.key === k)?.label || 'المحفظة'}` });
+    const [wk, line] = splitPhotoKey(k);
+    const data = await takePhoto(src, { maxSide: 1100, quality: 0.7, kind: 'phone', title: `صوّر شاشة ${walletKeys.find((x) => x.key === wk)?.label || 'المحفظة'}${line !== null && linesOf(wk) ? ` · ${linesOf(wk)[line]}` : ''}` });
     if (data) { setWphotos((p) => ({ ...p, [k]: data })); toast('الصورة اترفعت · كمّل عادي'); }
   };
-  const walletPhotoDocs = (pb, shiftId) => Object.entries(wphotos).forEach(([k, data]) => {
+  const walletPhotoDocs = (pb, shiftId) => Object.entries(wphotos).forEach(([pk, data]) => {
+    const [k, line] = splitPhotoKey(pk);
     const w = walletKeys.find((x) => x.key === k);
-    const lines = linesOf(k);
-    addPhotoDoc(pb, shiftId, { kind: 'wallet', stage: 'receive', wallet: k, label: lines ? `${w?.label || k} · الرقمين` : w?.label || k, amount: wSum(k), ...(lines ? { parts: walletPartsOf(wallets, k, lines), partsText: partsText(lines, walletPartsOf(wallets, k, lines)) } : {}), data, check: 'pending', createdAt: serverTimestamp() });
+    if (!w || (line !== null) !== !!linesOf(k)) return; // صورة قديمة من إعداد اتغيّر
+    addPhotoDoc(pb, shiftId, { kind: 'wallet', stage: 'receive', ...walletPhotoFields(pk, w.label, linesOf(k), wallets), data, check: 'pending', createdAt: serverTimestamp() });
   });
   const addPhoto = async (i, src) => {
     const data = await takePhoto(src, { maxSide: 1100, quality: 0.7, kind: 'machine', title: `صوّر شاشة ${machines[i]?.name || 'المكنة'}` });
@@ -269,7 +273,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
               const prevHint = last ? `${last.cashierName} سلّم ${fmt(prevWallets[w.key])}${lines && pp ? ` (${partsText(lines, pp)})` : ''}${fee ? ` · هتلاقيه ${fmt(prevWallets[w.key] - fee)} بعد رسوم الاستعلام` : ''}` : lines ? 'اكتب رصيد كل رقم لوحده' : 'الرصيد اللي في المحفظة دلوقتي';
               return (
                 <WalletField key={w.key} k={w.key} label={w.label} value={wallets[w.key]} onChange={(v) => setWallets({ ...wallets, [w.key]: v })}
-                  parts={lines ? lines.map((l, i) => ({ label: l, value: wallets[partKey(w.key, i)], onChange: (v) => setWallets((o) => ({ ...o, [partKey(w.key, i)]: v })) })) : null}
+                  parts={lines ? lines.map((l, i) => ({ label: l, value: wallets[partKey(w.key, i)], onChange: (v) => setWallets((o) => ({ ...o, [partKey(w.key, i)]: v })), photo: shownWPhotos[partKey(w.key, i)], onPhoto: (src) => addWalletPhoto(partKey(w.key, i), src) })) : null}
                   hint={prevHint} warn={last && wDiff(w.key) ? `${lines ? 'المجموع ' : ''}مختلف عن اللي اتسلّم (${fmt(prevWallets[w.key])})` : null}
                   onPhoto={(src) => addWalletPhoto(w.key, src)} photo={shownWPhotos[w.key]} />
               );

@@ -5,7 +5,7 @@ import { collection, doc, serverTimestamp, writeBatch , SANDBOX } from '../fs.js
 import { db } from '../firebase';
 import { Icon, useToast, WalletField, WalletMark, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
-import { MAIN_REG, WALLETS, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, computeShift, durationStr, emptyBills, fmt, lastKey, num, openKey, timeStr } from '../lib';
+import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, computeShift, durationStr, emptyBills, fmt, lastKey, num, openKey, timeStr } from '../lib';
 import { newTransfer } from './Transfers.jsx';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
 import { logAct } from '../activity.js';
@@ -107,7 +107,8 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
   };
   
   const addWalletPhoto = async (k, src) => {
-    const data = await takePhoto(src, { maxSide: 1100, quality: 0.7, kind: 'phone', title: linesOf(k) ? 'حط الموبايلين جنب بعض وصوّرهم' : 'صوّر شاشة المحفظة' });
+    const [wk, line] = splitPhotoKey(k);
+    const data = await takePhoto(src, { maxSide: 1100, quality: 0.7, kind: 'phone', title: line !== null && linesOf(wk) ? `صوّر شاشة ${linesOf(wk)[line]}` : 'صوّر شاشة المحفظة' });
     if (data) { setWphotos((p) => ({ ...p, [k]: data })); toast('الصورة اترفعت · كمّل عادي'); }
   };
   const addPhoto = async (i, src) => {
@@ -125,7 +126,8 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
   shopWallets.forEach((w) => {
     if (needsOpen(w.key) && String(wopen[w.key] ?? '').trim() === '') missingItems.push(`رصيد ${w.label} الأول`);
     if (!walletEntered(wtyped, w.key, linesOf(w.key))) missingItems.push(linesOf(w.key) ? `رصيد الرقمين في ${w.label}` : `رصيد ${w.label}`);
-    if (!wphotos[w.key]) missingItems.push(linesOf(w.key) ? `صوّر الموبايلين بتوع ${w.label}` : `صوّر ${w.label}`);
+    if (linesOf(w.key)) linesOf(w.key).forEach((l, i) => { if (!wphotos[partKey(w.key, i)]) missingItems.push(`صوّر ${w.label} · ${l}`); });
+    else if (!wphotos[w.key]) missingItems.push(`صوّر ${w.label}`);
   });
 
   // فحص أرصدة المكن
@@ -174,10 +176,11 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
       Object.entries(photos).forEach(([i, data]) => {
         addPhotoDoc(b, shift.id, { kind: 'machine', stage: 'handover', label: machinePhotoLabel(machines, i), data, check: 'pending', createdAt: serverTimestamp() });
       });
-      Object.entries(wphotos).forEach(([k, data]) => {
+      Object.entries(wphotos).forEach(([pk, data]) => {
+        const [k, line] = splitPhotoKey(pk);
         const w = shopWallets.find((x) => x.key === k);
-        const lines = linesOf(k);
-        addPhotoDoc(b, shift.id, { kind: 'wallet', stage: 'handover', wallet: k, label: lines ? `${w?.label || k} · الرقمين` : w?.label || k, amount: wSum(k), ...(lines ? { parts: walletPartsOf(wtyped, k, lines), partsText: partsText(lines, walletPartsOf(wtyped, k, lines)) } : {}), data, check: 'pending', createdAt: serverTimestamp() });
+        if (!w || (line !== null) !== !!linesOf(k)) return; // صورة قديمة من إعداد اتغيّر
+        addPhotoDoc(b, shift.id, { kind: 'wallet', stage: 'handover', ...walletPhotoFields(pk, w.label, linesOf(k), wtyped), data, check: 'pending', createdAt: serverTimestamp() });
       });
       b.update(doc(db, 'shifts', shift.id), { status: 'submitted', submittedAt: serverTimestamp(), submittedAtLocal: now.toISOString(), handover, entryCount: entries.length });
       b.update(doc(db, 'shops', shop.id), {
@@ -299,7 +302,7 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
             {shopWallets.map((w) => [
               needsOpen(w.key) && <WalletField key={w.key + ':o'} k={w.key} label={`${w.label} · أول الوردية`} hint="كان فيها كام لما استلمت؟" value={wopen[w.key] ?? ''} onChange={(v) => setWopen({ ...wopen, [w.key]: v })} ariaLabel={`رصيد ${w.label} أول الوردية`} />,
               <WalletField key={w.key} k={w.key} label={w.label} hint={needsOpen(w.key) ? 'الرصيد اللي فيها دلوقتي' : `استلمت ${fmt(calc.safes[w.key].open)}${linesOf(w.key) && shift.receive?.walletParts?.[w.key] ? ` (${partsText(linesOf(w.key), shift.receive.walletParts[w.key])})` : ''} · اكتب اللي فيها دلوقتي`} value={wtyped[w.key] ?? ''} onChange={(v) => setWtyped({ ...wtyped, [w.key]: v })} ariaLabel={`رصيد ${w.label} دلوقتي`}
-                parts={linesOf(w.key) ? linesOf(w.key).map((l, i) => ({ label: l, value: wtyped[partKey(w.key, i)], onChange: (v) => setWtyped((o) => ({ ...o, [partKey(w.key, i)]: v })) })) : null}
+                parts={linesOf(w.key) ? linesOf(w.key).map((l, i) => ({ label: l, value: wtyped[partKey(w.key, i)], onChange: (v) => setWtyped((o) => ({ ...o, [partKey(w.key, i)]: v })), photo: wphotos[partKey(w.key, i)], onPhoto: (src) => addWalletPhoto(partKey(w.key, i), src) })) : null}
                 onPhoto={(src) => addWalletPhoto(w.key, src)} photo={wphotos[w.key]} />,
             ])}
             <MachineRows inline machines={machines} values={mvals} setValues={setMvals} photos={photos} onPhoto={addPhoto} />

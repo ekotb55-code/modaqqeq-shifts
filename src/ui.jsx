@@ -339,17 +339,17 @@ export function WalletField({ k, label, hint, value, onChange, ariaLabel, warn, 
         {hint && <span className="wf-hint">{hint}</span>}
         {warn && <span className="wf-warn">{warn}</span>}
         {parts.map((p) => (
-          <span key={p.label} className="stack" style={{ gap: 2 }}>
+          <span key={p.label} className="stack" style={{ gap: 4, background: 'rgba(255,255,255,.12)', borderRadius: 16, padding: 8 }}>
             <span className="wf-hint" style={{ fontWeight: 700 }}>{p.label}</span>
             <label className="wf-in">
               <input inputMode="decimal" aria-label={`رصيد ${label} · ${p.label}`} value={p.value ?? ''} onChange={(e) => p.onChange(e.target.value)} onFocus={(e) => e.target.select()} placeholder="اكتب الرصيد" />
               <span className="small" style={{ color: look.ink, fontWeight: 700 }}>ج</span>
             </label>
+            {p.onPhoto && <PhotoSlot data={p.photo} onPick={p.onPhoto} label={`صوّر ${p.label}`} tone="#fff" light />}
           </span>
         ))}
         <span className="wf-hint" style={{ fontWeight: 800, fontSize: 15 }}>المجموع: {all ? `${fmt(total)} ج` : '—'}</span>
-        <span className="wf-hint" style={{ fontSize: 12 }}>حط الموبايلين جنب بعض وصوّرهم صورة واحدة</span>
-        {onPhoto && <PhotoSlot data={photo} onPick={onPhoto} label="صوّر الموبايلين مع بعض" tone="#fff" light />}
+        {onPhoto && !parts.some((p) => p.onPhoto) && <PhotoSlot data={photo} onPick={onPhoto} label="صوّر الموبايلين مع بعض" tone="#fff" light />}
       </div>
     );
   }

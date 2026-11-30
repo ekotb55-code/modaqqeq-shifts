@@ -108,6 +108,20 @@ export default function Review({ profile, shops }) {
   );
 }
 
+// صور رقمين فودافون (نفس المرحلة ونفس المحفظة) بتتعرض في كارت واحد، وكل صورة ليها «مطابقة» لوحدها
+function photoCards(list) {
+  const out = [];
+  const groups = new Map();
+  list.forEach((p) => {
+    if (p.kind === 'wallet' && p.line !== undefined && p.line !== null) {
+      const k = `${p.stage}|${p.wallet}`;
+      if (!groups.has(k)) { groups.set(k, []); out.push(groups.get(k)); }
+      groups.get(k).push(p);
+    } else out.push([p]);
+  });
+  return out.map((g) => g.slice().sort((a, b) => Number(a.line ?? 0) - Number(b.line ?? 0)));
+}
+
 export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
   const shop = shopForRegister(fullShop, shift.register);
   const toast = useToast();
@@ -349,12 +363,16 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
         const field = stageKey === 'receive' ? 'wallets' : 'walletsTyped';
         // محفظة برقمين: المحاسب بيعدّل كل رقم لوحده، والمجموع هو اللي بيتحسب
         const pField = stageKey === 'receive' ? 'walletParts' : 'walletsTypedParts';
-        const two = values.length > 1;
-        const total = two ? Math.round(values.reduce((a, v) => a + num(v), 0) * 100) / 100 : num(values[0]);
+        const oldParts = Array.isArray(st[pField]?.[p.wallet]) ? st[pField][p.wallet] : null;
+        const isLine = oldParts && p.line !== undefined && p.line !== null;
+        // صورة رقم واحد من الرقمين: يتعدّل رقمها هي بس، والمجموع يتحسب تاني
+        const newParts = isLine ? oldParts.map((v, i) => (i === Number(p.line) ? num(values[0]) : num(v))) : values.length > 1 ? values.map((v) => num(v)) : null;
+        const total = newParts ? Math.round(newParts.reduce((a, v) => a + v, 0) * 100) / 100 : num(values[0]);
         patch[`${stageKey}.${field}.${p.wallet}`] = total;
-        if (two) patch[`${stageKey}.${pField}.${p.wallet}`] = values.map((v) => num(v));
-        const before = two && st[pField]?.[p.wallet] ? st[pField][p.wallet].map((v) => fmt(v)).join(' + ') : num(st[field]?.[p.wallet]);
-        await updateDoc(doc(db, 'shifts', shift.id), { ...patch, ...logFix(`${p.label} · ${stageKey === 'receive' ? 'استلام' : 'تسليم'}`, before, two ? `${values.map((v) => fmt(num(v))).join(' + ')} = ${fmt(total)}` : total) });
+        if (newParts) patch[`${stageKey}.${pField}.${p.wallet}`] = newParts;
+        const before = isLine ? num(oldParts[Number(p.line)]) : newParts && oldParts ? oldParts.map((v) => fmt(v)).join(' + ') : num(st[field]?.[p.wallet]);
+        const after = isLine ? `${fmt(num(values[0]))} · المجموع ${fmt(total)}` : newParts ? `${newParts.map((v) => fmt(v)).join(' + ')} = ${fmt(total)}` : total;
+        await updateDoc(doc(db, 'shifts', shift.id), { ...patch, ...logFix(`${p.label} · ${stageKey === 'receive' ? 'استلام' : 'تسليم'}`, before, after) });
       } else {
         const list = (st.machines || []).map((m) => ({ ...m }));
         const idx = list.map((m, i) => (`${m.machine} · ${m.account}` === p.label || m.machine === p.label ? i : -1)).filter((i) => i >= 0);
@@ -369,6 +387,8 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
   const photoFields = (p) => {
     if (p.kind === 'wallet' && !p.entryId) {
       const parts = p.stage === 'receive' ? rcv.walletParts?.[p.wallet] : hnd.walletsTypedParts?.[p.wallet];
+      const names = walletLinesOf(shop, p.wallet) || LINE_DEFAULTS;
+      if (Array.isArray(parts) && p.line !== undefined && p.line !== null) return [{ label: names[p.line], value: parts[p.line] }];
       if (Array.isArray(parts) && parts.length === 2) {
         const names = walletLinesOf(shop, p.wallet) || LINE_DEFAULTS;
         return parts.map((v, i) => ({ label: names[i], value: v }));
@@ -386,6 +406,10 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
   const checkPhoto = (p, check) => updateDoc(doc(db, 'shifts', shift.id, 'photos', p.id), { check, checkedBy: profile.name, checkedAt: serverTimestamp() })
     .then(() => logAct('photo', `${check === 'ok' ? 'علّم صورة «' + p.label + '» مطابقة' : check === 'bad' ? 'علّم صورة «' + p.label + '» مش مطابقة' : 'شال العلامة من صورة «' + p.label + '»'} · وردية ${shift.cashierName}`, { shopId: shift.shopId, shiftId: shift.id })).catch(() => toast('مش قادرين نحفظ', 'err'));
   const photoTyped = (p) => {
+    if (p.kind === 'wallet' && p.line !== undefined && p.line !== null) {
+      const parts = p.stage === 'receive' ? rcv.walletParts?.[p.wallet] : hnd.walletsTypedParts?.[p.wallet];
+      return Array.isArray(parts) ? parts[p.line] ?? null : p.amount ?? null;
+    }
     if (p.kind === 'wallet') return (p.stage === 'receive' ? rcv.wallets?.[p.wallet] : hnd.walletsTyped?.[p.wallet]) ?? p.amount ?? null;
     if (p.kind !== 'machine') return p.amount ?? null;
     const list = (p.stage === 'receive' ? rcv.machines : hnd.machines) || [];
@@ -676,23 +700,37 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
             {unchecked > 0 ? <span className="badge warn">فاضل {unchecked} صورة</span> : <span className="badge ok">✓ كل الصور اتراجعت</span>}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
-            {photos.map((p) => {
-              const ok = p.check === 'ok', bad = p.check === 'bad';
-              const typed = photoTyped(p);
+            {photoCards(photos).map((c) => {
+              // صورة واحدة (أو مجموعة صور رقمين فودافون في كارت واحد)
+              const one = (p, inGroup) => {
+                const ok = p.check === 'ok', bad = p.check === 'bad';
+                const typed = photoTyped(p);
+                return (
+                  <div key={p.id} style={{ background: inGroup ? 'var(--card, #fff)' : 'var(--bg)', borderRadius: 20, padding: 10, display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 260px', minWidth: 0, border: `2px solid ${ok ? 'var(--lime)' : bad ? 'var(--red)' : 'transparent'}` }}>
+                    <ZoomImage src={photoSrc(shift.id, p)} alt={p.label} height={inGroup ? 300 : 340} />
+                    <button type="button" className="link" style={{ alignSelf: 'flex-start', fontSize: 13 }} onClick={() => setView(photoSrc(shift.id, p))}>افتحها كبيرة</button>
+                    {inGroup ? <span className="small"><b>{photoFields(p)[0]?.label || p.label}</b></span>
+                      : <span className="small"><b>{{ transfer: 'تحويل', invoice: 'فاتورة', machine: p.stage === 'receive' ? 'مكنة · استلام' : 'مكنة · تسليم', wallet: p.stage === 'receive' ? 'محفظة · استلام' : 'محفظة · تسليم' }[p.kind]}</b> · {p.label}</span>}
+                    {typed !== null && <span className="small">الكاشير كتب: <b>{fmt(typed)}</b>{!inGroup && p.kind === 'wallet' && photoFields(p).length > 1 ? <span className="tiny muted"> ({photoFields(p).map((f) => `${f.label} ${fmt(f.value)}`).join(' + ')})</span> : null}</span>}
+                    {p.kind === 'transfer' && shop?.walletName && <span className="tiny muted">لازم يكون المستلم: {shop.walletName}</span>}
+                    {canReview ? (
+                      <span style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className={'chip sm' + (ok ? ' on' : '')} style={{ flex: 1 }} onClick={() => checkPhoto(p, ok ? 'pending' : 'ok')}>{ok ? '✓ مطابقة' : 'مطابقة'}</button>
+                        <button type="button" className="chip sm" style={{ flex: 1, background: bad ? 'var(--red)' : undefined, color: bad ? '#fff' : undefined }} onClick={() => checkPhoto(p, bad ? 'pending' : 'bad')}>مش مطابقة</button>
+                      </span>
+                    ) : <span className={'badge ' + (ok ? 'ok' : bad ? 'bad' : 'warn')}>{ok ? 'مطابقة' : bad ? 'مش مطابقة' : 'لسه'}</span>}
+                    {bad && canReview && !closed && <PhotoFix fields={photoFields(p)} done={p.corrected} onSave={(vals) => fixPhoto(p, vals)} />}
+                  </div>
+                );
+              };
+              if (c.length === 1) return one(c[0], false);
+              const f = c[0];
+              const total = f.stage === 'receive' ? rcv.wallets?.[f.wallet] : hnd.walletsTyped?.[f.wallet];
               return (
-                <div key={p.id} style={{ background: 'var(--bg)', borderRadius: 20, padding: 10, display: 'flex', flexDirection: 'column', gap: 8, border: `2px solid ${ok ? 'var(--lime)' : bad ? 'var(--red)' : 'transparent'}` }}>
-                  <ZoomImage src={photoSrc(shift.id, p)} alt={p.label} height={340} />
-                  <button type="button" className="link" style={{ alignSelf: 'flex-start', fontSize: 13 }} onClick={() => setView(photoSrc(shift.id, p))}>افتحها كبيرة</button>
-                  <span className="small"><b>{{ transfer: 'تحويل', invoice: 'فاتورة', machine: p.stage === 'receive' ? 'مكنة · استلام' : 'مكنة · تسليم', wallet: p.stage === 'receive' ? 'محفظة · استلام' : 'محفظة · تسليم' }[p.kind]}</b> · {p.label}</span>
-                  {typed !== null && <span className="small">الكاشير كتب: <b>{fmt(typed)}</b>{p.kind === 'wallet' && photoFields(p).length > 1 ? <span className="tiny muted"> ({photoFields(p).map((f) => `${f.label} ${fmt(f.value)}`).join(' + ')})</span> : null}</span>}
-                  {p.kind === 'transfer' && shop?.walletName && <span className="tiny muted">لازم يكون المستلم: {shop.walletName}</span>}
-                  {canReview ? (
-                    <span style={{ display: 'flex', gap: 6 }}>
-                      <button type="button" className={'chip sm' + (ok ? ' on' : '')} style={{ flex: 1 }} onClick={() => checkPhoto(p, ok ? 'pending' : 'ok')}>{ok ? '✓ مطابقة' : 'مطابقة'}</button>
-                      <button type="button" className="chip sm" style={{ flex: 1, background: bad ? 'var(--red)' : undefined, color: bad ? '#fff' : undefined }} onClick={() => checkPhoto(p, bad ? 'pending' : 'bad')}>مش مطابقة</button>
-                    </span>
-                  ) : <span className={'badge ' + (ok ? 'ok' : bad ? 'bad' : 'warn')}>{ok ? 'مطابقة' : bad ? 'مش مطابقة' : 'لسه'}</span>}
-                  {bad && canReview && !closed && <PhotoFix fields={photoFields(p)} done={p.corrected} onSave={(vals) => fixPhoto(p, vals)} />}
+                <div key={'g' + f.id} style={{ gridColumn: '1 / -1', background: 'var(--bg)', borderRadius: 22, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <span className="small"><b>{f.stage === 'receive' ? 'محفظة · استلام' : 'محفظة · تسليم'}</b> · {safeLabel(f.wallet, shop)} · رقمين</span>
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>{c.map((p) => one(p, true))}</div>
+                  {total !== undefined && total !== null && <span className="small" style={{ fontWeight: 800 }}>المجموع: {fmt(total)} ج</span>}
                 </div>
               );
             })}
