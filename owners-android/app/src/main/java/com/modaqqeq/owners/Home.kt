@@ -24,12 +24,14 @@ object Home {
         "balances" to "🏦 رصيد المحافظ",
         "purchases" to "🛒 مشتريات النهارده",
         "loads" to "🚚 التحميل والتفريغ (لو عندك مناديب)",
+        "mine" to "💼 حسابي في المحلات",
     )
     // الكروت الجديدة بتظهر لوحدها مرة واحدة حتى لو كان اختار كروته قبل كده
     fun cards(c: Context): Set<String> {
         val p = prefs(c)
         val saved = p.getStringSet("cards", null) ?: return CARDS.map { it.first }.toSet()
         if (!p.getBoolean("added_loads", false)) { val v = saved + "loads"; p.edit().putStringSet("cards", v).putBoolean("added_loads", true).apply(); return v }
+        if (!p.getBoolean("added_mine", false)) { val v = saved + "mine"; p.edit().putStringSet("cards", v).putBoolean("added_mine", true).apply(); return v }
         return saved
     }
     fun setCards(c: Context, v: Set<String>) = prefs(c).edit().putStringSet("cards", v).apply()
@@ -104,6 +106,8 @@ object Home {
             // الشكل متحفوظ على الأكونت: لو اتغيّر من تطبيق الورديات ييجي هنا
             me.optString("theme").takeIf { t -> Themes.ALL.any { it.id == t } }?.let { Themes.set(c, it) }
             c.getSharedPreferences("home", Context.MODE_PRIVATE).edit().putString("role", role).apply()
+            // حسابك كعميل في كل محل (متحفوظ على الأكونت)
+            runCatching { MyAccounts.syncFrom(c, me.optJSONObject("myAccounts")) }
             val ids = me.optJSONArray("shopIds")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
             val shops = (if (ids.isEmpty() && role in listOf("admin", "support")) emptyList() else ids)
                 .mapNotNull { id -> get(token, "shops/$id")?.put("_id", id) }

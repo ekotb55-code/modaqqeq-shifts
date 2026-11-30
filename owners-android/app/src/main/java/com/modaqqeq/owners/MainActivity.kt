@@ -66,6 +66,7 @@ class MainActivity : Activity() {
                     page == "purchase" -> { purDetail = null; render() }
                     page == "loads" || page == "load" -> refreshLoads(true)
                     page == "history" -> refreshHistory(true)
+                    page == "mine" -> refreshMine(true)
                     else -> refreshHome(true)
                 }
             }
@@ -85,6 +86,12 @@ class MainActivity : Activity() {
             val name = objs(j(Home.cached(this), "shops")).firstOrNull { it.optString("id") == shopId }?.optString("name").orEmpty()
             shiftSel = JSONObject().put("id", sid).put("shopId", shopId).put("_shop", name); shiftFull = null; shiftErr = null; shiftBack = "home"; page = "shift"
             return
+        }
+        // إشعار «عملية على حسابك في محل»
+        if (i?.getBooleanExtra("openMine", false) == true) {
+            i.removeExtra("openMine")
+            if (Account.mode(this) != "user") return
+            page = "mine"; refreshMine(false); return
         }
         // إشعار «طلب تحميل/تفريغ اتعتمد»
         i?.getStringExtra("openLoad")?.let { lid ->
@@ -123,7 +130,7 @@ class MainActivity : Activity() {
     private fun refreshHome(say: Boolean) {
         if (loadingHome) return
         loadingHome = true; render()
-        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
+        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) }; if ("mine" in Home.cards(this) && MyAccounts.hasAny(this)) runCatching { MyAccounts.load(this) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
     }
 
     private fun bg(work: () -> String?, done: (String?) -> Unit) {
@@ -151,18 +158,20 @@ class MainActivity : Activity() {
     // الصفحات: الرئيسية / التحويلات، و ☰ فيها كل الإعدادات
     private var page = "home"
     private fun go(p: String) {
+        if (p == "set_mine" && page != "set_mine") mineSugAsked = false   // كل مرة تفتح الربط يبدأ من الأسماء المتحفوظة
         page = p; render(); (root.parent as? ScrollView)?.scrollTo(0, 0)
         root.alpha = 0.3f; root.animate().alpha(1f).setDuration(180).start()
     }
     @Deprecated("back")
     private val SUB = mapOf("menu" to "home", "purchase" to "purchases", "loads" to "home", "load" to "loads", "shift" to "shifts", "shifts" to "home", "history" to "shifts", "expenses" to "home", "diffs" to "home", "reviews" to "home", "wallets" to "home",
-        "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu")
+        "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine")
     private var shiftBack = "shifts"
     private val SUB_TITLE = mapOf("menu" to ("الإعدادات" to "اختار القسم"), "purchase" to ("فاتورة مشتريات" to "كل اللي متسجّل عليها"),
         "loads" to ("🚚 التحميل والتفريغ" to "طلبات المناديب وحالتها"), "load" to ("طلب تحميل / تفريغ" to "الشيت وصورة السيستم جنب بعض"),
         "shift" to ("الوردية" to "استلم كام، دلوقتي فيها كام، وكل عملياتها"), "shifts" to ("الورديات" to "النهارده والمفتوحة"), "history" to ("📜 سجل الورديات" to "كل الورديات يوم بيوم"), "expenses" to ("المصروفات" to "كل مصروفات النهارده لايف"),
         "diffs" to ("العجز والزيادة" to "ورديات الشهر ده"), "reviews" to ("مراجعات النهارده" to "الورديات اللي المحاسب راجعها"), "wallets" to ("رصيد المحافظ" to "رسايل كل محفظة النهارده"),
-        "set_account" to ("👤 الأكونت" to "الصورة والقفل والخروج"), "set_link" to ("🔗 الربط" to "الصلاحيات والمحافظ والسجل"), "set_screen" to ("🎨 الشاشة" to "الشكل والكروت والتنبيهات"), "set_users" to ("👥 الأكونتات" to "مديرين لفروعك"))
+        "set_account" to ("👤 الأكونت" to "الصورة والقفل والخروج"), "set_link" to ("🔗 الربط" to "الصلاحيات والمحافظ والسجل"), "set_screen" to ("🎨 الشاشة" to "الشكل والكروت والتنبيهات"), "set_users" to ("👥 الأكونتات" to "مديرين لفروعك"),
+        "mine" to ("💼 حسابي في المحلات" to "كل اللي اتسجّل على حسابك في الورديات"), "set_mine" to ("💼 اربط حسابك" to "اسمك في عملاء كل محل"))
     override fun onBackPressed() { if (Account.mode(this).isEmpty() && page == "set_link") { go("home"); return }; (if (page == "shift") shiftBack else SUB[page])?.let { go(it) } ?: if (page != "home") go("home") else super.onBackPressed() }
 
     // الموبايل ده محتاج صلاحيات القراية؟ لأ لو «مش بيقرا محافظ» أو مفيش ولا محفظة شغالة عليه (أونر أو مدير مش موصّل)
@@ -192,7 +201,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderInner() {
-        swipe?.isRefreshing = loadingHome || loadingTr || loadingPur || loadingLu || loadingHist
+        swipe?.isRefreshing = loadingHome || loadingTr || loadingPur || loadingLu || loadingMine || loadingHist
         root.removeAllViews()
         val mode0 = Account.mode(this)
         swipe?.isEnabled = mode0 != "user" || (unlocked && Lock.has(this))
@@ -202,7 +211,7 @@ class MainActivity : Activity() {
         if (mode0 == "user" && !unlocked) { pinPage("unlock"); return }
         val mode = Account.mode(this)
         appBar()
-        when (page) { "menu" -> { menuPage(); return }; "set_account" -> { setAccount(); return }; "set_link" -> { setLink(); return }; "set_screen" -> { setScreen(); return }; "set_users" -> { setUsers(); return } }
+        when (page) { "menu" -> { menuPage(); return }; "set_account" -> { setAccount(); return }; "set_link" -> { setLink(); return }; "set_screen" -> { setScreen(); return }; "set_users" -> { setUsers(); return }; "set_mine" -> { setMine(); return } }
 
         // صلاحية مقفولة؟ تنبيه صغير يفتح ☰ · بس لو الموبايل ده فعلًا بيقرا محافظ
         if (needsPerms() && !allOk()) root.addView(card().apply {
@@ -233,7 +242,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         if (SUB_TITLE[page] == null) root.addView(tabs)
-        when (page) { "transfers" -> transfers(); "purchases" -> purchasesPage(); "purchase" -> purchaseDetail(); "loads" -> loadsPage(); "load" -> loadDetail(); "shifts" -> shiftsPage(); "history" -> historyPage(); "shift" -> shiftDetail(); "expenses" -> expensesPage(); "diffs" -> diffsPage(); "reviews" -> reviewsPage(); "wallets" -> walletsPage(); else -> home() }
+        when (page) { "transfers" -> transfers(); "purchases" -> purchasesPage(); "purchase" -> purchaseDetail(); "loads" -> loadsPage(); "load" -> loadDetail(); "mine" -> minePage(); "shifts" -> shiftsPage(); "history" -> historyPage(); "shift" -> shiftDetail(); "expenses" -> expensesPage(); "diffs" -> diffsPage(); "reviews" -> reviewsPage(); "wallets" -> walletsPage(); else -> home() }
     }
 
     // ── الهيدر الثابت فوق: بلون الثيم، العلامة واسم التطبيق، وفلتر الفروع ──
@@ -277,6 +286,7 @@ class MainActivity : Activity() {
             Triple("set_account", "👤 الأكونت", if (mode == "shop") "موبايل المحل · فك الربط" else "الصورة، الرقم السري، البصمة، والخروج"),
             Triple("set_link", "🔗 الربط", "الصلاحيات، المحافظ، موبايل المحل، والسجل"),
             if (mode == "user") Triple("set_screen", "🎨 الشاشة", "الشكل والألوان، الكروت، والتنبيهات") else null,
+            if (mode == "user") Triple("set_mine", "💼 حسابي في المحلات", "اسمك في عملاء كل محل، وكل اللي بيتسجّل عليه يبانلك") else null,
             if (mode == "user" && Account.role(this) in listOf("owner", "manager")) Triple("set_users", "👥 الأكونتات", "اعمل أكونت مدير لفرع من فروعك") else null,
         )
         val tints = listOf(T.main, T.violet, T.orange, T.green)
@@ -551,6 +561,7 @@ class MainActivity : Activity() {
         }
         if (!Settings.canDrawOverlays(this)) inv.addView(text("⚠️ إذن «الشباك العايم» مقفول على الموبايل ده، فهينزلك إشعار عادي بداله. فعّله من 🔗 الربط.", 12f, "#B3261E", true).apply { setPadding(dp(4), dp(10), dp(4), 0) })
         inv.addView(check("🚚 طلب تحميل أو تفريغ اتعتمد (الشيت وصورة السيستم)", Loads.notifyOn(this)) { v -> Loads.setNotify(this, v) })
+        inv.addView(check("💼 عملية جديدة على حسابك في محل (ضاف، شال، حوّل)", MyAccounts.notifyOn(this)) { v -> MyAccounts.setNotify(this, v) })
         val at = InvoiceWatch.lastCheck(this)
         inv.addView(text(if (at == 0L) "لسه مشيّكش · أول مرة بيحفظ الفواتير اللي موجودة من غير ما ينبّه" else "آخر مرة شيّك من " + ago(at.toDouble()), 11.5f, FAINT).apply { setPadding(dp(4), dp(10), dp(4), 0) })
         root.addView(inv)
@@ -767,6 +778,18 @@ class MainActivity : Activity() {
             tiles += tile("🚚 التحميل والتفريغ", if (ld == null) "—" else "${ll.size} طلب",
                 if (ld == null) "دوس ↻ علشان تتجاب" else if (ll.isEmpty()) "مفيش طلبات النهارده" else if (open > 0) "$open لسه ما اتعتمدتش" else "كلها اتعتمدت ✓",
                 "#1565D8", "").apply { setOnClickListener { go("loads") } }
+        }
+        if ("mine" in chosen && MyAccounts.hasAny(this)) {
+            val md = MyAccounts.cached(this)
+            val ids = shops.map { it.optString("id") }.toSet()
+            val ml = objs(j(md, "list")).filter { it.optString("shopId") in ids }
+            val week = ml.filter { System.currentTimeMillis() - it.optDouble("at") < 7 * 86_400_000.0 }
+            tiles += tile("💼 حسابي في المحلات", if (md == null) "—" else "${week.size} عملية",
+                if (md == null) "دوس ↻ علشان تتجاب" else week.firstOrNull()?.let { "آخرها: ${MyAccounts.who(it)} ${money.format(it.optDouble("amount"))} ج${if (multi) " · " + it.optString("shop") else ""}" } ?: "مفيش عمليات على حسابك آخر 7 أيام",
+                "#A07CFF", "").apply { setOnClickListener { go("mine") } }
+        } else if ("mine" in chosen && Account.role(this) == "owner") {
+            tiles += tile("💼 حسابي في المحلات", "اربطه", "ليك حساب في عملاء المحلات؟ اكتب اسمك في كل محل وأي عملية عليه هتبانلك", "#A07CFF", "")
+                .apply { setOnClickListener { go("set_mine") } }
         }
         tiles.chunked(2).forEach { pair ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(10), 0, 0) }
@@ -1248,6 +1271,149 @@ class MainActivity : Activity() {
     private fun luDay(d: String): String {
         val now = System.currentTimeMillis()
         return when (d) { Home.dayKey(now) -> "النهارده"; Home.dayKey(now - 86_400_000) -> "امبارح"; else -> Regex("^\\d{4}-(\\d{2})-(\\d{2})$").find(d)?.let { "${it.groupValues[2].toInt()}/${it.groupValues[1].toInt()}" } ?: d }
+    }
+    // ── 💼 حسابي في المحلات ──
+    private var loadingMine = false
+    private var mineErr: String? = null
+    private fun refreshMine(say: Boolean) {
+        if (loadingMine) return
+        loadingMine = true; if (page == "mine") render()
+        bg({ MyAccounts.load(this) }) { e -> loadingMine = false; mineErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
+    }
+    private fun minePage() {
+        if (!MyAccounts.hasAny(this)) {
+            root.addView(card().apply {
+                addView(text("💼 لسه مربطتش حسابك", 17f, INK, true))
+                addView(text("لو ليك حساب في عملاء أي محل من محلاتك (زي «أ. إبراهيم» في مايو)، اكتب اسمك زي ما هو مكتوب هناك، وأي عملية تتسجل عليه في الوردية (المحاسب ضاف، حد شال، حد حوّل) هتظهرلك هنا ويجيلك إشعار بيها.", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+                addView(button("اربط حساباتك") { go("set_mine") }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) } })
+            })
+            return
+        }
+        val data = MyAccounts.cached(this)
+        if (data == null) { emptyCard(mineErr ?: "بنجيب العمليات اللي على حسابك…"); if (!loadingMine && mineErr == null) refreshMine(false); if (mineErr != null) root.addView(button("جرّب تاني", false) { mineErr = null; refreshMine(true) }); return }
+        root.addView(text("آخر تحديث " + SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG-u-nu-latn")).format(Date(data.optLong("at"))) + (mineErr?.let { " · ⚠️ $it" } ?: "") + " · اسحب لتحت علشان تحدّث", 11.5f, MUTED).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+        val days = MyAccounts.days(this)
+        filterRow(listOf(
+            dropChip(listOf("1" to "النهارده", "2" to "من امبارح", "7" to "آخر 7 أيام", "30" to "آخر 30 يوم"), days.toString()) { MyAccounts.setDays(this, it.toInt()); refreshMine(false) },
+            iconBtn("✏️") { go("set_mine") },
+        ))
+        val sel = Home.shop(this)
+        val list = objs(j(data, "list")).filter { sel.isEmpty() || it.optString("shopId") == sel }
+        // الأسماء المربوطة
+        val shopsK = objs(j(Home.cached(this), "shops")).associate { it.optString("id") to it.optString("name") }
+        val links = MyAccounts.linked(this).filter { sel.isEmpty() || it.key == sel }
+        root.addView(card().apply {
+            addView(text("حساباتك", 14f, INK, true))
+            links.forEach { (id, names) ->
+                val l = list.filter { it.optString("shopId") == id }
+                val plus = l.filter { it.optInt("dir") > 0 }.sumOf { it.optDouble("amount") }
+                val minus = l.filter { it.optInt("dir") < 0 }.sumOf { it.optDouble("amount") }
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0)
+                    addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                        addView(text("📍 " + (shopsK[id] ?: "محل"), 14f, INK, true)); addView(text("باسم: " + names.joinToString("، "), 12f, MUTED)) })
+                    if (plus > 0) addView(pill("➕ ${money.format(plus)}", "#E3F7E8", "#1B7F3B"))
+                    if (minus > 0) addView(pill("➖ ${money.format(minus)}", "#FFEDE3", "#B4441B").apply { (layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(6) })
+                })
+            }
+        })
+        if (list.isEmpty()) { emptyCard("مفيش عمليات على حسابك في الفترة دي"); return }
+        val multiShop = list.map { it.optString("shopId") }.distinct().size > 1
+        var lastDay = ""
+        list.forEach { x ->
+            val d = x.optString("day")
+            if (d != lastDay) { lastDay = d; root.addView(text(luDay(d), 12.5f, MUTED, true).apply { setPadding(dp(6), dp(12), dp(6), 0) }) }
+            val dir = x.optInt("dir")
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10)); background = round(CARD, 18)
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }
+                setOnClickListener { openShift(x.optString("sid"), x.optString("shopId"), x.optString("shop"), "mine") }
+            }
+            box.addView(TextView(this).apply {
+                text = when { x.optString("type") == "transfer" -> "📲"; dir > 0 -> "＋"; dir < 0 -> "−"; else -> "↔" }
+                textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(when { dir > 0 -> "#2E7D32"; dir < 0 -> "#E65100"; else -> "#1565D8" })) }
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
+            })
+            val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+            mid.addView(text(MyAccounts.who(x) + (if (multiShop) " · " + x.optString("shop") else ""), 14.5f, INK, true))
+            mid.addView(text(x.optString("title"), 12.5f, INK))
+            mid.addView(text(listOfNotNull(fmtT(x.optDouble("at")).takeIf { it.isNotBlank() }, x.optString("cashier").takeIf { it.isNotBlank() }?.let { "وردية $it" },
+                if (x.optBoolean("rejected")) "❌ التحويل اترفض" else null).joinToString(" · "), 11.5f, MUTED))
+            box.addView(mid)
+            box.addView(text((if (dir < 0) "−" else if (dir > 0) "+" else "") + money.format(x.optDouble("amount")) + " ج", 15f, if (dir < 0) "#B4441B" else if (dir > 0) "#1B7F3B" else INK, true))
+            root.addView(box)
+        }
+    }
+
+    // ربط الحساب: لكل محل، اسمك زي ما هو مكتوب في المحل ده
+    private val mineEdit = HashMap<String, String>()
+    private val mineSug = HashMap<String, List<String>>()
+    private var mineSugAsked = false
+    private var mineSaving = false
+    private fun setMine() {
+        val shops = objs(j(Home.cached(this), "shops"))
+        if (shops.isEmpty()) { emptyCard("مفيش محلات على الأكونت ده · ارجع للرئيسية واسحب لتحت"); return }
+        if (!mineSugAsked) {
+            mineSugAsked = true; mineEdit.clear()
+            shops.forEach { s -> mineEdit[s.optString("id")] = MyAccounts.nameOf(this, s.optString("id")) }
+            bg({ shops.forEach { s -> val id = s.optString("id"); mineSug[id] = MyAccounts.suggest(this, id) }; null }) { if (page == "set_mine") render() }
+        }
+        root.addView(card().apply {
+            background = round("#F0E6FF", 22)
+            addView(text("لو ليك حساب في عملاء المحل (زي ما إنت فاتح حساب في مايو والدواجن والحوامدية)، اكتب اسمك زي ما المحاسب والكاشير بيكتبوه في الوردية. أي عملية فيها الاسم ده (ضاف، شال، حوّل، تصحيح من المحاسب) هتبانلك ويجيلك إشعار بيها.", 13f, "#4A2A80"))
+            addView(text("لو ليك أكتر من اسم في نفس المحل افصل بينهم بفاصلة «،». المحل اللي ملكش فيه حساب سيبه فاضي.", 12f, "#4A2A80").apply { setPadding(0, dp(6), 0, 0) })
+        })
+        shops.forEach { s ->
+            val id = s.optString("id")
+            val box = card()
+            box.addView(text("📍 حسابك في ${s.optString("name")} اسمه إيه؟", 15f, INK, true))
+            box.addView(EditText(this).apply {
+                setText(mineEdit[id] ?: ""); hint = "مثلًا: أ. إبراهيم"; textSize = 16f; textDirection = View.TEXT_DIRECTION_RTL; setSingleLine()
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+                background = round(SOFT, 18); setTextColor(col(INK)); setHintTextColor(col(FAINT)); setPadding(dp(18), dp(14), dp(18), dp(14))
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(t: android.text.Editable?) { mineEdit[id] = t?.toString() ?: "" }
+                })
+            })
+            val sug = mineSug[id]
+            if (sug == null) box.addView(text("بنجيب الأسماء المتسجلة في المحل…", 11.5f, FAINT).apply { setPadding(dp(4), dp(8), 0, 0) })
+            else if (sug.isNotEmpty()) {
+                box.addView(text("أسماء متسجلة في المحل · دوس على اسمك", 11.5f, MUTED).apply { setPadding(dp(4), dp(10), 0, dp(2)) })
+                val flow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                sug.chunked(3).forEach { r ->
+                    flow.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(4), 0, 0)
+                        r.forEach { n ->
+                            val on = MyAccounts.split(mineEdit[id] ?: "").any { MyAccounts.norm(it) == MyAccounts.norm(n) }
+                            addView(pill(n, if (on) BLUE else CHIP, if (on) "#FFFFFF" else INK, 12.5f).apply {
+                                setPadding(dp(12), dp(6), dp(12), dp(6)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                                setOnClickListener {
+                                    val cur = MyAccounts.split(mineEdit[id] ?: "")
+                                    mineEdit[id] = (if (on) cur.filter { MyAccounts.norm(it) != MyAccounts.norm(n) } else cur + n).joinToString("، ")
+                                    render()
+                                }
+                            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                        } })
+                }
+                box.addView(flow)
+            }
+            root.addView(box)
+        }
+        root.addView(button(if (mineSaving) "لحظة…" else "احفظ") {
+            if (mineSaving) return@button
+            mineSaving = true; render()
+            val m = HashMap(mineEdit)
+            bg({ MyAccounts.save(this, m) }) { e ->
+                mineSaving = false; mineSugAsked = false
+                toast(e ?: "اتحفظ على أكونتك ✓")
+                go("mine"); refreshMine(false)
+            }
+        }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(16) } })
+        root.addView(check("🔔 ابعتلي إشعار بأي عملية جديدة على حسابي", MyAccounts.notifyOn(this)) { v -> MyAccounts.setNotify(this, v) }.apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(10) })
     }
     private fun loadsPage() {
         val data = Loads.cached(this)
