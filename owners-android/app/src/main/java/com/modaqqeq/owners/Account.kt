@@ -113,12 +113,20 @@ object Account {
         e.apply()
         val arr = j.optJSONArray("keys")
         Store.applyManaged(c, (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) })
+        if (mode(c) == "user") { Push.saveConfig(c, j.optJSONObject("push")); Push.register(c) }
         schedule(c)
         InvoiceWatch.schedule(c)
         return null
     }
 
     fun signOut(c: Context) {
+        if (mode(c) == "user") {
+            // من غير نت (ممكن نكون على الـ UI thread): الـ uid جوه التوكن المتحفوظ نفسه
+            val p = prefs(c); val raw = p.getString("idToken", null)
+            val uid = raw?.let { t -> runCatching { JSONObject(String(android.util.Base64.decode(t.split(".")[1], android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING))).optString("user_id") }.getOrNull() }
+            val idt = raw?.takeIf { System.currentTimeMillis() < p.getLong("idExp", 0) }
+            Thread { runCatching { Push.unregister(c.applicationContext, uid, idt) } }.start()
+        }
         prefs(c).edit().clear().apply()
         Lock.clear(c); Photo.save(c, null); Store.setReadOff(c, false)
         Store.saveConns(c, Store.conns(c).filter { !it.managed })

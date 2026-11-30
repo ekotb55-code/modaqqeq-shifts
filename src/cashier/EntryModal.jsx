@@ -6,7 +6,7 @@ import { captureDocument } from '../DocCamera.jsx';
 import { ENTRY_TYPES, OWNER, SRC_LABEL, WALLETS, WEEKDAYS, walletModeOf, fmt, num, repTopupOf, safeLabel, shopSafes } from '../lib';
 import { logAct } from '../activity.js';
 import { requestFromPhone } from '../phoneShot.jsx';
-import { setPhoto as addPhotoDoc } from '../cloud.js';
+import { setPhoto as addPhotoDoc, pushEvent } from '../cloud.js';
 import { WalletInPick } from './WalletIn.jsx';
 import { addDebtChange, useRepDebts } from '../repDebt.js';
 
@@ -192,6 +192,10 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
         updateDoc(doc(db, 'shops', shop.id), shopUpdate).catch((e) => console.log('Shop update silently failed:', e));
       }
 
+      // مصروف جديد: إشعار فوري للأونر والمدير (السكريبت بيبعته في خلال دقيقة لتطبيق الورديات و Owners)
+      if (type === 'expense') pushEvent({ type: 'expense', shopId: shop.id, shiftId: shift.id, to: 'staff',
+        title: `🧾 ${profile.name} سجّل مصروف ${fmt(entry.amount)} ج`,
+        body: [shop.name, [entry.kindLabel, entry.sub, entry.note].filter(Boolean).join(' · ')].filter(Boolean).join(' · ') });
       logAct('entry', `سجّل ${META[type].title}${entry.kindLabel ? ` (${entry.kindLabel}${entry.sub ? ` · ${entry.sub}` : ''})` : ''} · ${fmt(entry.amount)} ج`, { shopId: shop.id, shiftId: shift.id });
       if (print) printReceipt({ shop, profile, entry, title: META[type].title });
       toast(navigator.onLine ? (print ? 'اتسجل والإيصال بيتطبع' : 'اتسجل') : 'اتحفظ وهيترفع لما النت يرجع');
