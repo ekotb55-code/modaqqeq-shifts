@@ -341,6 +341,17 @@ export const walletVisible = (shop, x, profile) => {
 };
 export const walletModeOf = (shop, k) => (shop?.walletModes?.[k] === 'shop' ? 'shop' : 'owner');
 
+// رسوم الاستعلام (انستاباي): كل استعلام عن الرصيد بيخصم نص جنيه، والخصم بيبان بعد ما الرصيد يظهر.
+// الكاشير بيسلّم 200 واللي بعده يلاقي 199.5 → ده مش فرق ولا عجز. انستاباي بس، «تبع المحل»، والبداية 0.5.
+export const INQUIRY_WALLETS = ['insta', 'insta2'];
+export const inquiryFeeOf = (shop, k) => {
+  if (!INQUIRY_WALLETS.includes(k) || walletModeOf(shop, k) !== 'shop') return 0;
+  const v = shop?.inquiryFees?.[k];
+  return v === undefined || v === null || v === '' ? 0.5 : Math.max(0, num(v));
+};
+// الرصيد اللي اتكتب في الاستلام زي اللي اتسلّم؟ (أو أقل برسوم الاستعلام بالظبط)
+export const sameAsHanded = (typed, handed, fee) => num(typed) === num(handed) || (fee > 0 && Math.round((num(handed) - fee) * 100) === Math.round(num(typed) * 100));
+
 // فودافون كاش «تبع المحل» ممكن يبقى عليه رقمين: الكاشير بيكتب رصيد كل رقم، وإحنا بنشتغل بالمجموع.
 // shop.vfLines = ['اسم الرقم الأول', 'اسم الرقم التاني'] → رقمين. مش موجودة أو فاضية → رقم واحد زي الأول.
 export const LINE_DEFAULTS = ['الرقم الأول', 'الرقم التاني'];

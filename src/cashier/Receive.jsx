@@ -5,7 +5,7 @@ import { collection, doc, onSnapshot, serverTimestamp, updateDoc, writeBatch , S
 import { db } from '../firebase';
 import { Icon, useToast, WalletField, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
-import { MAIN_REG, WALLETS, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
+import { MAIN_REG, WALLETS, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
 import { logAct } from '../activity.js';
 import { receiveGapItems, gapCash } from '../staff/ReceiveGaps.jsx';
@@ -84,7 +84,10 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
     return lines.map((_, i) => [partKey(w.key, i), er ? String(num(old ? old[i] : i === 0 ? er.wallets?.[w.key] : 0)) : '']);
   })));
   const wSum = (k) => walletSum(wallets, k, linesOf(k));
-  const wChanged = walletKeys.filter((w) => walletEntered(wallets, w.key, linesOf(w.key)) && wSum(w.key) !== prevWallets[w.key]).length;
+  // انستاباي: نص جنيه رسوم الاستعلام اللي اتخصم بعد التسليم مش فرق
+  const feeOf = (k) => inquiryFeeOf(shop, k);
+  const wDiff = (k) => walletEntered(wallets, k, linesOf(k)) && !sameAsHanded(wSum(k), prevWallets[k], last ? feeOf(k) : 0);
+  const wChanged = walletKeys.filter((w) => wDiff(w.key)).length;
   const walletsOut = () => Object.fromEntries(walletKeys.map((w) => [w.key, wSum(w.key)]));
   const walletPartsOut = () => Object.fromEntries(walletKeys.filter((w) => linesOf(w.key)).map((w) => [w.key, walletPartsOf(wallets, w.key, linesOf(w.key))]));
   // للمقارنة بتسليم اللي قبل: المجموع بس (فاضي لو لسه متكتبش)
@@ -194,6 +197,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
       b.update(doc(db, 'shops', shop.id), { [openKey(reg)]: { id: shiftRef.id, cashierUid: profile.id, cashierName: profile.name, openedAt: now.toISOString() } });
       // عدّ غير اللي اتسلّم؟ طلب «فرق استلام» للمحاسب: لو اعتمده، تسليم الوردية اللي قبل يتعدّل ونتيجتها تتحسب من جديد
       const gap = receiveGapItems({ last, bills, prevBills, side, prevSide, machines, vis, mvals, prevMachines, walletKeys, wallets: walletTotals(), prevWallets })
+        .filter((x) => !(x.kind === 'wallet' && !wDiff(x.key)))
         .map((x) => (x.kind === 'wallet' && linesOf(x.key) ? { ...x, parts: walletPartsOf(wallets, x.key, linesOf(x.key)) } : x));
       if (gap.length) {
         b.set(doc(db, 'receiveGaps', shiftRef.id), {
@@ -261,11 +265,12 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
             {walletKeys.map((w) => {
               const lines = linesOf(w.key);
               const pp = prevParts[w.key];
-              const prevHint = last ? `${last.cashierName} سلّم ${fmt(prevWallets[w.key])}${lines && pp ? ` (${partsText(lines, pp)})` : ''}` : lines ? 'اكتب رصيد كل رقم لوحده' : 'الرصيد اللي في المحفظة دلوقتي';
+              const fee = feeOf(w.key);
+              const prevHint = last ? `${last.cashierName} سلّم ${fmt(prevWallets[w.key])}${lines && pp ? ` (${partsText(lines, pp)})` : ''}${fee ? ` · هتلاقيه ${fmt(prevWallets[w.key] - fee)} بعد رسوم الاستعلام` : ''}` : lines ? 'اكتب رصيد كل رقم لوحده' : 'الرصيد اللي في المحفظة دلوقتي';
               return (
                 <WalletField key={w.key} k={w.key} label={w.label} value={wallets[w.key]} onChange={(v) => setWallets({ ...wallets, [w.key]: v })}
                   parts={lines ? lines.map((l, i) => ({ label: l, value: wallets[partKey(w.key, i)], onChange: (v) => setWallets((o) => ({ ...o, [partKey(w.key, i)]: v })) })) : null}
-                  hint={prevHint} warn={last && walletEntered(wallets, w.key, lines) && wSum(w.key) !== prevWallets[w.key] ? `المجموع مختلف عن اللي اتسلّم (${fmt(prevWallets[w.key])})` : null}
+                  hint={prevHint} warn={last && wDiff(w.key) ? `${lines ? 'المجموع ' : ''}مختلف عن اللي اتسلّم (${fmt(prevWallets[w.key])})` : null}
                   onPhoto={(src) => addWalletPhoto(w.key, src)} photo={shownWPhotos[w.key]} />
               );
             })}

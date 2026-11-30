@@ -3,7 +3,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, serverT
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth, db } from '../firebase';
 import { Avatar, Icon, Modal, useToast } from '../ui.jsx';
-import { AVATAR_BG, LINE_DEFAULTS, walletLinesOf, BUILTIN_EXPENSE_TYPES, DEFAULT_SHOP, MACHINE_PRESETS, REG_KIND, allOpen, isAdminRole, newRegister, newExpenseType, RATE_FROM, RATE_ON, repTopupOf, WALLETS, WALLET_MODE, walletModesOf, ROLE_LABEL, SETTLE, settleOf, WEEKDAYS, USERNAME_RE, cashierEmail, cashierPassword, changeAccountPassword, createAccount, uidByLogin, matches, normUsername, normShopName, DEFAULT_FEE_TIERS, tierFee, dateStr, flattenMachines, fmt, minutesBetween, todayKey, machineListOf, newMachine, newVault, num, pickImage } from '../lib';
+import { AVATAR_BG, INQUIRY_WALLETS, LINE_DEFAULTS, walletLinesOf, BUILTIN_EXPENSE_TYPES, DEFAULT_SHOP, MACHINE_PRESETS, REG_KIND, allOpen, isAdminRole, newRegister, newExpenseType, RATE_FROM, RATE_ON, repTopupOf, WALLETS, WALLET_MODE, walletModesOf, ROLE_LABEL, SETTLE, settleOf, WEEKDAYS, USERNAME_RE, cashierEmail, cashierPassword, changeAccountPassword, createAccount, uidByLogin, matches, normUsername, normShopName, DEFAULT_FEE_TIERS, tierFee, dateStr, flattenMachines, fmt, minutesBetween, todayKey, machineListOf, newMachine, newVault, num, pickImage } from '../lib';
 import { jardFixed, shiftJardOf } from '../shiftJard.js';
 import { closeRulesOf, shopOrders } from '../closeRules.js';
 import { logAct } from '../activity.js';
@@ -298,7 +298,7 @@ function ShopEditor({ shop, shops = [], profile }) {
   const [f, setF] = useState(() => ({
     name: shop.name || '', posUrl: shop.posUrl || '', walletName: shop.walletName || '',
     shiftsCount: shop.shiftsCount || 1, firstShiftStart: shop.firstShiftStart || '09:00', shiftDuration: shop.shiftDuration || 12,
-    machineList: machineListOf(shop), wallets: shop.wallets || ['insta', 'vf'], walletModes: walletModesOf(shop), walletFees: shop.walletFees || {}, vfLines: Array.isArray(shop.vfLines) && shop.vfLines.length === 2 ? shop.vfLines : [],
+    machineList: machineListOf(shop), wallets: shop.wallets || ['insta', 'vf'], walletModes: walletModesOf(shop), walletFees: shop.walletFees || {}, vfLines: Array.isArray(shop.vfLines) && shop.vfLines.length === 2 ? shop.vfLines : [], inquiryFees: shop.inquiryFees || {},
     suppliers: shop.suppliers || [], staff: shop.staff || [], stoppedStaff: shop.stoppedStaff || [], partners: shop.partners || [],
     shopExpenses: shop.shopExpenses || [], customExpenseTypes: shop.customExpenseTypes || [], hiddenExpenseTypes: shop.hiddenExpenseTypes || [], incomeReasons: shop.incomeReasons || [], advanceDays: shop.advanceDays || [],
     registers: shop.registers || [], vaults: shop.vaults || [], calcOn: !!shop.calcOn,
@@ -317,7 +317,7 @@ function ShopEditor({ shop, shops = [], profile }) {
       const registers = f.registers.filter((r) => r.name.trim()).map((r) => ({ ...r, name: r.name.trim() }));
       const vaults = f.vaults.filter((v) => v.name.trim()).map((v) => ({ ...v, name: v.name.trim() }));
       const vaultUpd = Object.fromEntries(Object.entries(vaultEdits).map(([id, v]) => [`vaultBalances.${id}`, num(v)]));
-      await updateDoc(doc(db, 'shops', shop.id), { ...f, registers, vaults, ...vaultUpd, machineList, machines: flattenMachines(machineList), name: f.name.trim() });
+      await updateDoc(doc(db, 'shops', shop.id), { ...f, inquiryFees: Object.fromEntries(Object.entries(f.inquiryFees || {}).map(([k, v]) => [k, num(v)])), registers, vaults, ...vaultUpd, machineList, machines: flattenMachines(machineList), name: f.name.trim() });
       await setDoc(doc(db, 'shopsPublic', shop.id), { name: f.name.trim() }, { merge: true });
       logAct('setup', `حفظ إعدادات محل ${f.name.trim()}`, { shopId: shop.id });
       setVaultEdits({});
@@ -344,7 +344,7 @@ function ShopEditor({ shop, shops = [], profile }) {
     const up = {};
     if (parts.shifts) Object.assign(up, { shiftsCount: src.shiftsCount || 1, firstShiftStart: src.firstShiftStart || '09:00', shiftDuration: src.shiftDuration || 12 });
     if (parts.machines) { up.machineList = clone(machineListOf(src)); up.calcOn = !!src.calcOn; }
-    if (parts.wallets) Object.assign(up, { wallets: clone(src.wallets || ['insta', 'vf']), walletModes: clone(walletModesOf(src)), walletFees: clone(src.walletFees || {}), vfLines: clone(Array.isArray(src.vfLines) ? src.vfLines : []) });
+    if (parts.wallets) Object.assign(up, { wallets: clone(src.wallets || ['insta', 'vf']), walletModes: clone(walletModesOf(src)), walletFees: clone(src.walletFees || {}), vfLines: clone(Array.isArray(src.vfLines) ? src.vfLines : []), inquiryFees: clone(src.inquiryFees || {}) });
     if (parts.expenses) Object.assign(up, { customExpenseTypes: clone(src.customExpenseTypes || []), hiddenExpenseTypes: clone(src.hiddenExpenseTypes || []), shopExpenses: clone(src.shopExpenses || []), advanceDays: clone(src.advanceDays || []) });
     if (parts.income) up.incomeReasons = clone(src.incomeReasons || []);
     if (parts.suppliers) up.suppliers = clone(src.suppliers || []);
@@ -428,6 +428,18 @@ function ShopEditor({ shop, shops = [], profile }) {
                   ? 'الكاشير مش بيستلم ولا بيسلّم رصيد. بيسجّل كل تحويل لوحده بصورته، والتحويلات بتتخصم من درجه.'
                   : 'الكاشير بيستلم رصيد أول الوردية ويكتب الرصيد آخر الوردية بس. الفرق بيظهر للمحاسب وبيتخصم من الدرج.'}
               </span>
+              {mode === 'shop' && INQUIRY_WALLETS.includes(w.key) && (
+                <div className="stack" style={{ gap: 6, background: '#F7F6FB', borderRadius: 16, padding: '10px 12px' }}>
+                  <div className="spread">
+                    <span className="small"><b>رسوم الاستعلام عن الرصيد</b></span>
+                    <label className="wf-in" style={{ width: 130, background: '#fff', border: '2px solid #E4E2F0' }}>
+                      <input inputMode="decimal" dir="ltr" aria-label={`رسوم الاستعلام · ${w.label}`} style={{ fontSize: 18, height: 38 }} value={f.inquiryFees[w.key] ?? '0.5'} onChange={(e) => set('inquiryFees', { ...f.inquiryFees, [w.key]: e.target.value })} />
+                      <span className="small">ج</span>
+                    </label>
+                  </div>
+                  <span className="tiny muted" style={{ lineHeight: 1.7 }}>الاستعلام وقت التسليم بيخصم المبلغ ده بعد ما الرصيد يظهر. لو اللي بيستلم لقى الرصيد أقل بيه بالظبط، يعتبر مظبوط: لا فرق استلام ولا عجز. اكتب 0 لو مفيش رسوم.</span>
+                </div>
+              )}
               {mode === 'shop' && w.key === 'vf' && (
                 <div className="stack" style={{ gap: 6, background: '#F7F6FB', borderRadius: 16, padding: '10px 12px' }}>
                   <div className="spread">
