@@ -36,7 +36,14 @@ export default function CloseRules({ shop, shift, profile, cashiers = [], dkey, 
     }
     setLoading(false);
   };
-  useEffect(() => { if (cfg.orders && !orders) load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [cfg.orders]);
+  // بنجيب الطلبات من جديد كل ما الصفحة تتفتح وكل ٣ دقايق — المسودة القديمة ممكن تكون من قبل ما طلب جديد ييجي
+  useEffect(() => {
+    if (!cfg.orders) return undefined;
+    load();
+    const t = setInterval(load, 3 * 60000);
+    return () => clearInterval(t);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [cfg.orders]);
   const list = orders?.list || [];
   const later = night.isNight ? 'هيتسلم بكرة' : 'الوردية الجاية هتستلمه';
   const ordersLeft = cfg.orders ? (!orders ? 1 : list.filter((o) => !confirmed[o.no]).length) : 0;

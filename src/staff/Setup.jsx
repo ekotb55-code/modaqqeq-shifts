@@ -541,7 +541,7 @@ function CloseRulesSetup({ v, onChange }) {
   const up = (patch) => { onChange({ ...v, ...patch }); setInfo(null); };
   const test = async () => {
     setBusy(true); setInfo(null);
-    try { const j = await shopOrders(v); setInfo({ ok: true, n: (j.orders || []).length }); } catch (e) { setInfo({ ok: false, msg: e.message }); }
+    try { const j = await shopOrders(v); const since = new Date('2026-11-28T00:00:00').getTime(); setInfo({ ok: true, n: (j.orders || []).length, app: (j.app || []).filter((o) => { const t = new Date(String(o.time || o.day || '').replace(' ', 'T')).getTime(); return !Number.isFinite(t) || t >= since; }).length, appError: j.appError || '' }); } catch (e) { setInfo({ ok: false, msg: e.message }); }
     setBusy(false);
   };
   const Toggle = ({ on, set, yes, no }) => (
@@ -555,8 +555,8 @@ function CloseRulesSetup({ v, onChange }) {
       <h2 className="h2">🔒 شروط تقفيل الوردية</h2>
       <div className="spread" style={{ gap: 12, flexWrap: 'wrap' }}>
         <span className="stack" style={{ gap: 2, flex: '1 1 240px' }}>
-          <strong>🛵 أوردرات التوصيل المفتوحة</strong>
-          <span className="tiny muted" style={{ lineHeight: 1.7 }}>وقت التقفيل بتظهر للكاشير الأوردرات اللي لسه مااتوصلتش في برنامج البيع. مابتمنعش القفل، بس بيأكد على كل أوردر إنه هيتسلم بكرة أو الوردية الجاية هتستلمه.</span>
+          <strong>🛵 أوردرات التوصيل + 📱 طلبات الأبليكيشن</strong>
+          <span className="tiny muted" style={{ lineHeight: 1.7 }}>وقت التقفيل بتظهر للكاشير الأوردرات اللي لسه مااتوصلتش في برنامج البيع. مابتمنعش القفل، بس بيأكد على كل أوردر إنه هيتسلم بكرة أو الوردية الجاية هتستلمه. وطلبات الأبليكيشن («طلبات المتجر الإلكترونى») لازم تبقى «تم الاستلام» أو «ملغي» وإلا الوردية ماتتقفلش.</span>
         </span>
         <Toggle on={v.orders} set={(x) => up({ orders: x })} yes="شغال" no="مقفول" />
       </div>
@@ -565,7 +565,10 @@ function CloseRulesSetup({ v, onChange }) {
           <label className="field">اسم الفرع في التطبيق المجمع (دليل الموظفين)<input className="input" value={v.store} onChange={(e) => up({ store: e.target.value })} /></label>
           <button type="button" className="btn sm soft" style={{ alignSelf: 'flex-start' }} disabled={busy || !String(v.store || '').trim()} onClick={test}>{busy ? 'لحظة…' : 'جرّب واعرض الأوردرات المفتوحة'}</button>
           {info && (info.ok
-            ? <div className="alert ok small"><strong>الربط شغال · {info.n ? `${info.n} أوردر مفتوح دلوقتي` : 'مفيش أوردرات مفتوحة دلوقتي'}</strong></div>
+            ? <div className="alert ok small" style={{ display: 'grid', gap: 4 }}>
+                <strong>🛵 الربط شغال · {info.n ? `${info.n} أوردر توصيل مفتوح دلوقتي` : 'مفيش أوردرات توصيل مفتوحة دلوقتي'}</strong>
+                <strong style={{ color: info.appError ? '#8A5A00' : undefined }}>📱 {info.appError ? `طلبات الأبليكيشن: ${info.appError}` : info.app ? `${info.app} طلب أبليكيشن مفتوح (مش «تم الاستلام» ولا «ملغي»)` : 'مفيش طلبات أبليكيشن مفتوحة'}</strong>
+              </div>
             : <div className="alert bad small" role="alert">{info.msg}</div>)}
         </>
       )}
