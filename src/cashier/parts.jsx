@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Avatar, Icon, MachineMark, PhotoSlot, machineLook } from '../ui.jsx';
+import { Avatar, DesktopInstall, Icon, MachineMark, PhotoSlot, machineLook } from '../ui.jsx';
 import { HelpButton } from '../Tour.jsx';
 import { UpdateButton } from '../update.jsx';
 import { BILL_BG, FACES, fmt, machineGroupsOf, num } from '../lib';
 
 export function Topbar({ shopPub, profile, steps, onLogout, posUrl, onPin, onPhoto, regLabel, onTheme, bell, onAttend }) {
   return (
+    <>
     <header className="topbar">
       <div className="topbar-in">
         <img className="logo-mdq" src="./modaqqeq-logo.png" alt="مدقق" />
@@ -57,6 +58,8 @@ export function Topbar({ shopPub, profile, steps, onLogout, posUrl, onPin, onPho
         </div>
       </div>
     </header>
+    <div className="no-print" style={{ display: 'flex', justifyContent: 'center', padding: '8px 16px 0' }}><DesktopInstall /></div>
+    </>
   );
 }
 

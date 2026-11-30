@@ -275,10 +275,42 @@ export function Spinner({ text = 'لحظة…' }) {
 }
 
 // "Add to home screen" helper: Android shows the real install prompt, iPhone gets the steps.
+const isDesktopUA = () => typeof navigator !== 'undefined' && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 let deferredPrompt = null;
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; window.dispatchEvent(new Event('mdq-install-ready')); });
 }
+// 📌 على الكمبيوتر: يثبّت التطبيق في شباك لوحده، وبعدها يقول إزاي يتثبّت على شريط المهام
+export function DesktopInstall() {
+  const [ready, setReady] = useState(!!deferredPrompt);
+  const [tip, setTip] = useState(false);
+  const standalone = typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches;
+  useEffect(() => {
+    const f = () => setReady(true);
+    const done = () => { setReady(false); setTip(true); };
+    window.addEventListener('mdq-install-ready', f);
+    window.addEventListener('appinstalled', done);
+    return () => { window.removeEventListener('mdq-install-ready', f); window.removeEventListener('appinstalled', done); };
+  }, []);
+  if (!isDesktopUA() || standalone || (!ready && !tip)) return null;
+  const install = async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    const r = await deferredPrompt.userChoice.catch(() => null);
+    deferredPrompt = null; setReady(false);
+    if (r?.outcome === 'accepted') setTip(true);
+  };
+  if (tip) {
+    return (
+      <span className="small" style={{ background: '#E2FAB0', borderRadius: 12, padding: '6px 10px', lineHeight: 1.6 }}>
+        ✓ اتثبّت · علشان يفضل تحت: دوس كليك يمين على أيقونة مدقق في شريط المهام ← «تثبيت على شريط المهام»
+        <button type="button" className="chip sm" style={{ marginInlineStart: 8 }} onClick={() => setTip(false)}>تمام</button>
+      </span>
+    );
+  }
+  return <button type="button" className="btn soft sm" onClick={install} title="ثبّت التطبيق على الكمبيوتر">📌 ثبّت على الكمبيوتر</button>;
+}
+
 export function InstallButton() {
   const [ready, setReady] = useState(!!deferredPrompt);
   const [iosHelp, setIosHelp] = useState(false);

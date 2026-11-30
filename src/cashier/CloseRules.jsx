@@ -30,7 +30,7 @@ export default function CloseRules({ shop, shift, profile, cashiers = [], dkey, 
     setLoading(true);
     try {
       const j = await shopOrders(cfg);
-      setOrders({ list: j.orders || [], at: j.at || new Date().toISOString() });
+      setOrders({ list: j.orders || [], app: j.app || [], appError: j.appError || '', at: j.at || new Date().toISOString() });
     } catch (e) {
       setOrders({ failed: true, msg: e.message, at: new Date().toISOString() });
     }
@@ -40,6 +40,9 @@ export default function CloseRules({ shop, shift, profile, cashiers = [], dkey, 
   const list = orders?.list || [];
   const later = night.isNight ? 'هيتسلم بكرة' : 'الوردية الجاية هتستلمه';
   const ordersLeft = cfg.orders ? (!orders ? 1 : list.filter((o) => !confirmed[o.no]).length) : 0;
+  // طلبات الأبليكيشن: لازم كلها «تم الاستلام» أو «ملغي» — دي بتمنع القفل لحد ما تتظبط في برنامج البيع
+  const appList = orders?.app || [];
+  const appLeft = cfg.orders && orders && !orders.failed ? appList.length : 0;
 
   // ── إذن القفل بدري ──
   const me = cashiers.find((c) => c.uid === profile.id);
@@ -67,13 +70,14 @@ export default function CloseRules({ shop, shift, profile, cashiers = [], dkey, 
 
   const missing = [];
   if (ordersLeft > 0) missing.push(orders ? 'أكّد على الأوردرات المفتوحة' : 'استنى الأوردرات');
+  if (appLeft > 0) missing.push('طلبات الأبليكيشن لازم تبقى «تم الاستلام» أو «ملغي»');
   if (early && !offline) missing.push(ask.status === 'pending' ? 'مستني إذن المدير' : 'إذن القفل بدري');
   const data = {
-    ...(cfg.orders ? { orders: orders?.failed ? { failed: true, msg: orders.msg } : { count: list.length, list: list.map((o) => ({ no: o.no, total: o.total, client: o.client, by: o.by, note: confirmed[o.no] ? later : '' })) } } : {}),
+    ...(cfg.orders ? { orders: orders?.failed ? { failed: true, msg: orders.msg } : { count: list.length, list: list.map((o) => ({ no: o.no, total: o.total, client: o.client, by: o.by, note: confirmed[o.no] ? later : '' })), app: appList.map((o) => ({ no: o.no, total: o.total, client: o.client, status: o.status })), ...(orders?.appError ? { appError: orders.appError } : {}) } } : {}),
     ...(night.isNight && cfg.nightOn ? { night: { close: cfg.nightClose, minsLeft: night.minsLeft, early: night.early, ok: ask.status === 'ok' ? ask.by : '', offline: early && offline } } : {}),
   };
   const key = JSON.stringify([missing, data]);
-  useEffect(() => { onState?.({ missing, data, review: !!(orders?.failed || (early && offline)) }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [key]);
+  useEffect(() => { onState?.({ missing, data, review: !!(orders?.failed || orders?.appError || (early && offline)) }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [key]);
 
   if (!cfg.orders && !(cfg.nightOn && night.isNight)) return null;
   return (
@@ -119,6 +123,30 @@ export default function CloseRules({ shop, shift, profile, cashiers = [], dkey, 
                   <button type="button" className={'chip sm' + (confirmed[o.no] ? ' on' : '')} aria-pressed={!!confirmed[o.no]} onClick={() => setConfirmed({ ...confirmed, [o.no]: !confirmed[o.no] })}>
                     {confirmed[o.no] ? `✓ ${later}` : later}
                   </button>
+                </div>
+              ))}
+            </>
+          )}
+        </section>
+      )}
+      {cfg.orders && orders && !orders.failed && (
+        <section className="card" style={card(orders.appError ? '#FFF3D6' : appLeft ? '#FFD6D6' : '#E2FAB0')}>
+          <div className="spread">
+            <h2 className="h2">📱 طلبات الأبليكيشن</h2>
+            <button type="button" className="chip sm" onClick={load} disabled={loading}>{loading ? 'بندوّر…' : 'حدّث'}</button>
+          </div>
+          {orders.appError && <span className="small" style={{ color: '#8A5A00', fontWeight: 700, lineHeight: 1.7 }}>⚠️ مقدرناش نشوف طلبات الأبليكيشن ({orders.appError}) · تقدر تقفل، والمحاسب هيراجع</span>}
+          {!orders.appError && !appLeft && <span className="small" style={{ color: '#0E7A4F', fontWeight: 700 }}>✓ كل طلبات الأبليكيشن «تم الاستلام» أو «ملغي»</span>}
+          {appLeft > 0 && (
+            <>
+              <span className="small" style={{ lineHeight: 1.7 }}>مينفعش تقفل والطلبات دي مفتوحة. افتح «طلبات من الموقع» في برنامج البيع وخلّي كل طلب <b>«تم الاستلام»</b> أو <b>«ملغي»</b>، وبعدين دوس «حدّث».</span>
+              {appList.map((o) => (
+                <div key={o.no} className="spread small" style={{ background: '#fff', borderRadius: 14, padding: '8px 10px', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="stack" style={{ gap: 0 }}>
+                    <b>طلب {o.no} · {fmt(o.total)} ج</b>
+                    <span className="tiny muted">{[o.client, o.time || o.day].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <span className="badge warn">{o.status}</span>
                 </div>
               ))}
             </>

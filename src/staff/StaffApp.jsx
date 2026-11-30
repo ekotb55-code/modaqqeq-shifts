@@ -5,7 +5,7 @@ import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 
 import { auth, db, SUPER_ADMINS } from '../firebase';
 import Activity from './Activity.jsx';
 import MyPhoto from '../MyPhoto.jsx';
-import { Avatar, Icon, Modal, useToast } from '../ui.jsx';
+import { Avatar, DesktopInstall, Icon, Modal, useToast } from '../ui.jsx';
 import { DEFAULT_SHOP, ROLE_LABEL, allOpen, dateStr, isAdminRole, matches, toDate, walletModeOf, walletVisible } from '../lib';
 import Review from './Review.jsx';
 import Ledger from './Ledger.jsx';
@@ -206,6 +206,7 @@ export default function StaffApp({ profile }) {
           </div>
         </div>
       </header>
+      <div className="no-print" style={{ display: 'flex', justifyContent: 'center', padding: '8px 16px 0' }}><DesktopInstall /></div>
       {shops.length > 1 && !effSel && tab !== 'reps' ? (
         <BranchChooser shops={shops} onPick={setShopSel} onNew={isAdmin ? newShop : null} />
       ) : (
