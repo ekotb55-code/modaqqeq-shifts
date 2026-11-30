@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, getDoc, getDocs, onSnapshot, query, setDoc, where } from '../fs.js';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from '../fs.js';
 import { db } from '../firebase';
 import { Modal, useToast } from '../ui.jsx';
-import { ROLE_LABEL, WEEKDAYS, isAdminRole } from '../lib';
+import { ROLE_LABEL, WEEKDAYS, cashierEmail, cashierPassword, changeAccountPassword, isAdminRole } from '../lib';
 import { DEFAULT_RULES, deductStr, flexMonth, jokerMonth, jokerRate, monthDays, nextDay, rulesOf } from '../attDay.js';
 import { todayKey } from '../lib';
 import { approveDevice, logPlan, removeDevice, saveJoker, saveSched, setAttLock } from '../attAdmin.js';
@@ -191,6 +191,54 @@ function JokerMonth({ uid, shopIds, allShops }) {
   );
 }
 
+// الرقم السري (صاحب المحل بس): يشوفه ويغيّره. التغيير بيدخل بحساب الموظف في تطبيق مؤقت بالرقم القديم ويحط الجديد.
+function PinBox({ p, shopId, profile }) {
+  const toast = useToast();
+  const [known, setKnown] = useState(undefined);
+  const [show, setShow] = useState(false);
+  const [edit, setEdit] = useState(false);
+  const [a, setA] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { getDoc(doc(db, 'cashierSecrets', p.uid)).then((x) => setKnown(x.exists() ? x.data().pin || null : null)).catch(() => setKnown(null)); }, [p.uid]);
+  const save = async () => {
+    if (!/^[0-9]{4}$/.test(a)) { toast('الرقم السري لازم 4 أرقام', 'err'); return; }
+    setBusy(true);
+    try {
+      await changeAccountPassword(cashierEmail(p.username), cashierPassword(known), cashierPassword(a));
+      await setDoc(doc(db, 'cashierSecrets', p.uid), { pin: a, updatedAt: serverTimestamp() });
+      await logPlan(profile, shopId, `غيّر الرقم السري بتاع ${p.name}`, '');
+      setKnown(a); setEdit(false); setShow(true); setA('');
+      toast(`اتغيّر · ${p.name} يدخل بـ ${p.username} والرقم ${a}`);
+    } catch (e) {
+      console.error(e);
+      toast(['auth/invalid-credential', 'auth/wrong-password'].includes(e.code) ? 'الرقم المتسجل عندنا مش هو رقمه الحالي، كلّم الدعم مرة' : e.code === 'auth/too-many-requests' ? 'محاولات كتير، استنى شوية' : 'مش قادرين نغيّره، اتأكد من النت', 'err');
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="stack" style={{ gap: 6, background: 'rgba(108,75,216,.07)', borderRadius: 14, padding: 10 }}>
+      <strong className="small">🔑 الرقم السري · بيدخل باسم «<bdi>{p.username}</bdi>»</strong>
+      {known === undefined && <span className="tiny muted">لحظة…</span>}
+      {known === null && <span className="tiny muted">الرقم السري بتاعه مش متسجل عندنا (حساب قديم). كلّم الدعم مرة واحدة يظبطه، وبعدها هيظهر هنا.</span>}
+      {known && !edit && (
+        <div className="chips" style={{ gap: 8, alignItems: 'center' }}>
+          <span dir="ltr" style={{ fontSize: 22, fontWeight: 700, letterSpacing: 6, minWidth: 90 }}>{show ? known : '••••'}</span>
+          <button type="button" className="btn sm soft" onClick={() => setShow(!show)}>{show ? 'اخفي' : 'اظهر الرقم'}</button>
+          <button type="button" className="btn sm soft" onClick={() => { setEdit(true); setA(''); }}>غيّر الرقم السري</button>
+        </div>
+      )}
+      {known && edit && (
+        <div className="chips" style={{ gap: 8, alignItems: 'flex-end' }}>
+          <label className="field" style={{ width: 140 }}>الرقم الجديد (4 أرقام)<input className="input" inputMode="numeric" maxLength={4} dir="ltr" value={a} onChange={(e) => setA(e.target.value.replace(/\D/g, ''))} /></label>
+          <button type="button" className="btn sm" disabled={busy || a.length !== 4} onClick={save}>{busy ? 'لحظة…' : 'حفظ الرقم'}</button>
+          <button type="button" className="link small" onClick={() => setEdit(false)}>إلغاء</button>
+        </div>
+      )}
+      <span className="tiny muted">صاحب المحل بس اللي بيشوف الرقم ده. لو الموظف غيّر رقمه بنفسه، الجديد بيظهر هنا.</span>
+    </div>
+  );
+}
+
 function PersonModal({ p, s, pay, own, shop, allShops, profile, onSave, onClose }) {
   const [flex, setFlex] = useState(!!s?.flex);
   const [joker, setJoker] = useState(!!s?.joker);
@@ -286,6 +334,7 @@ function PersonModal({ p, s, pay, own, shop, allShops, profile, onSave, onClose 
             </div>
           </>
         )}
+        {own && p.username && <PinBox p={p} shopId={shop.id} profile={profile} />}
         <button type="button" className="btn" disabled={busy || (joker ? !(Number(jPay.daily) > 0 && Number(jPay.dayHours) > 0) : flex ? !(Number(hours) > 0) : (f.start && !f.end) || (!f.start && f.end))} onClick={go}>{busy ? 'لحظة…' : 'حفظ'}</button>
       </div>
     </Modal>
