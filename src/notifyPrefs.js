@@ -5,12 +5,13 @@ export const NOTE_TYPES = [
   { key: 'msg', label: 'رسايل الكاشيرية في الشات' },
   { key: 'close', label: 'تقرير الوردية لما المحاسب يقفلها (المبيعات والعجز والمصروفات)' },
   { key: 'wallet', label: 'تحويلات انستاباي: كاشير أكّد تحويل، أو وصل تحويل أكبر من الحد' },
+  { key: 'expense', label: 'الكاشير سجّل مصروف (أول ما يسجّله)' },
 ];
 export const DEFAULTS = {
   accountant: { handover: true, request: true, msg: true, close: false },
   reviewer: { handover: true, request: true, msg: true, close: false },
-  owner: { close: true, wallet: true },
-  manager: { close: true, wallet: true },
+  owner: { close: true, wallet: true, expense: true },
+  manager: { close: true, wallet: true, expense: true },
   admin: {},
   support: {},
 };

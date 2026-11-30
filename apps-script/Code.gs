@@ -15,12 +15,12 @@ const PROJECT = 'modaqqeq-shifts';
 const FS = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents';
 const KEEP_DAYS = 60; // الصور بتتمسح بعد كده
 // مين يوصله إيه — كل واحد يقدر يغيّر اختياره من الجرس جوّه التطبيق (نفس الجدول في src/notifyPrefs.js)
-const PREF_OF = { handover: 'handover', reopen_done: 'handover', dispute: 'request', ack: 'request', msg: 'msg', close_report: 'close', sms_claim: 'wallet', sms_big: 'wallet', sms_refused: 'wallet', sms_owner: 'wallet', early_close: 'early' };
+const PREF_OF = { handover: 'handover', reopen_done: 'handover', dispute: 'request', ack: 'request', msg: 'msg', close_report: 'close', sms_claim: 'wallet', sms_big: 'wallet', sms_refused: 'wallet', sms_owner: 'wallet', early_close: 'early', expense: 'expense' };
 const DEFAULTS = {
   accountant: { handover: true, request: true, msg: true, close: false },
   reviewer: { handover: true, request: true, msg: true, close: false },
-  owner: { close: true, wallet: true, early: true },
-  manager: { close: true, wallet: true, early: true },
+  owner: { close: true, wallet: true, early: true, expense: true },
+  manager: { close: true, wallet: true, early: true, expense: true },
   admin: {},
   support: {},
 };
@@ -102,6 +102,7 @@ function sendNotifications_() {
           token: t.token,
           data: { title: String(ev.title || 'مدقق'), body: String(ev.body || ''), tag: (ev.shiftId || '') + ':' + (ev.type || '') + ':' + (ev.atMs || ''), shiftId: String(ev.shiftId || ''), shopId: String(ev.shopId || ''), type: String(ev.type || ''), go: go || String(ev.go || ''), actUrl: actUrl, alarm: ['handover', 'reopen_done', 'dispute', 'early_close'].indexOf(ev.type) >= 0 ? '1' : '0' },
           webpush: { headers: { Urgency: 'high', TTL: '86400' } },
+          android: { priority: 'HIGH', ttl: '86400s' }, // موبايلات Owners: يوصل فورًا حتى لو الموبايل نايم
         },
       });
       owners.push(t.name);
@@ -513,7 +514,54 @@ function myKeys_(idToken) {
   const ur = req_('get', FS + '/users/' + uid);
   const u = ur.code === 200 ? fields_(ur.json) : {};
   if (!u.role || u.disabled || ['owner', 'manager', 'admin', 'support'].indexOf(u.role) < 0) return { ok: false, error: 'role', name: u.name || '' };
-  return { ok: true, name: u.name || '', role: u.role, keys: keysWhere_([eqF_('holder', uid)]) };
+  return { ok: true, name: u.name || '', role: u.role, keys: keysWhere_([eqF_('holder', uid)]), push: ownersPush_() };
+}
+
+// إشعارات فورية لتطبيق Owners (أندرويد): التطبيق محتاج «بطاقة» من Firebase علشان ياخد عنوان إشعارات.
+// أول مرة بنسجّل تطبيق أندرويد com.modaqqeq.owners في مشروع Firebase لوحدنا (Firebase Management API)
+// وبنحفظ البيانات العامة بتاعته (مش سر) في خصائص السكريبت، وبعد كده بتتبعت مع المحافظ لكل موبايل.
+const OWNERS_PKG = 'com.modaqqeq.owners';
+function ownersPush_() {
+  const props = PropertiesService.getScriptProperties();
+  const saved = props.getProperty('OWNERS_PUSH');
+  if (saved) return JSON.parse(saved);
+  // لو فشلت: منحاولش تاني غير بعد ساعة (علشان المحافظ متتأخرش)
+  if (Date.now() - Number(props.getProperty('OWNERS_PUSH_TRY') || 0) < 3600 * 1000) return null;
+  props.setProperty('OWNERS_PUSH_TRY', String(Date.now()));
+  try {
+    const cfg = setupOwnersPush_();
+    props.setProperty('OWNERS_PUSH', JSON.stringify(cfg));
+    return cfg;
+  } catch (e) { console.warn('owners push: ' + e); return null; }
+}
+function setupOwnersPush_() {
+  const API = 'https://firebase.googleapis.com/v1beta1/';
+  const list = req_('get', API + 'projects/' + PROJECT + '/androidApps?pageSize=100');
+  if (list.code !== 200) throw new Error('list ' + list.code + ' ' + list.text.slice(0, 200));
+  let app = ((list.json && list.json.apps) || []).filter(function (a) { return a.packageName === OWNERS_PKG && a.state !== 'DELETED'; })[0];
+  if (!app) {
+    let op = req_('post', API + 'projects/' + PROJECT + '/androidApps', { packageName: OWNERS_PKG, displayName: 'مدقق Owners' });
+    if (op.code !== 200) throw new Error('create ' + op.code + ' ' + op.text.slice(0, 200));
+    for (let i = 0; i < 20 && !(op.json && op.json.done); i++) { Utilities.sleep(1500); op = req_('get', API + op.json.name); }
+    if (!op.json || !op.json.done || op.json.error) throw new Error('create op ' + JSON.stringify(op.json || {}).slice(0, 200));
+    app = op.json.response;
+  }
+  const cr = req_('get', API + 'projects/-/androidApps/' + app.appId + '/config');
+  if (cr.code !== 200) throw new Error('config ' + cr.code + ' ' + cr.text.slice(0, 200));
+  const gs = JSON.parse(Utilities.newBlob(Utilities.base64Decode(cr.json.configFileContents)).getDataAsString());
+  const client = (gs.client || []).filter(function (c) { return c.client_info && c.client_info.android_client_info && c.client_info.android_client_info.package_name === OWNERS_PKG; })[0] || (gs.client || [])[0];
+  return {
+    appId: client.client_info.mobilesdk_app_id,
+    apiKey: ((client.api_key || [])[0] || {}).current_key,
+    sender: gs.project_info.project_number,
+    project: gs.project_info.project_id || PROJECT,
+  };
+}
+// تشغيل يدوي (اختياري): يجهّز إشعارات Owners دلوقتي ويطبع النتيجة
+function setupOwnersPush() {
+  PropertiesService.getScriptProperties().deleteProperty('OWNERS_PUSH_TRY');
+  PropertiesService.getScriptProperties().deleteProperty('OWNERS_PUSH');
+  Logger.log(JSON.stringify(ownersPush_()));
 }
 // كود الربط بيتعمل من الإعدادات وبيعيش ربع ساعة ويتستخدم مرة واحدة
 function pair_(code) {
