@@ -34,6 +34,8 @@ const entries = [
   { id: 'e3', type: 'liquidate', src: 'insta', to: 'out:owner', amount: 300, fromLabel: 'انستاباي', toLabel: 'صاحب المحل', createdAtLocal: new Date().toISOString() },
 ];
 const v = new URLSearchParams(location.search).get('v') || 'dash';
+// ?two=1: فودافون كاش تبع المحل برقمين
+if (new URLSearchParams(location.search).get('two')) { shop.walletModes = { insta: 'shop', vf: 'shop' }; shop.vfLines = ['رقم المحل 0100', 'رقم المحل 0106']; shop.lastHandover.walletsTyped = { insta: 300, vf: 500 }; shop.lastHandover.walletsTypedParts = { vf: [300, 200] }; shift.receive.wallets.vf = 500; shift.receive.walletParts = { vf: [300, 200] }; shift.receive.walletModes = { insta: 'shop', vf: 'shop' }; }
 const steps = [{ title: 'الاستلام', n: 1, state: 'done', go: () => {} }, { title: 'العمليات', n: 2, state: 'on' }, { title: 'التسليم', n: 3, state: '', go: () => {} }];
 shop.registers = [{ id: 'r1', kind: 'delivery', name: 'درج الدليفري', active: true, hasSide: false, ops: false, wallets: [], machineIds: [] }, { id: 'r2', kind: 'sub', name: 'كاشير 2', active: true, hasSide: true, ops: true, wallets: ['insta'], machineIds: [] }];
 shop.openShift = { id: 'sh1', cashierUid: 'u1', cashierName: 'شوقي محمد', openedAt: new Date().toISOString() };

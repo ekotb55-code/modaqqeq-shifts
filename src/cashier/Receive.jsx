@@ -5,7 +5,7 @@ import { collection, doc, onSnapshot, serverTimestamp, updateDoc, writeBatch } f
 import { db } from '../firebase';
 import { Icon, useToast, WalletField, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
-import { MAIN_REG, WALLETS, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
+import { MAIN_REG, WALLETS, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
 import { logAct } from '../activity.js';
 import { receiveGapItems, gapCash } from '../staff/ReceiveGaps.jsx';
@@ -74,17 +74,29 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   const sideChanged = num(side) !== prevSide;
   const walletKeys = WALLETS.filter((w) => (shop.wallets || ['insta', 'vf']).includes(w.key) && walletModeOf(shop, w.key) === 'shop');
   const prevWallets = Object.fromEntries(walletKeys.map((w) => [w.key, num(last?.walletsTyped?.[w.key] ?? last?.wallets?.[w.key])]));
-  const [wallets, setWallets] = useDraft(dkey, 'wallets', () => Object.fromEntries(walletKeys.map((w) => [w.key, er ? String(num(er.wallets?.[w.key])) : ''])));
-  const wChanged = walletKeys.filter((w) => String(wallets[w.key] ?? '').trim() !== '' && num(wallets[w.key]) !== prevWallets[w.key]).length;
-  const walletsOut = () => Object.fromEntries(walletKeys.map((w) => [w.key, num(wallets[w.key])]));
+  // فودافون كاش برقمين: كل رقم ليه خانة ('vf#0' و'vf#1') والمجموع هو اللي بيتحسب
+  const linesOf = (k) => walletLinesOf(shop, k);
+  const prevParts = Object.fromEntries(walletKeys.map((w) => [w.key, last?.walletsTypedParts?.[w.key] || null]));
+  const [wallets, setWallets] = useDraft(dkey, 'wallets', () => Object.fromEntries(walletKeys.flatMap((w) => {
+    const lines = linesOf(w.key);
+    if (!lines) return [[w.key, er ? String(num(er.wallets?.[w.key])) : '']];
+    const old = er?.walletParts?.[w.key];
+    return lines.map((_, i) => [partKey(w.key, i), er ? String(num(old ? old[i] : i === 0 ? er.wallets?.[w.key] : 0)) : '']);
+  })));
+  const wSum = (k) => walletSum(wallets, k, linesOf(k));
+  const wChanged = walletKeys.filter((w) => walletEntered(wallets, w.key, linesOf(w.key)) && wSum(w.key) !== prevWallets[w.key]).length;
+  const walletsOut = () => Object.fromEntries(walletKeys.map((w) => [w.key, wSum(w.key)]));
+  const walletPartsOut = () => Object.fromEntries(walletKeys.filter((w) => linesOf(w.key)).map((w) => [w.key, walletPartsOf(wallets, w.key, linesOf(w.key))]));
+  // للمقارنة بتسليم اللي قبل: المجموع بس (فاضي لو لسه متكتبش)
+  const walletTotals = () => Object.fromEntries(walletKeys.map((w) => [w.key, walletEntered(wallets, w.key, linesOf(w.key)) ? String(wSum(w.key)) : '']));
   const mChanged = mvals.filter((v, i) => vis.includes(i) && String(v).trim() !== '' && num(v) !== num(prevMachines[i])).length;
   // New receive: every wallet and machine number typed by hand, each with its photo.
   const missingNums = editShift ? [] : [
-    ...walletKeys.filter((w) => String(wallets[w.key] ?? '').trim() === '').map((w) => `اكتب رصيد ${w.label}`),
+    ...walletKeys.filter((w) => !walletEntered(wallets, w.key, linesOf(w.key))).map((w) => (linesOf(w.key) ? `اكتب رصيد الرقمين في ${w.label}` : `اكتب رصيد ${w.label}`)),
     ...vis.map((i) => (String(mvals[i] ?? '').trim() === '' ? `اكتب رصيد ${machines[i].machine} · ${machines[i].account}` : null)).filter(Boolean),
   ];
   const missingPhotos = editShift ? [] : [
-    ...walletKeys.filter((w) => !wphotos[w.key]).map((w) => `صوّر ${w.label}`),
+    ...walletKeys.filter((w) => !wphotos[w.key]).map((w) => (linesOf(w.key) ? `صوّر الموبايلين بتوع ${w.label} صورة واحدة` : `صوّر ${w.label}`)),
     ...machineGroupsOf(machines).filter((g) => !machines[g.items[0]].startZero && !photos[g.items[0]]).map((g) => `صوّر ${g.name}`),
   ];
   const missing = [...missingNums, ...missingPhotos];
@@ -113,7 +125,8 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   };
   const walletPhotoDocs = (pb, shiftId) => Object.entries(wphotos).forEach(([k, data]) => {
     const w = walletKeys.find((x) => x.key === k);
-    addPhotoDoc(pb, shiftId, { kind: 'wallet', stage: 'receive', wallet: k, label: w?.label || k, amount: num(wallets[k]), data, check: 'pending', createdAt: serverTimestamp() });
+    const lines = linesOf(k);
+    addPhotoDoc(pb, shiftId, { kind: 'wallet', stage: 'receive', wallet: k, label: lines ? `${w?.label || k} · الرقمين` : w?.label || k, amount: wSum(k), ...(lines ? { parts: walletPartsOf(wallets, k, lines), partsText: partsText(lines, walletPartsOf(wallets, k, lines)) } : {}), data, check: 'pending', createdAt: serverTimestamp() });
   });
   const addPhoto = async (i, src) => {
     const data = await takePhoto(src, { maxSide: 1100, quality: 0.7, kind: 'machine', title: `صوّر شاشة ${machines[i]?.name || 'المكنة'}` });
@@ -131,7 +144,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
         bills: Object.fromEntries(Object.entries(bills).map(([k, v]) => [k, num(v)])),
         drawerTotal: billsTotal(bills), side: num(side),
         machines: machines.map((m, i) => ({ ...m, value: machineValue(m, i), photo: !!photos[i] || !!oldM[i] || !!(er.machines || [])[i]?.photo })),
-        wallets: walletsOut(), walletModes: er.walletModes || walletModesOf(shop),
+        wallets: walletsOut(), walletParts: walletPartsOut(), walletModes: er.walletModes || walletModesOf(shop),
         diffFromPrev: er.diffFromPrev || changed > 0 || sideChanged || mChanged > 0 || wChanged > 0,
         editedAtLocal: new Date().toISOString(),
       };
@@ -167,7 +180,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
         prevCashier: last?.cashierName || null,
         prevDrawerTotal: billsTotal(prevBills),
         prevSide,
-        wallets: walletsOut(), prevWallets, walletModes: walletModesOf(shop),
+        wallets: walletsOut(), walletParts: walletPartsOut(), prevWallets, walletModes: walletModesOf(shop),
         // رصيد كل خزنة رئيسية وقت بداية الوردية (بيتراكم من الورديات اللي قبلها)
         vaults: Object.fromEntries(vaultsOf(shop).map((v) => [v.id, num(shop.vaultBalances?.[v.id])])),
         diffFromPrev: changed > 0 || sideChanged || mChanged > 0 || wChanged > 0,
@@ -180,7 +193,8 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
       });
       b.update(doc(db, 'shops', shop.id), { [openKey(reg)]: { id: shiftRef.id, cashierUid: profile.id, cashierName: profile.name, openedAt: now.toISOString() } });
       // عدّ غير اللي اتسلّم؟ طلب «فرق استلام» للمحاسب: لو اعتمده، تسليم الوردية اللي قبل يتعدّل ونتيجتها تتحسب من جديد
-      const gap = receiveGapItems({ last, bills, prevBills, side, prevSide, machines, vis, mvals, prevMachines, walletKeys, wallets, prevWallets });
+      const gap = receiveGapItems({ last, bills, prevBills, side, prevSide, machines, vis, mvals, prevMachines, walletKeys, wallets: walletTotals(), prevWallets })
+        .map((x) => (x.kind === 'wallet' && linesOf(x.key) ? { ...x, parts: walletPartsOf(wallets, x.key, linesOf(x.key)) } : x));
       if (gap.length) {
         b.set(doc(db, 'receiveGaps', shiftRef.id), {
           shopId: shop.id, status: 'pending', items: gap, fromShiftId: last.shiftId, fromCashier: last.cashierName || '', fromUid: last.cashierUid || '',
@@ -244,11 +258,17 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
           </div>
           </div>
           <div className="assets-grid" style={{ '--cols': colsFor(shownCards) }}>
-            {walletKeys.map((w) => (
-              <WalletField key={w.key} k={w.key} label={w.label} value={wallets[w.key]} onChange={(v) => setWallets({ ...wallets, [w.key]: v })}
-                hint={last ? `${last.cashierName} سلّم ${fmt(prevWallets[w.key])}` : 'الرصيد اللي في المحفظة دلوقتي'} warn={last && String(wallets[w.key] ?? '').trim() !== '' && num(wallets[w.key]) !== prevWallets[w.key] ? `مختلف عن اللي اتسلّم (${fmt(prevWallets[w.key])})` : null}
-                onPhoto={(src) => addWalletPhoto(w.key, src)} photo={shownWPhotos[w.key]} />
-            ))}
+            {walletKeys.map((w) => {
+              const lines = linesOf(w.key);
+              const pp = prevParts[w.key];
+              const prevHint = last ? `${last.cashierName} سلّم ${fmt(prevWallets[w.key])}${lines && pp ? ` (${partsText(lines, pp)})` : ''}` : lines ? 'اكتب رصيد كل رقم لوحده' : 'الرصيد اللي في المحفظة دلوقتي';
+              return (
+                <WalletField key={w.key} k={w.key} label={w.label} value={wallets[w.key]} onChange={(v) => setWallets({ ...wallets, [w.key]: v })}
+                  parts={lines ? lines.map((l, i) => ({ label: l, value: wallets[partKey(w.key, i)], onChange: (v) => setWallets((o) => ({ ...o, [partKey(w.key, i)]: v })) })) : null}
+                  hint={prevHint} warn={last && walletEntered(wallets, w.key, lines) && wSum(w.key) !== prevWallets[w.key] ? `المجموع مختلف عن اللي اتسلّم (${fmt(prevWallets[w.key])})` : null}
+                  onPhoto={(src) => addWalletPhoto(w.key, src)} photo={shownWPhotos[w.key]} />
+              );
+            })}
             <MachineRows inline machines={vMachines} values={vis.map((i) => mvals[i])} setValues={setVisValues}
               photos={Object.fromEntries(vis.map((i, j) => [j, shownPhotos[i]]))} onPhoto={(j, src) => addPhoto(vis[j], src)}
               prev={last ? vis.map((i) => prevMachines[i]) : null} prevName={last?.cashierName} />

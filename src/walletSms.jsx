@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { db } from './firebase';
 import { WalletMark } from './ui.jsx';
-import { DEFAULT_FEE_TIERS, WALLETS, fmt, num, toDate, todayKey, walletModeOf, walletSmsTotals } from './lib';
+import { DEFAULT_FEE_TIERS, WALLETS, fmt, num, toDate, todayKey, walletLinesOf, walletModeOf, walletSmsTotals } from './lib';
 
 // Messages of the shop's own wallets (like Vodafone Cash «تبع المحل»), recorded by themselves from the shop phone.
 // Every message is in (customer sent money) or out (the wallet sent money). With the fee tiers we know
@@ -34,11 +34,28 @@ export function useShiftWalletSms(shift, shop) {
   const out = {};
   const fees = {};
   shopWallets.forEach((w) => {
+    // فودافون كاش برقمين: كل رسالة بنعرف جت على أنهي رقم من الرابط اللي بعتها (smsLines على المحل)
+    const lines = walletLinesOf(shop, w);
+    const lineOf = (x) => {
+      if (!lines) return undefined;
+      const l = shop?.smsLines?.[String(x.group || '').split('_')[0]];
+      return l === 0 || l === 1 ? l : undefined;
+    };
     const mine = list.filter((x) => x.wallet === w && x.dir && (x.atMs || 0) >= fromMs && (!toMs || (x.atMs || 0) <= toMs))
-      .map((x) => ({ ...x, ignored: x.status === 'ignored' }));
+      .map((x) => ({ ...x, ignored: x.status === 'ignored', line: lineOf(x) }));
     const t = walletSmsTotals(mine, feeTiersOf(shop, w));
     t.wallet = w;
     t.label = WALLETS.find((x) => x.key === w)?.label || w;
+    if (lines) {
+      t.lines = lines;
+      // الرصيد دلوقتي = آخر رصيد لكل رقم (ولو رقم مجتش عليه رسايل: اللي اتستلم عليه) مجموعين.
+      // لو الرسايل مش متعلّمة بالرقم، رصيد رسالة واحدة ده رصيد رقم واحد بس، فمنعرضوش.
+      const tagged = mine.some((x) => x.line !== undefined);
+      const rp = shift?.receive?.walletParts?.[w];
+      const each = lines.map((_, i) => (t.lastByLine[i] !== undefined ? t.lastByLine[i] : Array.isArray(rp) ? num(rp[i]) : null));
+      t.lastParts = tagged && each.every((v) => v !== null) ? each : null;
+      t.lastBalance = t.lastParts ? Math.round(t.lastParts.reduce((a, v) => a + v, 0) * 100) / 100 : null;
+    }
     out[w] = t;
     if (t.fees) fees[w] = t.fees;
   });
@@ -60,7 +77,7 @@ function Rows({ t, canIgnore }) {
           <span className="stack" style={{ gap: 1, flex: 1, minWidth: 0 }}>
             <strong style={{ fontSize: 14 }}>{fmt(x.amount)} ج <span className="tiny muted" style={{ fontWeight: 500 }}>· {x.dir === 'out' ? `العميل دفع ${fmt(x.base + x.fee)} كاش` : `بيع/كاش ${fmt(x.base)}`}{x.fee ? ` + خدمة ${fmt(x.fee)}` : ''}</span></strong>
             {x.old && <span className="badge warn" style={{ alignSelf: 'flex-start', fontSize: 11 }}>🕓 رسالة قديمة · عمليتها يوم {x.smsDate} · الموبايل بعتها متأخر</span>}
-            <span className="tiny muted">{timeOf(x)}{x.fromName ? ` · ${x.fromName}` : ''}{x.fromPhone ? ` · ${x.fromPhone}` : ''}{x.charge ? ` · مصاريف ${fmt(x.charge)}` : ''}{x.balance !== null && x.balance !== undefined ? ` · الرصيد بعدها ${fmt(x.balance)}` : ''}</span>
+            <span className="tiny muted">{t.lines && x.line !== undefined ? <b>{t.lines[x.line]} · </b> : null}{timeOf(x)}{x.fromName ? ` · ${x.fromName}` : ''}{x.fromPhone ? ` · ${x.fromPhone}` : ''}{x.charge ? ` · مصاريف ${fmt(x.charge)}` : ''}{x.balance !== null && x.balance !== undefined ? ` · الرصيد بعدها ${fmt(x.balance)}` : ''}</span>
           </span>
           {canIgnore && <button type="button" className="btn sm soft" style={{ height: 36 }} onClick={() => toggle(x)} title={x.ignored ? 'رجّعها للحساب' : 'مش عملية بيع/كاش (مثلًا إيداع من صاحب المحل)'}>{x.ignored ? 'رجّعها' : 'استبعد'}</button>}
         </div>
@@ -81,7 +98,7 @@ function Totals({ t, open }) {
   );
   return (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {box('الرصيد دلوقتي', t.lastBalance === null ? '—' : `${fmt(t.lastBalance)} ج`, t.lastBalance === null ? 'الرسالة مفيهاش رصيد' : 'من آخر رسالة', '#F3E8FF')}
+      {box('الرصيد دلوقتي', t.lastBalance === null ? '—' : `${fmt(t.lastBalance)} ج`, t.lines ? (t.lastParts ? t.lines.map((l, i) => `${l} ${fmt(t.lastParts[i])}`).join(' + ') : 'الرقمين على رابط واحد · مش معروف رصيد كل رقم') : t.lastBalance === null ? 'الرسالة مفيهاش رصيد' : 'من آخر رسالة', '#F3E8FF')}
       {box(`داخل · ${t.inCount}`, `${fmt(t.inTotal)} ج`, `بيع/كاش ${fmt(t.inBase)} · الدرج طلع منه`, '#EAFBC2')}
       {box(`طالع · ${t.outCount}`, `${fmt(t.outTotal)} ج`, `العميل دفع كاش ${fmt(t.outBase + t.outFees)}`, '#FFE9DC')}
       {box('مقابل الخدمة', `${fmt(t.fees)} ج`, 'مكسب المحل · فضل في الدرج', '#E4F4FF')}

@@ -478,11 +478,19 @@ function keysWhere_(filters) {
   const r = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'smsKeys' }], where: where } });
   const base = ScriptApp.getService().getUrl();
   const shopNames = {};
+  const shopLines = {};
   return ((r.json || []).filter(function (x) { return x.document; })).map(function (x) {
     const f = fields_(x.document);
     const id = x.document.name.split('/').pop();
-    if (!(f.shopId in shopNames)) { const sr = req_('get', FS + '/shops/' + f.shopId); shopNames[f.shopId] = sr.code === 200 ? (fields_(sr.json).name || f.shopName || '') : (f.shopName || ''); }
-    return { k: id, url: base + '?k=' + id, wallet: f.wallet || 'insta', label: WALLET_NAMES_[f.wallet] || f.wallet || '', shopId: f.shopId, shopName: shopNames[f.shopId] };
+    if (!(f.shopId in shopNames)) {
+      const sr = req_('get', FS + '/shops/' + f.shopId);
+      const sf = sr.code === 200 ? fields_(sr.json) : {};
+      shopNames[f.shopId] = sf.name || f.shopName || '';
+      shopLines[f.shopId] = (sf.vfLines && sf.vfLines.length === 2) ? sf.vfLines : null;
+    }
+    // فودافون كاش برقمين: اسم الرقم جنب اسم المحفظة علشان يتفرقوا في «🔗 الربط»
+    const ln = f.wallet === 'vf' && shopLines[f.shopId] && f.line !== undefined && f.line !== null ? (String(shopLines[f.shopId][Number(f.line)] || '').trim() || (Number(f.line) ? 'الرقم التاني' : 'الرقم الأول')) : '';
+    return { k: id, url: base + '?k=' + id, wallet: f.wallet || 'insta', label: (WALLET_NAMES_[f.wallet] || f.wallet || '') + (ln ? ' · ' + ln : ''), shopId: f.shopId, shopName: shopNames[f.shopId] };
   });
 }
 function eqF_(field, v) { return { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: String(v) } } }; }

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { addDoc, collection, deleteField, doc, increment, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Avatar, CopyBtn, Icon, Img, Modal, PhotoView, ZoomImage, useToast } from '../ui.jsx';
-import { BILL_BG, ENTRY_TYPES, FACES, SRC_LABEL, VAULT_PREFIX, WALLETS, isVaultKey, shopForRegister, computeShift, diffText, durationStr, fmt, minutesBetween, num, safeLabel, timeStr, toDate, dateStr } from '../lib';
+import { BILL_BG, ENTRY_TYPES, LINE_DEFAULTS, walletLinesOf, FACES, SRC_LABEL, VAULT_PREFIX, WALLETS, isVaultKey, shopForRegister, computeShift, diffText, durationStr, fmt, minutesBetween, num, safeLabel, timeStr, toDate, dateStr } from '../lib';
 import Statements from './Statements.jsx';
 import ForceClose from './ForceClose.jsx';
 import ShiftChat from '../ShiftChat.jsx';
@@ -347,8 +347,14 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
       const patch = {};
       if (p.kind === 'wallet') {
         const field = stageKey === 'receive' ? 'wallets' : 'walletsTyped';
-        patch[`${stageKey}.${field}.${p.wallet}`] = num(values[0]);
-        await updateDoc(doc(db, 'shifts', shift.id), { ...patch, ...logFix(`${p.label} · ${stageKey === 'receive' ? 'استلام' : 'تسليم'}`, num(st[field]?.[p.wallet]), num(values[0])) });
+        // محفظة برقمين: المحاسب بيعدّل كل رقم لوحده، والمجموع هو اللي بيتحسب
+        const pField = stageKey === 'receive' ? 'walletParts' : 'walletsTypedParts';
+        const two = values.length > 1;
+        const total = two ? Math.round(values.reduce((a, v) => a + num(v), 0) * 100) / 100 : num(values[0]);
+        patch[`${stageKey}.${field}.${p.wallet}`] = total;
+        if (two) patch[`${stageKey}.${pField}.${p.wallet}`] = values.map((v) => num(v));
+        const before = two && st[pField]?.[p.wallet] ? st[pField][p.wallet].map((v) => fmt(v)).join(' + ') : num(st[field]?.[p.wallet]);
+        await updateDoc(doc(db, 'shifts', shift.id), { ...patch, ...logFix(`${p.label} · ${stageKey === 'receive' ? 'استلام' : 'تسليم'}`, before, two ? `${values.map((v) => fmt(num(v))).join(' + ')} = ${fmt(total)}` : total) });
       } else {
         const list = (st.machines || []).map((m) => ({ ...m }));
         const idx = list.map((m, i) => (`${m.machine} · ${m.account}` === p.label || m.machine === p.label ? i : -1)).filter((i) => i >= 0);
@@ -361,6 +367,13 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
     } catch (err) { console.error(err); toast('مش قادرين نعدّل', 'err'); }
   };
   const photoFields = (p) => {
+    if (p.kind === 'wallet' && !p.entryId) {
+      const parts = p.stage === 'receive' ? rcv.walletParts?.[p.wallet] : hnd.walletsTypedParts?.[p.wallet];
+      if (Array.isArray(parts) && parts.length === 2) {
+        const names = walletLinesOf(shop, p.wallet) || LINE_DEFAULTS;
+        return parts.map((v, i) => ({ label: names[i], value: v }));
+      }
+    }
     if (p.entryId || p.kind === 'wallet') return [{ label: 'الرقم الصح', value: photoTyped(p) }];
     const list = (p.stage === 'receive' ? rcv.machines : hnd.machines) || [];
     return list.filter((m) => `${m.machine} · ${m.account}` === p.label || m.machine === p.label).map((m) => ({ label: m.account, value: m.value }));
@@ -671,7 +684,7 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
                   <ZoomImage src={photoSrc(shift.id, p)} alt={p.label} height={340} />
                   <button type="button" className="link" style={{ alignSelf: 'flex-start', fontSize: 13 }} onClick={() => setView(photoSrc(shift.id, p))}>افتحها كبيرة</button>
                   <span className="small"><b>{{ transfer: 'تحويل', invoice: 'فاتورة', machine: p.stage === 'receive' ? 'مكنة · استلام' : 'مكنة · تسليم', wallet: p.stage === 'receive' ? 'محفظة · استلام' : 'محفظة · تسليم' }[p.kind]}</b> · {p.label}</span>
-                  {typed !== null && <span className="small">الكاشير كتب: <b>{fmt(typed)}</b></span>}
+                  {typed !== null && <span className="small">الكاشير كتب: <b>{fmt(typed)}</b>{p.kind === 'wallet' && photoFields(p).length > 1 ? <span className="tiny muted"> ({photoFields(p).map((f) => `${f.label} ${fmt(f.value)}`).join(' + ')})</span> : null}</span>}
                   {p.kind === 'transfer' && shop?.walletName && <span className="tiny muted">لازم يكون المستلم: {shop.walletName}</span>}
                   {canReview ? (
                     <span style={{ display: 'flex', gap: 6 }}>

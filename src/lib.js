@@ -318,11 +318,13 @@ export function splitWalletSms(sms, tiers) {
 }
 // Messages of one wallet → totals.
 export function walletSmsTotals(list, tiers) {
-  const t = { inCount: 0, inTotal: 0, inBase: 0, inFees: 0, outCount: 0, outTotal: 0, outBase: 0, outFees: 0, charges: 0, fees: 0, lastBalance: null, lastAtMs: 0, rows: [] };
+  const t = { inCount: 0, inTotal: 0, inBase: 0, inFees: 0, outCount: 0, outTotal: 0, outBase: 0, outFees: 0, charges: 0, fees: 0, lastBalance: null, lastAtMs: 0, lastByLine: {}, lineAt: {}, rows: [] };
   list.slice().sort((a, b) => (a.atMs || 0) - (b.atMs || 0)).forEach((sms) => {
     const sp = splitWalletSms(sms, tiers);
     t.rows.push({ ...sms, ...sp });
     if (sms.balance !== null && sms.balance !== undefined && (sms.atMs || 0) >= t.lastAtMs) { t.lastBalance = num(sms.balance); t.lastAtMs = sms.atMs || 0; }
+    // محفظة برقمين: آخر رصيد لكل رقم لوحده
+    if (sms.line !== undefined && sms.line !== null && sms.balance !== null && sms.balance !== undefined && (sms.atMs || 0) >= (t.lineAt[sms.line] || 0)) { t.lastByLine[sms.line] = num(sms.balance); t.lineAt[sms.line] = sms.atMs || 0; }
     if (sms.ignored || sms.status === 'ignored') return;
     if (sms.dir === 'out') { t.outCount++; t.outTotal = r2(t.outTotal + num(sms.amount)); t.outBase = r2(t.outBase + sp.base); t.outFees = r2(t.outFees + sp.fee); t.charges = r2(t.charges + num(sms.charge)); }
     else { t.inCount++; t.inTotal = r2(t.inTotal + num(sms.amount)); t.inBase = r2(t.inBase + sp.base); t.inFees = r2(t.inFees + sp.fee); }
@@ -338,6 +340,28 @@ export const walletVisible = (shop, x, profile) => {
   return !h || h === 'shop' || h === profile.id;
 };
 export const walletModeOf = (shop, k) => (shop?.walletModes?.[k] === 'shop' ? 'shop' : 'owner');
+
+// فودافون كاش «تبع المحل» ممكن يبقى عليه رقمين: الكاشير بيكتب رصيد كل رقم، وإحنا بنشتغل بالمجموع.
+// shop.vfLines = ['اسم الرقم الأول', 'اسم الرقم التاني'] → رقمين. مش موجودة أو فاضية → رقم واحد زي الأول.
+export const LINE_DEFAULTS = ['الرقم الأول', 'الرقم التاني'];
+export const walletLinesOf = (shop, k) => {
+  if (k !== 'vf' || walletModeOf(shop, k) !== 'shop' || !Array.isArray(shop?.vfLines) || shop.vfLines.length !== 2) return null;
+  return shop.vfLines.map((n, i) => String(n || '').trim() || LINE_DEFAULTS[i]);
+};
+// الأرقام اللي الكاشير بيكتبها بتتحفظ في نفس الخريطة: 'vf' لرقم واحد، أو 'vf#0' و'vf#1' لرقمين.
+export const partKey = (k, i) => `${k}#${i}`;
+export const walletEntered = (map, k, lines) => (lines
+  ? lines.every((_, i) => String(map?.[partKey(k, i)] ?? '').trim() !== '')
+  : String(map?.[k] ?? '').trim() !== '');
+export const walletAnyEntered = (map, k, lines) => (lines
+  ? lines.some((_, i) => String(map?.[partKey(k, i)] ?? '').trim() !== '')
+  : String(map?.[k] ?? '').trim() !== '');
+export const walletSum = (map, k, lines) => (lines
+  ? r2(lines.reduce((a, _, i) => a + num(map?.[partKey(k, i)]), 0))
+  : num(map?.[k]));
+export const walletPartsOf = (map, k, lines) => (lines ? lines.map((_, i) => num(map?.[partKey(k, i)])) : null);
+// النص اللي بيوضح الرقمين: «الرقم الأول 300 + الرقم التاني 200»
+export const partsText = (lines, parts) => (lines && parts ? lines.map((l, i) => `${l} ${fmt(parts[i])}`).join(' + ') : '');
 export const walletModesOf = (shop) => Object.fromEntries(WALLETS.map((w) => [w.key, walletModeOf(shop, w.key)]));
 export const machineKey = (m) => `m:${m.machine}|${m.account}`;
 export const OWNER = 'out:owner';

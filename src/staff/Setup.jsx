@@ -3,7 +3,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, serverT
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth, db } from '../firebase';
 import { Avatar, Icon, Modal, useToast } from '../ui.jsx';
-import { AVATAR_BG, BUILTIN_EXPENSE_TYPES, DEFAULT_SHOP, MACHINE_PRESETS, REG_KIND, allOpen, isAdminRole, newRegister, newExpenseType, RATE_FROM, RATE_ON, repTopupOf, WALLETS, WALLET_MODE, walletModesOf, ROLE_LABEL, SETTLE, settleOf, WEEKDAYS, USERNAME_RE, cashierEmail, cashierPassword, changeAccountPassword, createAccount, uidByLogin, matches, normUsername, normShopName, DEFAULT_FEE_TIERS, tierFee, dateStr, flattenMachines, fmt, minutesBetween, todayKey, machineListOf, newMachine, newVault, num, pickImage } from '../lib';
+import { AVATAR_BG, LINE_DEFAULTS, walletLinesOf, BUILTIN_EXPENSE_TYPES, DEFAULT_SHOP, MACHINE_PRESETS, REG_KIND, allOpen, isAdminRole, newRegister, newExpenseType, RATE_FROM, RATE_ON, repTopupOf, WALLETS, WALLET_MODE, walletModesOf, ROLE_LABEL, SETTLE, settleOf, WEEKDAYS, USERNAME_RE, cashierEmail, cashierPassword, changeAccountPassword, createAccount, uidByLogin, matches, normUsername, normShopName, DEFAULT_FEE_TIERS, tierFee, dateStr, flattenMachines, fmt, minutesBetween, todayKey, machineListOf, newMachine, newVault, num, pickImage } from '../lib';
 import { jardFixed, shiftJardOf } from '../shiftJard.js';
 import { closeRulesOf, shopOrders } from '../closeRules.js';
 import { logAct } from '../activity.js';
@@ -298,7 +298,7 @@ function ShopEditor({ shop, shops = [], profile }) {
   const [f, setF] = useState(() => ({
     name: shop.name || '', posUrl: shop.posUrl || '', walletName: shop.walletName || '',
     shiftsCount: shop.shiftsCount || 1, firstShiftStart: shop.firstShiftStart || '09:00', shiftDuration: shop.shiftDuration || 12,
-    machineList: machineListOf(shop), wallets: shop.wallets || ['insta', 'vf'], walletModes: walletModesOf(shop), walletFees: shop.walletFees || {},
+    machineList: machineListOf(shop), wallets: shop.wallets || ['insta', 'vf'], walletModes: walletModesOf(shop), walletFees: shop.walletFees || {}, vfLines: Array.isArray(shop.vfLines) && shop.vfLines.length === 2 ? shop.vfLines : [],
     suppliers: shop.suppliers || [], staff: shop.staff || [], stoppedStaff: shop.stoppedStaff || [], partners: shop.partners || [],
     shopExpenses: shop.shopExpenses || [], customExpenseTypes: shop.customExpenseTypes || [], hiddenExpenseTypes: shop.hiddenExpenseTypes || [], incomeReasons: shop.incomeReasons || [], advanceDays: shop.advanceDays || [],
     registers: shop.registers || [], vaults: shop.vaults || [], calcOn: !!shop.calcOn,
@@ -344,7 +344,7 @@ function ShopEditor({ shop, shops = [], profile }) {
     const up = {};
     if (parts.shifts) Object.assign(up, { shiftsCount: src.shiftsCount || 1, firstShiftStart: src.firstShiftStart || '09:00', shiftDuration: src.shiftDuration || 12 });
     if (parts.machines) { up.machineList = clone(machineListOf(src)); up.calcOn = !!src.calcOn; }
-    if (parts.wallets) Object.assign(up, { wallets: clone(src.wallets || ['insta', 'vf']), walletModes: clone(walletModesOf(src)), walletFees: clone(src.walletFees || {}) });
+    if (parts.wallets) Object.assign(up, { wallets: clone(src.wallets || ['insta', 'vf']), walletModes: clone(walletModesOf(src)), walletFees: clone(src.walletFees || {}), vfLines: clone(Array.isArray(src.vfLines) ? src.vfLines : []) });
     if (parts.expenses) Object.assign(up, { customExpenseTypes: clone(src.customExpenseTypes || []), hiddenExpenseTypes: clone(src.hiddenExpenseTypes || []), shopExpenses: clone(src.shopExpenses || []), advanceDays: clone(src.advanceDays || []) });
     if (parts.income) up.incomeReasons = clone(src.incomeReasons || []);
     if (parts.suppliers) up.suppliers = clone(src.suppliers || []);
@@ -428,13 +428,35 @@ function ShopEditor({ shop, shops = [], profile }) {
                   ? 'الكاشير مش بيستلم ولا بيسلّم رصيد. بيسجّل كل تحويل لوحده بصورته، والتحويلات بتتخصم من درجه.'
                   : 'الكاشير بيستلم رصيد أول الوردية ويكتب الرصيد آخر الوردية بس. الفرق بيظهر للمحاسب وبيتخصم من الدرج.'}
               </span>
+              {mode === 'shop' && w.key === 'vf' && (
+                <div className="stack" style={{ gap: 6, background: '#F7F6FB', borderRadius: 16, padding: '10px 12px' }}>
+                  <div className="spread">
+                    <span className="small"><b>عدد أرقام فودافون كاش في المحل</b></span>
+                    <div className="chips">
+                      <button type="button" className={'chip sm' + (f.vfLines.length !== 2 ? ' on' : '')} aria-pressed={f.vfLines.length !== 2} onClick={() => set('vfLines', [])}>رقم واحد</button>
+                      <button type="button" className={'chip sm' + (f.vfLines.length === 2 ? ' on' : '')} aria-pressed={f.vfLines.length === 2} onClick={() => f.vfLines.length !== 2 && set('vfLines', [...LINE_DEFAULTS])}>رقمين</button>
+                    </div>
+                  </div>
+                  {f.vfLines.length === 2 && <>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {f.vfLines.map((n, i) => (
+                        <label key={i} className="field" style={{ flex: '1 1 160px' }}>
+                          <span>اسم الرقم {i === 0 ? 'الأول' : 'التاني'}</span>
+                          <input className="input" value={n} placeholder={`مثلًا ${i === 0 ? '0100…' : '0106…'}`} onChange={(e) => set('vfLines', f.vfLines.map((x, j) => (j === i ? e.target.value : x)))} />
+                        </label>
+                      ))}
+                    </div>
+                    <span className="tiny muted" style={{ lineHeight: 1.7 }}>الكاشير بيكتب رصيد كل رقم لوحده في الاستلام والتسليم، ويحط الموبايلين جنب بعض ويصوّرهم صورة واحدة. الحساب كله بالمجموع.</span>
+                  </>}
+                </div>
+              )}
               {mode === 'shop' && <FeeTiers tiers={f.walletFees[w.key]} onChange={(v) => set('walletFees', { ...f.walletFees, [w.key]: v })} />}
             </div>
           );
         })}
       </section>
 
-      <SmsForward shop={shop} shops={shops} wallets={WALLETS.filter((w) => f.wallets.includes(w.key)).map((w) => ({ ...w, mode: f.walletModes[w.key] || 'owner' }))} />
+      <SmsForward shop={shop} shops={shops} wallets={WALLETS.filter((w) => f.wallets.includes(w.key)).map((w) => ({ ...w, mode: f.walletModes[w.key] || 'owner' }))} lines={walletLinesOf({ ...shop, walletModes: f.walletModes, vfLines: f.vfLines }, 'vf')} />
 
       <MachinesEditor list={f.machineList} onChange={(v) => set('machineList', v)} />
 
@@ -1377,7 +1399,7 @@ function PurchasesLink({ shop, name }) {
 // Each wallet gets a secret link. A small app on the owner's Android phone (MacroDroid) sends every
 // "you received a transfer" SMS to that link; the cashier then confirms which ones are his customers'.
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
-function SmsForward({ shop, shops = [], wallets }) {
+function SmsForward({ shop, shops = [], wallets, lines = null }) {
   const toast = useToast();
   const [keys, setKeys] = useState([]);
   const [show, setShow] = useState(null);
@@ -1393,6 +1415,14 @@ function SmsForward({ shop, shops = [], wallets }) {
   useEffect(() => {
     if (linkedKey !== JSON.stringify(shop.smsLinked || {})) updateDoc(doc(db, 'shops', shop.id), { smsLinked: JSON.parse(linkedKey) }).catch(() => {});
   }, [linkedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // فودافون كاش برقمين: كل رقم ليه رابط لوحده، فكل رسالة بنعرف جت على أنهي رقم (smsLines على المحل: رابط → رقم).
+  // لو الرقمين على رابط واحد (نفس الموبايل) منقدرش نفرّق، فمش بنعلّم.
+  const vfKeys = keys.filter((k) => k.wallet === 'vf');
+  const linesKey = JSON.stringify(lines && [0, 1].every((i) => vfKeys.some((k) => (k.line ?? 0) === i))
+    ? Object.fromEntries(vfKeys.map((k) => [k.id, k.line ?? 0])) : {});
+  useEffect(() => {
+    if (linesKey !== JSON.stringify(shop.smsLines || {})) updateDoc(doc(db, 'shops', shop.id), { smsLines: JSON.parse(linesKey) }).catch(() => {});
+  }, [linesKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // «مع مين؟»: الأونر ومدير الفرع بتوع المحل ده (كل واحد يدخل «مدقق Owners» بأكونته فتجيله محافظه لوحدها)
   const [people, setPeople] = useState([]);
   useEffect(() => onSnapshot(query(collection(db, 'users'), where('role', 'in', ['owner', 'manager'])),
@@ -1415,13 +1445,14 @@ function SmsForward({ shop, shops = [], wallets }) {
   const pick = async (w, k, h) => {
     try {
       if (k) await updateDoc(doc(db, 'smsKeys', k.id), { holder: h });
-      else await make(w, h);
+      else await make(w, h, w.line);
       logAct('setup', `${w.label} · ${shop.name}: الرسايل على ${holderName(h)}`, { shopId: shop.id });
     } catch (e) { console.error(e); toast('مش قادرين نحفظ', 'err'); }
   };
-  const make = async (w, holder) => {
+  const make = async (w, holder, line) => {
     try {
-      await setDoc(doc(db, 'smsKeys', newKey()), { shopId: shop.id, shopName: shop.name || '', wallet: w.key, mode: w.mode || 'owner', holder: holder ?? defHolder(w), atMs: Date.now() });
+      await setDoc(doc(db, 'smsKeys', newKey()), { shopId: shop.id, shopName: shop.name || '', wallet: w.key, mode: w.mode || 'owner', holder: holder ?? defHolder(w), atMs: Date.now(),
+        ...(line !== undefined && line !== null ? { line } : {}) });
       logAct('setup', `عمل رابط رسايل البنك لـ ${w.label} · ${shop.name}`, { shopId: shop.id });
     } catch (e) { console.error(e); toast('مش قادرين نعمله، جرّب تاني', 'err'); }
   };
@@ -1438,16 +1469,19 @@ function SmsForward({ shop, shops = [], wallets }) {
         المحفظة اللي «تبع المحل» (زي فودافون كاش على موبايل المحل): كل رسالة داخل أو طالع بتتسجل لوحدها بمقابل الخدمة، والكاشير والمحاسب بيشوفوا الرصيد.
         محتاجين الموبايل اللي بتوصله الرسايل أندرويد عليه تطبيق MacroDroid (مجاني).
       </span>
-      {wallets.map((w) => {
-        const k = keys.find((x) => x.wallet === w.key);
+      {wallets.flatMap((w) => (w.key === 'vf' && w.mode === 'shop' && lines
+        ? lines.map((l, i) => ({ ...w, line: i, lineName: l, label: `${w.label} · ${l}`, id: `${w.key}#${i}` }))
+        : [{ ...w, id: w.key }])).map((w) => {
+        const k = w.line !== undefined ? keys.find((x) => x.wallet === w.key && (x.line ?? 0) === w.line) : keys.find((x) => x.wallet === w.key);
         const holder = k ? (k.holder ?? defHolder(w)) : '';
         const chip = (h, label) => (
           <button key={h} type="button" className={'chip sm' + (holder === h ? ' on' : '')} aria-pressed={holder === h} onClick={() => holder !== h && pick(w, k, h)}>{label}{holder === h ? ' ✓' : ''}</button>
         );
         return (
-          <div key={w.key} className="stack" style={{ background: '#fff', borderRadius: 20, padding: '12px 14px', gap: 8 }}>
+          <div key={w.id} className="stack" style={{ background: '#fff', borderRadius: 20, padding: '12px 14px', gap: 8 }}>
             <div className="spread">
-              <span className="stack" style={{ gap: 0 }}><strong>{w.label}</strong><span className="tiny muted">{w.mode === 'shop' ? 'تبع المحل · كل رسالة داخل/طالع بتتسجل لوحدها' : 'بتروح لصاحب المحل · الكاشير بيأكد التحويل'}</span></span>
+              <span className="stack" style={{ gap: 0 }}><strong>{w.label}</strong><span className="tiny muted">{w.mode === 'shop' ? 'تبع المحل · كل رسالة داخل/طالع بتتسجل لوحدها' : 'بتروح لصاحب المحل · الكاشير بيأكد التحويل'}</span>
+                {w.line === 1 && <span className="tiny muted" style={{ lineHeight: 1.7 }}>لو الرقمين على نفس الموبايل، كفاية رابط الرقم الأول (بس التحويلات مش هيبان جت على أنهي رقم).</span>}</span>
               {k ? <span className="badge">{k.lastAtMs ? `آخر رسالة: ${new Date(k.lastAtMs).toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'لسه موصلش رسايل'}</span>
                 : <span className="badge">لسه مش مربوطة</span>}
             </div>

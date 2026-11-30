@@ -48,7 +48,10 @@ function patchedHandover(h, items) {
     if (x.kind === 'bill') out.bills[x.key] = num(x.to);
     if (x.kind === 'side') out.side = num(x.to);
     if (x.kind === 'machine') { const m = out.machines.find((y) => machineKey(y) === x.key); if (m) m.value = num(x.to); }
-    if (x.kind === 'wallet') out.walletsTyped[x.key] = num(x.to);
+    if (x.kind === 'wallet') {
+      out.walletsTyped[x.key] = num(x.to);
+      if (x.parts) out.walletsTypedParts = { ...(out.walletsTypedParts || {}), [x.key]: x.parts };
+    }
   });
   out.drawerTotal = billsTotal(out.bills);
   return out;

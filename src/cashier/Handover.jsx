@@ -5,7 +5,7 @@ import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore
 import { db } from '../firebase';
 import { Icon, useToast, WalletField, WalletMark, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
-import { MAIN_REG, WALLETS, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, computeShift, durationStr, emptyBills, fmt, lastKey, num, openKey, timeStr } from '../lib';
+import { MAIN_REG, WALLETS, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, computeShift, durationStr, emptyBills, fmt, lastKey, num, openKey, timeStr } from '../lib';
 import { newTransfer } from './Transfers.jsx';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
 import { logAct } from '../activity.js';
@@ -73,9 +73,12 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
   const shopWallets = walletKeys.filter((w) => modeOf(w.key) === 'shop');
   const ownerWallets = walletKeys.filter((w) => modeOf(w.key) !== 'shop');
   
-  const [wtyped, setWtyped] = useDraft(dkey, 'wtyped', () => Object.fromEntries(shopWallets.map((w) => [w.key, ''])));
+  // فودافون كاش برقمين: خانة لكل رقم ('vf#0' و'vf#1') والمجموع هو رصيد المحفظة
+  const linesOf = (k) => walletLinesOf(shop, k);
+  const [wtyped, setWtyped] = useDraft(dkey, 'wtyped', () => Object.fromEntries(shopWallets.flatMap((w) => (linesOf(w.key) ? linesOf(w.key).map((_, i) => [partKey(w.key, i), '']) : [[w.key, '']]))));
+  const wSum = (k) => walletSum(wtyped, k, linesOf(k));
   const [wopen, setWopen] = useDraft(dkey, 'wopen', () => Object.fromEntries(shopWallets.filter((w) => needsOpen(w.key)).map((w) => [w.key, shift.receive?.wallets?.[w.key] !== undefined ? String(num(shift.receive.wallets[w.key])) : ''])));
-  const walletsClose = Object.fromEntries(walletKeys.map((w) => [w.key, modeOf(w.key) === 'shop' ? num(wtyped[w.key]) : calc.safes[w.key].expected]));
+  const walletsClose = Object.fromEntries(walletKeys.map((w) => [w.key, modeOf(w.key) === 'shop' ? wSum(w.key) : calc.safes[w.key].expected]));
   
   const sideDiff = side === '' ? 0 : Math.round((num(side) - expSide) * 100) / 100;
   const sideOk = side !== '' && Math.abs(sideDiff) < 0.01;
@@ -104,7 +107,7 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
   };
   
   const addWalletPhoto = async (k, src) => {
-    const data = await takePhoto(src, { maxSide: 1100, quality: 0.7, kind: 'phone', title: 'صوّر شاشة المحفظة' });
+    const data = await takePhoto(src, { maxSide: 1100, quality: 0.7, kind: 'phone', title: linesOf(k) ? 'حط الموبايلين جنب بعض وصوّرهم' : 'صوّر شاشة المحفظة' });
     if (data) { setWphotos((p) => ({ ...p, [k]: data })); toast('الصورة اترفعت · كمّل عادي'); }
   };
   const addPhoto = async (i, src) => {
@@ -121,8 +124,8 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
 
   shopWallets.forEach((w) => {
     if (needsOpen(w.key) && String(wopen[w.key] ?? '').trim() === '') missingItems.push(`رصيد ${w.label} الأول`);
-    if (String(wtyped[w.key] ?? '').trim() === '') missingItems.push(`رصيد ${w.label}`);
-    if (!wphotos[w.key]) missingItems.push(`صوّر ${w.label}`);
+    if (!walletEntered(wtyped, w.key, linesOf(w.key))) missingItems.push(linesOf(w.key) ? `رصيد الرقمين في ${w.label}` : `رصيد ${w.label}`);
+    if (!wphotos[w.key]) missingItems.push(linesOf(w.key) ? `صوّر الموبايلين بتوع ${w.label}` : `صوّر ${w.label}`);
   });
 
   // فحص أرصدة المكن
@@ -158,7 +161,8 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
         photo: Object.values(photos).filter(Boolean).length > 0 
       })),
       keepDrawer, keepSide, sideExpected: expSide, sideFix: sideFix || null, wallets: walletsClose,
-      walletsTyped: Object.fromEntries(shopWallets.map((w) => [w.key, num(wtyped[w.key])])),
+      walletsTyped: Object.fromEntries(shopWallets.map((w) => [w.key, wSum(w.key)])),
+      walletsTypedParts: Object.fromEntries(shopWallets.filter((w) => linesOf(w.key)).map((w) => [w.key, walletPartsOf(wtyped, w.key, linesOf(w.key))])),
       walletModes: walletModesOf(shop),
       ...(needJard && jard ? { jard } : {}),
       ...(needRules ? { closeRules: { ...rules.data, review: !!rules.review } } : {}),
@@ -172,7 +176,8 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
       });
       Object.entries(wphotos).forEach(([k, data]) => {
         const w = shopWallets.find((x) => x.key === k);
-        addPhotoDoc(b, shift.id, { kind: 'wallet', stage: 'handover', wallet: k, label: w?.label || k, amount: num(wtyped[k]), data, check: 'pending', createdAt: serverTimestamp() });
+        const lines = linesOf(k);
+        addPhotoDoc(b, shift.id, { kind: 'wallet', stage: 'handover', wallet: k, label: lines ? `${w?.label || k} · الرقمين` : w?.label || k, amount: wSum(k), ...(lines ? { parts: walletPartsOf(wtyped, k, lines), partsText: partsText(lines, walletPartsOf(wtyped, k, lines)) } : {}), data, check: 'pending', createdAt: serverTimestamp() });
       });
       b.update(doc(db, 'shifts', shift.id), { status: 'submitted', submittedAt: serverTimestamp(), submittedAtLocal: now.toISOString(), handover, entryCount: entries.length });
       b.update(doc(db, 'shops', shop.id), {
@@ -293,7 +298,9 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
           <div className="assets-grid" style={{ '--cols': colsFor(shopWallets.length + shopWallets.filter((w) => needsOpen(w.key)).length + machineGroupsOf(machines).length) }}>
             {shopWallets.map((w) => [
               needsOpen(w.key) && <WalletField key={w.key + ':o'} k={w.key} label={`${w.label} · أول الوردية`} hint="كان فيها كام لما استلمت؟" value={wopen[w.key] ?? ''} onChange={(v) => setWopen({ ...wopen, [w.key]: v })} ariaLabel={`رصيد ${w.label} أول الوردية`} />,
-              <WalletField key={w.key} k={w.key} label={w.label} hint={needsOpen(w.key) ? 'الرصيد اللي فيها دلوقتي' : `استلمت ${fmt(calc.safes[w.key].open)} · اكتب اللي فيها دلوقتي`} value={wtyped[w.key] ?? ''} onChange={(v) => setWtyped({ ...wtyped, [w.key]: v })} ariaLabel={`رصيد ${w.label} دلوقتي`} onPhoto={(src) => addWalletPhoto(w.key, src)} photo={wphotos[w.key]} />,
+              <WalletField key={w.key} k={w.key} label={w.label} hint={needsOpen(w.key) ? 'الرصيد اللي فيها دلوقتي' : `استلمت ${fmt(calc.safes[w.key].open)}${linesOf(w.key) && shift.receive?.walletParts?.[w.key] ? ` (${partsText(linesOf(w.key), shift.receive.walletParts[w.key])})` : ''} · اكتب اللي فيها دلوقتي`} value={wtyped[w.key] ?? ''} onChange={(v) => setWtyped({ ...wtyped, [w.key]: v })} ariaLabel={`رصيد ${w.label} دلوقتي`}
+                parts={linesOf(w.key) ? linesOf(w.key).map((l, i) => ({ label: l, value: wtyped[partKey(w.key, i)], onChange: (v) => setWtyped((o) => ({ ...o, [partKey(w.key, i)]: v })) })) : null}
+                onPhoto={(src) => addWalletPhoto(w.key, src)} photo={wphotos[w.key]} />,
             ])}
             <MachineRows inline machines={machines} values={mvals} setValues={setMvals} photos={photos} onPhoto={addPhoto} />
           </div>

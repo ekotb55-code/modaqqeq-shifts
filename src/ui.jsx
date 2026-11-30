@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { fetchPhoto } from './cloud.js';
+import { fmt, num } from './lib';
 
 export const IC = {
   up: 'M7 17 17 7M8 7h9v9',
@@ -320,8 +321,38 @@ export function WalletMark({ k, size = 44 }) {
 }
 
 // A wallet balance field: coloured card, name, hint and a big clear input.
-export function WalletField({ k, label, hint, value, onChange, ariaLabel, warn, onPhoto, photo }) {
+export function WalletField({ k, label, hint, value, onChange, ariaLabel, warn, onPhoto, photo, parts }) {
   const look = WALLET_LOOK[k] || WALLET_LOOK.insta;
+  // محفظة برقمين: خانة لكل رقم، والمجموع تحتهم، وصورة واحدة للموبايلين جنب بعض
+  if (parts) {
+    const total = Math.round(parts.reduce((a, p) => a + num(p.value), 0) * 100) / 100;
+    const all = parts.every((p) => String(p.value ?? '').trim() !== '');
+    return (
+      <div className="wallet-field" style={{ background: look.bg }}>
+        <span className="wf-head">
+          <WalletMark k={k} size={42} />
+          <span className="stack" style={{ gap: 0, minWidth: 0 }}>
+            <span className="wf-name">{label}</span>
+            <span className="wf-latin">{look.latin} · رقمين</span>
+          </span>
+        </span>
+        {hint && <span className="wf-hint">{hint}</span>}
+        {warn && <span className="wf-warn">{warn}</span>}
+        {parts.map((p) => (
+          <span key={p.label} className="stack" style={{ gap: 2 }}>
+            <span className="wf-hint" style={{ fontWeight: 700 }}>{p.label}</span>
+            <label className="wf-in">
+              <input inputMode="decimal" aria-label={`رصيد ${label} · ${p.label}`} value={p.value ?? ''} onChange={(e) => p.onChange(e.target.value)} onFocus={(e) => e.target.select()} placeholder="اكتب الرصيد" />
+              <span className="small" style={{ color: look.ink, fontWeight: 700 }}>ج</span>
+            </label>
+          </span>
+        ))}
+        <span className="wf-hint" style={{ fontWeight: 800, fontSize: 15 }}>المجموع: {all ? `${fmt(total)} ج` : '—'}</span>
+        <span className="wf-hint" style={{ fontSize: 12 }}>حط الموبايلين جنب بعض وصوّرهم صورة واحدة</span>
+        {onPhoto && <PhotoSlot data={photo} onPick={onPhoto} label="صوّر الموبايلين مع بعض" tone="#fff" light />}
+      </div>
+    );
+  }
   return (
     <div className="wallet-field" style={{ background: look.bg }}>
       <span className="wf-head">
