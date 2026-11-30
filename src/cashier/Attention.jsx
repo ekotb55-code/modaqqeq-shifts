@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, Modal, useToast } from '../ui.jsx';
 import { ENTRY_TYPES, SRC_LABEL, dateStr, fmt, liveBalances, safeLabel, shopForRegister, timeStr, entrySign } from '../lib';

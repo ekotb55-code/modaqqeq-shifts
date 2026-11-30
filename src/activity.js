@@ -1,4 +1,4 @@
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { addDoc, collection, serverTimestamp } from './fs.js';
 import { signOut } from 'firebase/auth';
 import { auth, db, isCashierSession } from './firebase';
 import { lockCashier } from './sessions.js';

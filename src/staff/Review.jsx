@@ -3,7 +3,7 @@ import { WalletSmsReview, useShiftWalletSms } from '../walletSms.jsx';
 import { useTour } from '../Tour.jsx';
 import { STAFF_DETAIL, STAFF_REVIEWING } from '../tours.js';
 import { useEffect, useMemo, useState } from 'react';
-import { addDoc, collection, deleteField, doc, increment, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { addDoc, collection, deleteField, doc, increment, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from '../fs.js';
 import { db } from '../firebase';
 import { Avatar, CopyBtn, Icon, Img, Modal, PhotoView, ZoomImage, useToast } from '../ui.jsx';
 import { BILL_BG, ENTRY_TYPES, LINE_DEFAULTS, walletLinesOf, FACES, SRC_LABEL, VAULT_PREFIX, WALLETS, isVaultKey, shopForRegister, computeShift, diffText, durationStr, fmt, minutesBetween, num, safeLabel, timeStr, toDate, dateStr } from '../lib';

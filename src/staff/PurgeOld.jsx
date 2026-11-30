@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, deleteField, doc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteField, doc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from '../fs.js';
 import { EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { auth, db } from '../firebase';
 import { Icon, Modal, useToast } from '../ui.jsx';

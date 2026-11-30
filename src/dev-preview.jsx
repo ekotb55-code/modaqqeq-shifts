@@ -18,6 +18,7 @@ import { captureDocument } from './DocCamera.jsx';
 import ShiftChat from './ShiftChat.jsx';
 import { TourHost } from './Tour.jsx';
 import { NotifyBell, feed } from './notify.jsx';
+import { openSandbox, useSandbox, SandboxApp } from './sandbox.jsx';
 window.__feed = feed;
 
 const shop = { id: 's1', name: 'مخبوزات لوفان', posUrl: 'https://x', wallets: ['insta', 'vf'], walletModes: { insta: 'shop', vf: 'owner' }, calcOn: true, machineList: [{ id: 'f', name: 'فوري', active: true, hasSubs: true, accounts: ['الحساب الرئيسي', 'كاش أوت'], svcPct: 2, ratePct: 2, rateOn: 'customer' }, { id: 'm', name: 'ممكن', active: true, svcPct: 8, accounts: [] }, { id: 'g', name: 'ماجيك', active: true, svcPct: 8, accounts: [] }], machines: [{ machine: 'فوري', account: 'الحساب الرئيسي', ratePct: 2 }, { machine: 'فوري', account: 'كاش أوت' }, { machine: 'فيزا', account: 'الرصيد', ratePct: 2, rateFrom: 'cashier' }, { machine: 'ماجيك', account: 'الرصيد' }],
@@ -45,7 +46,11 @@ const dshift = { ...shift, id: 'sh2', register: 'r1', registerName: 'درج ال
 const inc = [{ id: 't1', fromName: 'كريم الدليفري', fromRegName: 'درج الدليفري', kind: 'handover', amount: 1850, createdAtLocal: new Date().toISOString() }];
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || 'mdq';
 let body;
-if (v === 'login') body = <Login />;
+if (v === 'sandbox' || v === 'sandbox2') {
+  openSandbox({ shop: { ...shop, openShift: null, openShifts: {}, lastHandover: { ...shop.lastHandover, shiftId: 'old1', walletsTyped: shop.lastHandover.walletsTyped || { insta: 300 } } }, pub, start: v === 'sandbox2' ? 'middle' : 'receive', staff: { id: 'acc', name: 'المحاسب', role: 'accountant' } });
+  const S = () => { const sb = useSandbox(); return sb ? <SandboxApp key={sb.key} sbx={sb} /> : <div className="wrap">اتقفلت</div>; };
+  body = <S />;
+} else if (v === 'login') body = <Login />;
 else if (v === 'bell') body = <div style={{ padding: 40, display: 'flex', justifyContent: 'flex-end' }}><NotifyBell uid="t1" onOpen={() => {}} alarmable /></div>;
 else if (v === 'ddash') body = <Dash shop={dshop} shift={dshift} entries={[{ id: 'x1', type: 'xfer_in', src: 'drawer', amount: 300, fromName: 'شوقي محمد (الكاشير الأساسي)', createdAtLocal: new Date().toISOString() }]} profile={{ ...profile, name: 'كريم الدليفري' }} onHandover={() => {}} onReceive={() => {}} />;
 else if (v === 'dhand') body = <Handover shop={dshop} shift={dshift} entries={[]} profile={profile} onBack={() => {}} onDone={() => {}} />;

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { writeBatch } from 'firebase/firestore';
+import { writeBatch } from './fs.js';
 import { db } from './firebase';
 import { useToast } from './ui.jsx';
 import { fmt, num, repTopupOf } from './lib';

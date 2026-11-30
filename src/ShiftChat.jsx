@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { addDoc, collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { addDoc, collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from './fs.js';
 import { db } from './firebase';
 import { Icon, useToast } from './ui.jsx';
 import { timeStr } from './lib';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from '../fs.js';
 import { auth, db } from '../firebase';
 import { CLOUD } from '../cloud.js';
 import { useToast } from '../ui.jsx';

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where, addDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, where, addDoc } from '../fs.js';
 import { dbOf, sessionApp } from '../firebase';
 import { todayKey } from '../lib';
 import { approvedHere, ensureDevKey, markApproved } from '../attendance.js';

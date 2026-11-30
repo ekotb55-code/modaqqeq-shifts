@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, onSnapshot, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, serverTimestamp, where, writeBatch } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, Modal, useToast } from '../ui.jsx';
 import { MAIN_REG, allOpen, fmt, num, registersOf, regName, shopSafes, timeStr } from '../lib';

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { signOut } from 'firebase/auth';
-import { collection, deleteField, doc, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, deleteField, doc, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from '../fs.js';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { auth, db, SUPER_ADMINS } from '../firebase';
 import Activity from './Activity.jsx';
@@ -24,6 +24,7 @@ import Reps from './Reps.jsx';
 import { wants } from '../notifyPrefs.js';
 import { useShopShifts } from './Review.jsx';
 import EarlyAsks from './EarlyAsks.jsx';
+import { SandboxButton } from '../sandbox.jsx';
 import StaffTab from './StaffTab.jsx';
 
 export default function StaffApp({ profile }) {
@@ -173,6 +174,7 @@ export default function StaffApp({ profile }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <img className="logo-mdq" src="./modaqqeq-logo.png" alt="مدقق" />
             {shops.length > 0 && <ShopPicker shops={shops} value={effSel} onChange={setShopSel} onNew={isAdmin ? newShop : null} />}
+            {canReview && setupShop && shops.find((x) => x.id === setupShop) && <SandboxButton shop={shops.find((x) => x.id === setupShop)} profile={profile} />}
           </div>
           <nav className="tabs" data-tour="tabs" aria-label="الأقسام" style={{ boxShadow: 'none', background: 'var(--bg)' }}>
             {tabs.map((t) => <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}>{t.label}</button>)}

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, updateDoc } from '../fs.js';
 import { db } from '../firebase';
 import { useToast } from '../ui.jsx';
 import { fmt, num, todayKey } from '../lib';

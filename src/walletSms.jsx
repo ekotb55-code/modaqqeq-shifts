@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, updateDoc, where } from './fs.js';
 import { db } from './firebase';
 import { WalletMark } from './ui.jsx';
 import { DEFAULT_FEE_TIERS, WALLETS, fmt, num, toDate, todayKey, walletLinesOf, walletModeOf, walletSmsTotals } from './lib';

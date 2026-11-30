@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, serverTimestamp, writeBatch, updateDoc, setDoc, onSnapshot, deleteDoc } from 'firebase/firestore';
+import { collection, doc, serverTimestamp, writeBatch, updateDoc, setDoc, onSnapshot, deleteDoc } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, Modal, useToast, WALLET_LOOK, WalletMark } from '../ui.jsx';
 import { captureDocument } from '../DocCamera.jsx';

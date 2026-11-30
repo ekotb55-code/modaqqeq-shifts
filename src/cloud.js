@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, setDoc } from './fs.js';
 import { app, auth, db } from './firebase';
 
 // ───── Free "server" on Google Apps Script ─────

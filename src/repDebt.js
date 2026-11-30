@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, increment, onSnapshot, orderBy, query, limit as qLimit } from 'firebase/firestore';
+import { collection, doc, increment, onSnapshot, orderBy, query, limit as qLimit } from './fs.js';
 import { db } from './firebase';
 
 // What the shop owes each machine's rep (مندوب ممكن…): «شحن آجل» adds to it, «سداد لمندوب مكنة» takes it off.

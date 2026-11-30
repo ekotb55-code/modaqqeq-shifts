@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc } from '../fs.js';
 import { db } from '../firebase';
 import { useDraft } from '../ui.jsx';
 import { fmt } from '../lib';

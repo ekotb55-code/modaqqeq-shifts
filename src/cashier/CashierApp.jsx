@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { signOut, updatePassword } from 'firebase/auth';
-import { collection, deleteField, doc, getDocFromServer, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, deleteDoc } from 'firebase/firestore';
+import { collection, deleteField, doc, getDocFromServer, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, deleteDoc } from '../fs.js';
 import { auth, db } from '../firebase';
 import { Icon, Avatar, Modal, Spinner, useToast } from '../ui.jsx';
 import { DEFAULT_SHOP, MAIN_REG, allOpen, openKey, cashierPassword, dateStr, firstName, openOf, regName, registersOf, shopForRegister, timeStr, toDate, todayKey } from '../lib';

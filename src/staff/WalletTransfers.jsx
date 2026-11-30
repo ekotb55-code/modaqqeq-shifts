@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where, writeBatch } from '../fs.js';
 import { db } from '../firebase';
 import { WalletMark, useToast } from '../ui.jsx';
 import { fmt, todayKey, walletModeOf, walletHolderOf, walletVisible } from '../lib';

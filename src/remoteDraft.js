@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { deleteDoc, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, onSnapshot, setDoc } from './fs.js';
 import { db } from './firebase';
 
 // Numbers typed on the computer travel to the phone (same account) so the cashier only takes the photos there.

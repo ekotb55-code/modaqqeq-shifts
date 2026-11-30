@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, getDoc, getDocFromCache, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, getDocFromCache, setDoc, serverTimestamp } from './fs.js';
 import { app, auth, db, isCashierSession, onSessionChange, SUPER_ADMINS } from './firebase';
 import { dropCashier, flushPending } from './sessions.js';
 import { Spinner } from './ui.jsx';
@@ -10,6 +10,7 @@ import StaffApp from './staff/StaffApp.jsx';
 import WorkerHome from './worker/WorkerHome.jsx';
 import { Intro } from './theme.jsx';
 import { logSessionStart } from './activity.js';
+import { SandboxApp, useSandbox } from './sandbox.jsx';
 
 export default function App() {
   const [user, setUser] = useState(undefined);
@@ -56,8 +57,10 @@ export default function App() {
     }
   }), [ses]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const sbx = useSandbox();
   let body;
-  if (user === undefined) body = <Spinner text="بنفتح التطبيق…" />;
+  if (sbx && user && profile && profile.role !== 'cashier') body = <SandboxApp key={sbx.key} sbx={sbx} />;
+  else if (user === undefined) body = <Spinner text="بنفتح التطبيق…" />;
   else if (user && profile) body = profile.role === 'cashier' ? <CashierApp key={ses} profile={profile} />
     : profile.role === 'worker' ? <WorkerHome key={ses} profile={profile} />
       : <StaffApp key={ses} profile={profile} />;

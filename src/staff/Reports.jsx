@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, query, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where, writeBatch } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, useToast } from '../ui.jsx';
 import { diffText, durationStr, fmt, minutesBetween, num, openKey, openOf, todayKey, timeStr } from '../lib';

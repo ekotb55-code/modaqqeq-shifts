@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from '../fs.js';
 import { db } from '../firebase';
 import { Avatar, Icon, useToast } from '../ui.jsx';
 import { AVATAR_BG, USERNAME_RE, WEEKDAYS, cashierEmail, cashierPassword, createAccount, normUsername, todayKey } from '../lib';

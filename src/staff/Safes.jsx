@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, orderBy, query, where } from '../fs.js';
 import { db } from '../firebase';
 import { Avatar } from '../ui.jsx';
 import { MAIN_REG, WALLETS, lastOf, openOf, registersOf, shopForRegister, computeShift, dateStr, diffText, fmt, liveBalances, machineKey, machineTotals, walletModeOf, num, timeStr, todayKey, toDate } from '../lib';

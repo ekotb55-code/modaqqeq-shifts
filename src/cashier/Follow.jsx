@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, Img, Modal, PhotoView, useToast } from '../ui.jsx';
 import ShiftChat from '../ShiftChat.jsx';

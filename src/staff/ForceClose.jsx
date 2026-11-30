@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { doc, serverTimestamp, writeBatch } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, Modal, useToast } from '../ui.jsx';
 import { WALLETS, computeShift, emptyBills, fmt, lastKey, machineKey, num, openKey, openOf, walletModeOf, walletModesOf } from '../lib';

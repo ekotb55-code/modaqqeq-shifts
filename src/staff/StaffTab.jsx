@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, getDoc, getDocs, onSnapshot, query, setDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, setDoc, where } from '../fs.js';
 import { db } from '../firebase';
 import { Modal, useToast } from '../ui.jsx';
 import { ROLE_LABEL, WEEKDAYS, isAdminRole } from '../lib';

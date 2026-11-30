@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { deleteField, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { deleteField, doc, onSnapshot, setDoc , SANDBOX } from './fs.js';
 import { auth, db } from './firebase';
 import { captureDocument } from './DocCamera.jsx';
 import { isDesktop } from './remoteDraft';
@@ -67,7 +67,8 @@ export function requestFromPhone({ kind = 'paper', title = 'صوّر', maxSide =
 
 // One function for every photo box: "here" = this device's camera, "phone" = ask the phone.
 export function takePhoto(source, opts) {
-  return source === 'phone' ? requestFromPhone(opts) : captureDocument(opts);
+  // وضع التجربة: مفيش موبايل مربوط بيستقبل الطلب، فالصورة بتتاخد من هنا
+  return source === 'phone' && !SANDBOX.on ? requestFromPhone(opts) : captureDocument(opts);
 }
 
 // On the phone: watches for requests from the computer and asks the cashier to shoot.

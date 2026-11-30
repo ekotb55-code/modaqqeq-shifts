@@ -1,7 +1,7 @@
 import { useTour } from '../Tour.jsx';
 import { CASHIER_RECEIVE } from '../tours.js';
 import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, onSnapshot, serverTimestamp, updateDoc, writeBatch , SANDBOX } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, useToast, WalletField, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
@@ -277,7 +277,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
       )}
       <div className="recv-done">
         {remote && remote.device && !sentToPhone && missingPhotos.length > 0 && !isDesktop() && <span className="badge info" style={{ whiteSpace: 'normal', textAlign: 'center' }}>📲 الأرقام جت من الكمبيوتر · فاضل الصور بس</span>}
-        {isDesktop() && (vMachines.length > 0 || walletKeys.length > 0) && (
+        {isDesktop() && !SANDBOX.on && (vMachines.length > 0 || walletKeys.length > 0) && (
           sentToPhone ? (
             <div className="phone-hand">
               <span className="ph-ic">📲</span>

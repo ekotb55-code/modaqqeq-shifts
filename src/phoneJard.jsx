@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { deleteField, doc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
+import { deleteField, doc, onSnapshot, setDoc, updateDoc } from './fs.js';
 import { db } from './firebase';
 import { isDesktop } from './remoteDraft';
 

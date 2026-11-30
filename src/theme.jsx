@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc, updateDoc } from './fs.js';
 import { db } from './firebase';
 import { Icon, Modal, useNetSpeed } from './ui.jsx';
 

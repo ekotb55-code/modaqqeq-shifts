@@ -4,7 +4,7 @@ import { addDebtChange } from '../repDebt.js';
 import { useTour } from '../Tour.jsx';
 import { CASHIER_DASH } from '../tours.js';
 import { useEffect, useState } from 'react';
-import { collection, doc, onSnapshot, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { collection, doc, onSnapshot, serverTimestamp, writeBatch } from '../fs.js';
 import { db } from '../firebase';
 import { Avatar, Icon, Img, Modal, NetMeter, PhotoView, WALLET_LOOK, WalletMark, useToast } from '../ui.jsx';
 import { ENTRY_TYPES, SRC_LABEL, WALLETS, durationStr, firstName, fmt, liveBalances, machineTotals, num, repTopupOf, walletModeOf, registersOf, safeLabel, shopSafes, timeStr, entrySign } from '../lib';

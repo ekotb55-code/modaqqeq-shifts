@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, getDoc, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, query, serverTimestamp, updateDoc, where } from '../fs.js';
 import { auth, db } from '../firebase';
 import { logAct } from '../activity.js';
 import { Avatar, Modal, useToast } from '../ui.jsx';

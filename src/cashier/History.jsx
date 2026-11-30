@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, onSnapshot, query, where } from '../fs.js';
 import { db } from '../firebase';
 import { dateStr, diffText, durationStr, fmt, num, timeStr, todayKey } from '../lib';
 import { statusOf } from './Follow.jsx';

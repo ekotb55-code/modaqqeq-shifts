@@ -1,5 +1,5 @@
 import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { waitForPendingWrites } from 'firebase/firestore';
+import { waitForPendingWrites } from './fs.js';
 import { app, dbOf, defaultApp, isCashierSession, sessionApp, useApp } from './firebase';
 import { cashierEmail, cashierPassword } from './lib';
 

@@ -1,7 +1,7 @@
 import { useTour } from '../Tour.jsx';
 import { CASHIER_HANDOVER } from '../tours.js';
 import { useState } from 'react';
-import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { collection, doc, serverTimestamp, writeBatch , SANDBOX } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, useToast, WalletField, WalletMark, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
@@ -322,7 +322,7 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
         </section>
       )}
       <div className="recv-done">
-          {isDesktop() && (machines.length > 0 || shopWallets.length > 0) && (sentToPhone ? (
+          {isDesktop() && !SANDBOX.on && (machines.length > 0 || shopWallets.length > 0) && (sentToPhone ? (
             <div className="phone-hand">
               <span className="ph-ic">📲</span>
               <span className="stack" style={{ gap: 2 }}>

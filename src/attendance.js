@@ -1,5 +1,5 @@
 import { getAuth } from 'firebase/auth';
-import { collection, doc, getDoc, getDocs, query, setDoc, serverTimestamp, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, setDoc, serverTimestamp, where, writeBatch } from './fs.js';
 import { dbOf, sessionApp } from './firebase';
 import { todayKey } from './lib';
 import { markPending, verifyCashierPin } from './sessions.js';
