@@ -56,6 +56,15 @@ object MyAccounts {
         return loadShops(c)
     }
 
+    // أنهي صف في «ربط برامج البيع» هو بدر المحل ده (فاضي = بالاسم)
+    fun pick(c: Context, shopId: String, posName: String): String? {
+        val (j, e) = call(c, JSONObject().put("action", "posPick").put("shopId", shopId).put("posName", posName))
+        if (j == null) return e
+        prefs(c).edit().remove("seen").remove("last").apply()
+        return loadShops(c)
+    }
+    fun choices(c: Context): List<String> = shopsCached(c)?.optJSONArray("choices")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+
     // ── كشف الحساب ──
     fun days(c: Context) = prefs(c).getInt("days", 7)
     fun setDays(c: Context, d: Int) = prefs(c).edit().putInt("days", d).apply()

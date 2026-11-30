@@ -252,6 +252,7 @@ function doPost(e) {
     if (body.action === 'posShops') return json_(posShops_(body));
     if (body.action === 'posFind') return json_(posFind_(body));
     if (body.action === 'posLink') return json_(posLink_(body));
+    if (body.action === 'posPick') return json_(posPick_(body));
     if (body.action === 'posSheet') return json_(posSheet_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
@@ -853,13 +854,22 @@ function posConns_() {
   return list;
 }
 function posKey_(s) { return normShop_(s).replace(/^فرع/, ''); }
-// المحل في الورديات ← البدر بتاعه: بالاسم (posName لو متحدد، أو اسم المشتريات، أو اسم المحل)
+// المحل في الورديات ← البدر بتاعه. لو صاحب المحل اختار الصف بنفسه (posName) ده اللي بيمشي،
+// غير كده بالاسم (اسم المشتريات أو اسم المحل): الأول نفس الاسم بالظبط، وبعدين لو اسم واحد بس جوه التاني
+// (زي «الحوامدية» و«فرع الحوامدية»)
 function posConnFor_(shop) {
   const conns = posConns_();
-  const keys = [shop.posName, shop.purchasesName, shop.name].filter(Boolean).map(posKey_);
+  if (shop.posName) return conns.filter(function (c) { return posKey_(c.name) === posKey_(shop.posName); })[0] || null;
+  const keys = [shop.purchasesName, shop.name].filter(Boolean).map(posKey_).filter(Boolean);
   for (let i = 0; i < keys.length; i++) {
     const hit = conns.filter(function (c) { return posKey_(c.name) === keys[i]; })[0];
     if (hit) return hit;
+  }
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const near = conns.filter(function (c) { const n = posKey_(c.name); return n.length > 2 && k.length > 2 && (n.indexOf(k) >= 0 || k.indexOf(n) >= 0); });
+    const names = near.map(function (c) { return posKey_(c.name); }).filter(function (x, j, a) { return a.indexOf(x) === j; });
+    if (names.length === 1) return near[0];
   }
   return null;
 }
@@ -927,9 +937,26 @@ function posShops_(d) {
     const shop = posShop_(a, s.id) || {};
     let c = null;
     try { c = posConnFor_(shop); } catch (e) { err = String(e.message || e); }
-    return { shopId: s.id, shopName: s.name, connected: !!c, posName: c ? c.name : '', account: a.linked[s.id] || null };
+    return { shopId: s.id, shopName: s.name, connected: !!c, posName: c ? c.name : '', picked: !!shop.posName, account: a.linked[s.id] || null };
   });
-  return { ok: true, shops: out, error: err === 'nosheet' ? 'nosheet' : '' };
+  // أسامي البدر اللي في الشيت (من غير لينكات ولا باسوردات) علشان صاحب المحل يختار لو الاسم مختلف
+  let choices = [];
+  try { choices = posConns_().map(function (c) { return c.name; }).filter(function (x, i, a) { return a.indexOf(x) === i; }); } catch (e) { /* nosheet */ }
+  return { ok: true, shops: out, choices: choices, error: err === 'nosheet' ? 'nosheet' : '' };
+}
+// صاحب المحل بيختار أنهي صف في «ربط برامج البيع» هو بدر المحل ده (فاضي = يرجع للاسم)
+function posPick_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  if (['owner', 'admin', 'support'].indexOf(a.role) < 0) return { ok: false, error: 'role' };
+  if (!posShop_(a, d.shopId)) return { ok: false, error: 'shop' };
+  const name = String(d.posName || '').trim();
+  if (name && !posConns_().some(function (c) { return c.name === name; })) return { ok: false, error: 'noconn' };
+  const r = req_('patch', FS + '/shops/' + d.shopId + '?updateMask.fieldPaths=posName', { fields: { posName: { stringValue: name } } });
+  if (r.code !== 200) return { ok: false, error: 'save' };
+  // الحساب اللي كان مربوط كان في بدر تاني: نفكّه
+  if (a.linked[d.shopId]) { d.clientId = ''; posLink_(d); }
+  return { ok: true };
 }
 // دوّر على اسمك في عملاء البدر بتاع المحل
 function posFind_(d) {

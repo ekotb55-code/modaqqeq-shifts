@@ -1370,8 +1370,19 @@ class MainActivity : Activity() {
             val box = card()
             val acc = s.optJSONObject("account")
             box.addView(text("📍 حسابك في ${s.optString("shopName")} اسمه إيه؟", 15f, INK, true))
+            // أنهي بدر: بيتعرف لوحده بالاسم، ولو غلط أو ملقاهوش صاحب المحل يختار من صفوف «ربط برامج البيع»
+            val ch = MyAccounts.choices(this)
+            val canPick = Account.role(this) in listOf("owner", "admin", "support") && ch.isNotEmpty()
+            val posLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, 0) }
+            posLine.addView(text(if (s.optBoolean("connected")) "البدر: ${s.optString("posName")}" else "⚠️ ملقيناش البدر بتاع المحل ده بالاسم", 12.5f, if (s.optBoolean("connected")) MUTED else "#B3261E").apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+            if (canPick) posLine.addView(dropChip(listOf("" to (if (s.optBoolean("connected")) "غيّر" else "اختار البدر")) + ch.map { it to it } + (if (s.optBoolean("picked")) listOf("__auto" to "↺ بالاسم لوحده") else emptyList()), "") { v ->
+                if (v.isEmpty()) return@dropChip
+                toast("بيتحفظ…")
+                bg({ MyAccounts.pick(this, id, if (v == "__auto") "" else v) }) { e -> toast(e ?: "اتحفظ ✓"); mineRes.remove(id); render() }
+            })
+            box.addView(posLine)
             if (!s.optBoolean("connected")) {
-                box.addView(text("المحل ده مش مربوط بالبدر في تاب «ربط برامج البيع» بشيت «دليل الموظفين» (أو اسمه مكتوب هناك بشكل مختلف).", 12.5f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+                box.addView(text(if (canPick) "اختار اسم المحل من صفوف تاب «ربط برامج البيع» في «دليل الموظفين»." else "صاحب المحل يختار البدر بتاع المحل ده من هنا.", 12f, MUTED).apply { setPadding(0, dp(4), 0, 0) })
                 root.addView(box); return@forEach
             }
             if (acc != null && acc.optString("id").isNotBlank()) {
