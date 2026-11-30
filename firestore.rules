@@ -52,7 +52,16 @@ service cloud.firestore {
     }
 
     // Cashier PINs so Modaqqeq admins can change them later (free plan has no server).
+    // صاحب المحل بيشوف ويغيّر الرقم السري بتاع كاشير أو عامل فرعه الأصلي من فروعه هو
+    function ownsStaff(uid) {
+      let u = get(/databases/$(database)/documents/users/$(uid)).data;
+      return hasProfile() && me().role == 'owner' && !me().get('disabled', false)
+        && u.role in ['worker', 'cashier'] && me().shopIds.hasAll([u.shopIds[0]]);
+    }
     match /cashierSecrets/{uid} {
+      allow read: if ownsStaff(uid);
+      allow write: if ownsStaff(uid) && request.resource.data.keys().hasOnly(['pin', 'updatedAt'])
+        && request.resource.data.pin is string && request.resource.data.pin.matches('^[0-9]{4}$');
       allow read: if isTopAdmin() || (isAdmin() && notAdminUser(uid));
       allow write: if isTopAdmin() || (isAdmin() && notAdminUser(uid)) || (signedIn() && request.auth.uid == uid);
     }
