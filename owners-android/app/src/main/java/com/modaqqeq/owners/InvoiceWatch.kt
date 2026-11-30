@@ -32,7 +32,7 @@ object InvoiceWatch {
 
     fun schedule(c: Context) {
         val wm = WorkManager.getInstance(c)
-        if (Account.mode(c) != "user" || (!newOn(c) && !priceOn(c) && !Loads.notifyOn(c))) { wm.cancelUniqueWork("invoices"); return }
+        if (Account.mode(c) != "user" || (!newOn(c) && !priceOn(c) && !Loads.notifyOn(c) && !MyAccounts.active(c))) { wm.cancelUniqueWork("invoices"); return }
         val req = PeriodicWorkRequestBuilder<InvoiceWorker>(15, TimeUnit.MINUTES)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
         wm.enqueueUniquePeriodicWork("invoices", ExistingPeriodicWorkPolicy.KEEP, req)
@@ -124,6 +124,7 @@ class InvoiceWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         runCatching { InvoiceWatch.check(applicationContext) }
         runCatching { Loads.watch(applicationContext) }   // طلبات التحميل والتفريغ اللي اتعتمدت
+        runCatching { MyAccounts.watch(applicationContext) }   // عمليات على حسابك في المحلات
         Result.success()
     }
 }

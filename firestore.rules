@@ -69,7 +69,7 @@ service cloud.firestore {
       allow delete: if isTopAdmin();
       // Anyone may change only his own app colours, picture and notification choices.
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['theme', 'photo', 'notifyPrefs']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['theme', 'photo', 'notifyPrefs', 'myAccounts']);
       // «مدقق Owners»: الأونر أو المدير بيعمل أكونت مدير لفروعه هو بس (مش أونر ولا إدارة).
       // chain = مين عمله ومين فوقه، علشان كل واحد يشوف ويوقّف اللي تحته.
       allow create: if hasProfile() && me().role in ['owner', 'manager'] && !me().get('disabled', false)
