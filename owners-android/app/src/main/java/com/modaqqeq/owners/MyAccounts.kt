@@ -10,58 +10,53 @@ import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 
-// «حسابي في المحلات»: صاحب الأكونت ليه حساب كعميل في كل محل (مثلًا «أ. إبراهيم» في مايو والدواجن والحوامدية).
-// بيكتب اسمه زي ما هو مكتوب في كل محل، والتطبيق يدوّر في عمليات ورديات المحل ده (المصروف/السحب/الإيراد/التحويل
-// وتصحيحات المحاسب) على أي عملية فيها الاسم ده، ويعرضها له وينبّهه بالجديد.
-// الأسماء متحفوظة على الموبايل وعلى الأكونت (users/{uid}.myAccounts = { shopId: "الاسم" }).
+// «حسابي في المحلات»: صاحب الأكونت ليه حساب عميل في البدر (سيستم البيع) بتاع كل محل من محلاته
+// (مثلًا «ابراهيم قطب» في مايو). بيختاره مرة من عملاء البدر نفسه، وسيرفر مدقق بيدخل البدر بأكونت المحل
+// (من تاب «ربط برامج البيع» في «دليل الموظفين») ويجيب «كشف حساب العميل»: كل عملية، صادر له ومدفوع منه، والرصيد.
+// الباسوردات على السيرفر بس. الربط متحفوظ على الأكونت (users/{uid}.posAccounts).
 object MyAccounts {
     private fun prefs(c: Context) = c.getSharedPreferences("myAccounts", Context.MODE_PRIVATE)
 
-    // ── الأسماء ──
-    fun names(c: Context): JSONObject = runCatching { JSONObject(prefs(c).getString("names", null) ?: "{}") }.getOrDefault(JSONObject())
-    fun nameOf(c: Context, shopId: String) = names(c).optString(shopId)
-    // كل محل ممكن يكون له أكتر من اسم مفصولين بفاصلة (مثلًا «أ. إبراهيم، ابو خليل»)
-    fun linked(c: Context): Map<String, List<String>> {
-        val n = names(c); val out = LinkedHashMap<String, List<String>>()
-        n.keys().forEach { k -> val l = split(n.optString(k)); if (l.isNotEmpty()) out[k] = l }
-        return out
+    private fun err(e: String) = when (e) {
+        "login" -> "ادخل بأكونتك تاني"
+        "role" -> "الأكونت ده مش أونر ولا مدير"
+        "nosheet" -> "شيت «دليل الموظفين» مش متشارك مع سيرفر مدقق"
+        "noconn" -> "المحل ده مش مربوط بالبدر في تاب «ربط برامج البيع»"
+        "poslogin" -> "البدر رفض الدخول · راجع الأكونت في «ربط برامج البيع»"
+        "noclients" -> "مقدرناش نقرا عملاء البدر"
+        "shop" -> "المحل ده مش من محلاتك"
+        else -> "مقدرناش نوصل للبدر · جرّب تاني"
     }
-    fun split(s: String) = s.split(',', '،', '\n').map { it.trim() }.filter { norm(it).isNotBlank() }
-    fun hasAny(c: Context) = linked(c).isNotEmpty()
-
-    // يحفظ على الموبايل ويحاول يحفظ على الأكونت. بيرجّع null لو اتحفظ على الأكونت كمان.
-    fun save(c: Context, map: Map<String, String>): String? {
-        val o = JSONObject(); map.forEach { (k, v) -> if (v.trim().isNotEmpty()) o.put(k, v.trim()) }
-        prefs(c).edit().putString("names", o.toString()).putBoolean("pending", true).remove("seen").remove("last").apply()
-        InvoiceWatch.schedule(c)
-        return upload(c)
-    }
-    private fun upload(c: Context): String? {
-        val token = runCatching { Account.idToken(c) }.getOrNull() ?: return "اتحفظ على الموبايل ده · مفيش نت دلوقتي"
-        val uid = Account.uid(c) ?: return "ادخل بأكونتك تاني"
-        val n = names(c); val f = JSONObject()
-        n.keys().forEach { k -> f.put(k, JSONObject().put("stringValue", n.optString(k))) }
-        val body = JSONObject().put("writes", JSONArray().put(JSONObject()
-            .put("update", JSONObject().put("name", "projects/modaqqeq-shifts/databases/(default)/documents/users/$uid")
-                .put("fields", JSONObject().put("myAccounts", JSONObject().put("mapValue", JSONObject().put("fields", f)))))
-            .put("updateMask", JSONObject().put("fieldPaths", JSONArray().put("myAccounts")))))
-        val r = runCatching { Net.authed("${Home.FS.substringBefore("/documents")}/documents:commit", token, body.toString()) }.getOrNull()
-            ?: return "اتحفظ على الموبايل ده · مفيش نت دلوقتي"
-        if (r.first !in 200..299) return "اتحفظ على الموبايل ده بس · مقدرناش نحفظه على الأكونت"
-        prefs(c).edit().putBoolean("pending", false).apply()
-        return null
-    }
-    // من الأكونت (Home.load): لو فيه تعديل على الموبايل لسه متحفظش نرفعه، غير كده ناخد اللي على الأكونت
-    fun syncFrom(c: Context, server: JSONObject?) {
-        val p = prefs(c)
-        if (p.getBoolean("pending", false)) { runCatching { upload(c) }; return }
-        if (server == null) return
-        if (server.toString() == names(c).toString()) return
-        val o = JSONObject(); server.keys().forEach { k -> server.optString(k).takeIf { it.isNotBlank() }?.let { o.put(k, it) } }
-        p.edit().putString("names", o.toString()).remove("seen").remove("last").apply()
-        InvoiceWatch.schedule(c)
+    private fun call(c: Context, body: JSONObject): Pair<JSONObject?, String?> {
+        val t = try { Account.idToken(c) } catch (e: Exception) { return null to "مفيش نت" } ?: return null to "ادخل بأكونتك تاني"
+        val j = try { JSONObject(Net.post(Account.SERVER, body.put("idToken", t).toString())) } catch (e: Exception) { return null to "مفيش نت · جرّب تاني" }
+        return if (j.optBoolean("ok")) j to null else null to err(j.optString("error"))
     }
 
+    // ── المحلات والربط ──
+    fun shopsCached(c: Context): JSONObject? = prefs(c).getString("shops", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    fun loadShops(c: Context): String? {
+        val (j, e) = call(c, JSONObject().put("action", "posShops"))
+        if (j == null) return e
+        prefs(c).edit().putString("shops", j.toString()).apply()
+        InvoiceWatch.schedule(c)
+        return if (j.optString("error") == "nosheet") err("nosheet") else null
+    }
+    private fun shopList(c: Context): List<JSONObject> = shopsCached(c)?.optJSONArray("shops")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+    fun hasAny(c: Context) = shopList(c).any { it.optJSONObject("account")?.optString("id")?.isNotBlank() == true }
+    fun find(c: Context, shopId: String, q: String): Pair<List<JSONObject>?, String?> {
+        val (j, e) = call(c, JSONObject().put("action", "posFind").put("shopId", shopId).put("q", q))
+        if (j == null) return null to e
+        return (j.optJSONArray("list")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()) to null
+    }
+    fun link(c: Context, shopId: String, clientId: String, name: String): String? {
+        val (j, e) = call(c, JSONObject().put("action", "posLink").put("shopId", shopId).put("clientId", clientId).put("name", name))
+        if (j == null) return e
+        prefs(c).edit().remove("seen").remove("last").apply()
+        return loadShops(c)
+    }
+
+    // ── كشف الحساب ──
     fun days(c: Context) = prefs(c).getInt("days", 7)
     fun setDays(c: Context, d: Int) = prefs(c).edit().putInt("days", d).apply()
     fun notifyOn(c: Context) = prefs(c).getBoolean("notify", true)
@@ -70,132 +65,50 @@ object MyAccounts {
     fun cached(c: Context): JSONObject? = prefs(c).getString("last", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     fun lastCheck(c: Context) = prefs(c).getLong("at", 0)
 
-    // ── مطابقة الاسم ──
-    // من غير تشكيل، أ/إ/آ = ا، ة = ه، ى = ي، والعلامات (. - / …) مسافات
-    fun norm(s: String): String {
-        val b = StringBuilder()
-        s.lowercase().forEach { ch ->
-            when {
-                ch in 'ً'..'ْ' || ch == 'ـ' || ch == 'ٰ' -> {}
-                ch in "أإآٱ" -> b.append('ا')
-                ch == 'ة' -> b.append('ه')
-                ch == 'ى' -> b.append('ي')
-                ch == 'ؤ' -> b.append('و')
-                ch == 'ئ' -> b.append('ي')
-                ch in '٠'..'٩' -> b.append('0' + (ch - '٠'))
-                ch.isLetterOrDigit() -> b.append(ch)
-                else -> b.append(' ')
-            }
-        }
-        return b.toString().split(' ').filter { it.isNotBlank() }.joinToString(" ")
-    }
-    private val TEXT = listOf("sub", "note", "reason", "smsName", "kindLabel", "fromName", "toName", "deleteReason")
-    // الألقاب في أول الاسم مش لازم تتكتب في الوردية: «أ. إبراهيم» تطلع في «إبراهيم - تحويلات انستاباي»
-    private val TITLES = setOf("ا", "م", "د", "استاذ", "الاستاذ", "حاج", "الحاج", "مستر", "المعلم", "معلم", "باشمهندس", "المهندس", "مهندس", "دكتور", "الدكتور")
-    fun key(n: String): String {
-        val t = norm(n).split(' ').toMutableList()
-        while (t.size > 1 && t[0] in TITLES) t.removeAt(0)
-        return t.joinToString(" ")
-    }
-    // الاسم لازم يبقى كلمات كاملة جوه الكلام (علشان «علي» متطلعش في «عليه»)
-    fun matches(e: JSONObject, names: List<String>): Boolean {
-        val hay = " " + TEXT.joinToString(" | ") { norm(e.optString(it)) } + " "
-        return names.any { n -> val k = key(n); k.isNotBlank() && hay.contains(" $k ") }
-    }
-
-    // +1 فلوس دخلت درج المحل، -1 خرجت، 0 متحركتش (نفس entrySign في src/lib.js)
-    fun dir(e: JSONObject): Int = when (e.optString("type")) {
-        "income", "transfer", "xfer_in" -> 1
-        "expense", "withdraw", "repPay", "xfer_out" -> -1
-        "topup" -> if (e.optBoolean("credit")) 0 else -1
-        else -> 0
-    }
-    // مين عمل إيه بكلام صاحب الحساب: «المحاسب أحمد ضاف»، «محمد شال»، «حوّل»
-    fun who(x: JSONObject): String {
-        val by = x.optString("by").ifBlank { x.optString("cashier") }
-        val p = if (x.optBoolean("acc")) "المحاسب ${by}".trim() else by.ifBlank { "الكاشير" }
-        val v = when {
-            x.optString("type") == "transfer" -> "سجّل تحويل"
-            x.optInt("dir") > 0 -> "ضاف"
-            x.optInt("dir") < 0 -> "شال"
-            else -> "سجّل"
-        }
-        return "$p $v"
-    }
-
-    // ── العمليات ──
-    private fun inDays(field: String, list: List<String>) = JSONObject().put("fieldFilter", JSONObject().put("field", JSONObject().put("fieldPath", field)).put("op", "IN")
-        .put("value", JSONObject().put("arrayValue", JSONObject().put("values", JSONArray(list.map { JSONObject().put("stringValue", it) })))))
-
-    // كل العمليات على الحسابات المربوطة في آخر [days] يوم، الأحدث الأول
-    fun scan(c: Context, days: Int): Pair<List<JSONObject>?, String?> {
-        val token = try { Account.idToken(c) } catch (e: Exception) { return null to "مفيش نت" } ?: return null to "ادخل بأكونتك تاني"
-        val links = linked(c)
-        if (links.isEmpty()) return emptyList<JSONObject>() to null
-        val now = System.currentTimeMillis()
-        val dayList = (0 until days.coerceIn(1, 30)).map { Home.dayKey(now - it * 86_400_000L) }
-        val shopNames = Home.cached(c)?.optJSONArray("shops")?.let { a -> (0 until a.length()).associate { a.getJSONObject(it).optString("id") to a.getJSONObject(it).optString("name") } } ?: emptyMap()
-        val out = ArrayList<JSONObject>()
-        try {
-            links.forEach { (shopId, names) ->
-                val shifts = runCatching { Home.query(token, "shifts", Home.eq("shopId", shopId), inDays("day", dayList)) }
-                    .getOrElse { dayList.flatMap { d -> Home.query(token, "shifts", Home.eq("shopId", shopId), Home.eq("day", d)) } }
-                shifts.forEach { sh ->
-                    val sid = sh.optString("_id")
-                    val (es, err) = Home.shiftEntries(c, sid)
-                    if (es == null) throw Exception(err)
-                    es.filter { matches(it, names) }.forEach { e ->
-                        val at = e.optDouble("createdAt", 0.0).takeIf { it > 0 } ?: runCatching {
-                            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(e.optString("createdAtLocal").take(19))!!.time.toDouble()
-                        }.getOrDefault(0.0)
-                        out += JSONObject().put("id", "$sid/${e.optString("_id")}").put("sid", sid).put("shopId", shopId)
-                            .put("shop", shopNames[shopId] ?: "").put("day", sh.optString("day")).put("at", at)
-                            .put("amount", e.optDouble("amount", 0.0)).put("type", e.optString("type")).put("dir", dir(e))
-                            .put("title", Home.entryTitle(e)).put("by", e.optString("byName")).put("acc", e.optBoolean("byAccountant"))
-                            .put("cashier", sh.optString("cashierName")).put("rejected", e.optBoolean("smsRejected"))
-                    }
-                }
-            }
-        } catch (e: Exception) { return null to (e.message?.takeIf { it.any { ch -> ch in 'ء'..'ي' } } ?: "مقدرناش نجيب العمليات · جرّب تاني") }
-        return out.sortedByDescending { it.optDouble("at") } to null
-    }
-
+    fun sheet(c: Context, days: Int): Pair<JSONObject?, String?> = call(c, JSONObject().put("action", "posSheet").put("days", days))
     fun load(c: Context): String? {
         val d = days(c)
-        val (l, e) = scan(c, d)
-        if (l == null) return e
-        prefs(c).edit().putString("last", JSONObject().put("at", System.currentTimeMillis()).put("days", d).put("list", JSONArray(l)).toString()).apply()
+        val (j, e) = sheet(c, d)
+        if (j == null) return e
+        prefs(c).edit().putString("last", j.put("at", System.currentTimeMillis()).put("days", d).toString()).apply()
         return null
     }
 
-    // أسماء ممكن تكون اسمك في المحل: الشركاء (سحب المالك)، أنواع المصروفات الخاصة، الموظفين، والموردين
-    fun suggest(c: Context, shopId: String): List<String> {
-        val token = runCatching { Account.idToken(c) }.getOrNull() ?: return emptyList()
-        val s = runCatching { Home.get(token, "shops/$shopId") }.getOrNull() ?: return emptyList()
-        fun list(a: JSONArray?) = (0 until (a?.length() ?: 0)).mapNotNull { a!!.opt(it) as? String }
-        val custom = s.optJSONArray("customExpenseTypes")?.let { a -> (0 until a.length()).flatMap { list(a.optJSONObject(it)?.optJSONArray("subs")) } } ?: emptyList()
-        return (list(s.optJSONArray("partners")) + custom + list(s.optJSONArray("staff")) + list(s.optJSONArray("suppliers")))
-            .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(30)
+    // كل العمليات من كل المحلات في قايمة واحدة، الأحدث الأول
+    fun rows(data: JSONObject?): List<JSONObject> {
+        val out = ArrayList<JSONObject>()
+        val shops = data?.optJSONArray("shops") ?: return out
+        for (i in 0 until shops.length()) {
+            val s = shops.getJSONObject(i)
+            val rs = s.optJSONArray("rows") ?: continue
+            for (k in 0 until rs.length()) out += JSONObject(rs.getJSONObject(k).toString()).put("shopId", s.optString("shopId")).put("shop", s.optString("shopName"))
+        }
+        return out.sortedByDescending { it.optString("at") }
     }
+    fun rowId(x: JSONObject) = listOf(x.optString("shopId"), x.optString("at"), x.optDouble("to", 0.0).toString(), x.optDouble("from", 0.0).toString(), x.optDouble("balance", 0.0).toString()).joinToString("|")
+    // «صادر له» = اتضاف على حسابك · «مدفوع منه» = اتدفع منك
+    fun verb(x: JSONObject) = if (x.optDouble("to", 0.0) > 0) "اتضاف على حسابك" else "اتدفع منك"
+    fun amount(x: JSONObject) = x.optDouble("to", 0.0).takeIf { it > 0 } ?: x.optDouble("from", 0.0)
 
     // ── الإشعار: بيشيّك مع فواتير المشتريات كل ربع ساعة (النهارده وامبارح) ──
     fun watch(c: Context) {
         if (Account.mode(c) != "user" || !active(c)) return
-        val (l, _) = scan(c, 2)
-        if (l == null) return
+        val (j, _) = sheet(c, 2)
+        if (j == null) return
+        val l = rows(j)
         val p = prefs(c)
         val seen = p.getString("seen", null)?.let { s -> runCatching { JSONArray(s) }.getOrNull()?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }
-        p.edit().putString("seen", JSONArray(l.map { it.optString("id") }).toString()).putLong("at", System.currentTimeMillis()).apply()
+        p.edit().putString("seen", JSONArray(l.map { rowId(it) }).toString()).putLong("at", System.currentTimeMillis()).apply()
         if (seen == null) return   // أول مرة: بنحفظ اللي موجود من غير ما ننبّه
-        val fresh = l.filter { it.optString("id") !in seen }
+        val fresh = l.filter { rowId(it) !in seen }
         if (fresh.isEmpty()) return
         if (fresh.size == 1) {
             val x = fresh[0]
-            notify(c, "💼 حسابك في ${x.optString("shop").ifBlank { "المحل" }}: ${who(x)} ${Transfers.money(x.optDouble("amount"))} ج",
-                x.optString("title") + (x.optString("cashier").takeIf { it.isNotBlank() }?.let { "\nوردية $it" } ?: ""))
+            notify(c, "💼 ${x.optString("shop")}: ${verb(x)} ${Transfers.money(amount(x))} ج",
+                listOf(x.optString("what"), x.optString("safe"), x.optString("notes")).filter { it.isNotBlank() }.joinToString(" · ") + "\nرصيدك دلوقتي ${Transfers.money(x.optDouble("balance"))} ج")
         } else {
             notify(c, "💼 ${fresh.size} عمليات جديدة على حساباتك",
-                fresh.take(4).joinToString("\n") { "${it.optString("shop")}: ${who(it)} ${Transfers.money(it.optDouble("amount"))} ج" })
+                fresh.take(5).joinToString("\n") { "${it.optString("shop")}: ${verb(it)} ${Transfers.money(amount(it))} ج · ${it.optString("what")}" })
         }
     }
 

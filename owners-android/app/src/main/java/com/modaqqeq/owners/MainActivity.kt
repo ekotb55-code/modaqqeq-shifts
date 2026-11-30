@@ -130,7 +130,7 @@ class MainActivity : Activity() {
     private fun refreshHome(say: Boolean) {
         if (loadingHome) return
         loadingHome = true; render()
-        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) }; if ("mine" in Home.cards(this) && MyAccounts.hasAny(this)) runCatching { MyAccounts.load(this) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
+        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) }; if ("mine" in Home.cards(this)) runCatching { if (MyAccounts.shopsCached(this) == null) MyAccounts.loadShops(this); if (MyAccounts.hasAny(this)) MyAccounts.load(this) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
     }
 
     private fun bg(work: () -> String?, done: (String?) -> Unit) {
@@ -782,13 +782,14 @@ class MainActivity : Activity() {
         if ("mine" in chosen && MyAccounts.hasAny(this)) {
             val md = MyAccounts.cached(this)
             val ids = shops.map { it.optString("id") }.toSet()
-            val ml = objs(j(md, "list")).filter { it.optString("shopId") in ids }
-            val week = ml.filter { System.currentTimeMillis() - it.optDouble("at") < 7 * 86_400_000.0 }
-            tiles += tile("💼 حسابي في المحلات", if (md == null) "—" else "${week.size} عملية",
-                if (md == null) "دوس ↻ علشان تتجاب" else week.firstOrNull()?.let { "آخرها: ${MyAccounts.who(it)} ${money.format(it.optDouble("amount"))} ج${if (multi) " · " + it.optString("shop") else ""}" } ?: "مفيش عمليات على حسابك آخر 7 أيام",
+            val accs = objs(j(md, "shops")).filter { it.optString("shopId") in ids }
+            val last = MyAccounts.rows(md).firstOrNull { it.optString("shopId") in ids }
+            tiles += tile("💼 حسابي في المحلات", if (md == null) "—" else if (accs.size == 1 && !accs[0].isNull("balance")) money.format(accs[0].optDouble("balance")) + " ج" else "${accs.size} حساب",
+                if (md == null) "دوس ↻ علشان يتجاب" else (if (accs.size > 1) accs.joinToString("\n") { "${it.optString("shopName")}: ${if (it.isNull("balance")) "—" else money.format(it.optDouble("balance"))}" } + "\n" else "رصيدك في البدر\n") +
+                    (last?.let { "آخرها: ${MyAccounts.verb(it)} ${money.format(MyAccounts.amount(it))}" } ?: "مفيش عمليات آخر ${MyAccounts.days(this)} أيام"),
                 "#A07CFF", "").apply { setOnClickListener { go("mine") } }
         } else if ("mine" in chosen && Account.role(this) == "owner") {
-            tiles += tile("💼 حسابي في المحلات", "اربطه", "ليك حساب في عملاء المحلات؟ اكتب اسمك في كل محل وأي عملية عليه هتبانلك", "#A07CFF", "")
+            tiles += tile("💼 حسابي في المحلات", "اربطه", "ليك حساب عميل في البدر بتاع محلاتك؟ اربطه وأي عملية عليه هتبانلك", "#A07CFF", "")
                 .apply { setOnClickListener { go("set_mine") } }
         }
         tiles.chunked(2).forEach { pair ->
@@ -1281,139 +1282,148 @@ class MainActivity : Activity() {
         bg({ MyAccounts.load(this) }) { e -> loadingMine = false; mineErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
     }
     private fun minePage() {
-        if (!MyAccounts.hasAny(this)) {
+        val sc = MyAccounts.shopsCached(this)
+        if (sc == null || !MyAccounts.hasAny(this)) {
+            if (sc == null && !loadingMine) { loadingMine = true; bg({ MyAccounts.loadShops(this) }) { e -> loadingMine = false; mineErr = e; render() } }
             root.addView(card().apply {
                 addView(text("💼 لسه مربطتش حسابك", 17f, INK, true))
-                addView(text("لو ليك حساب في عملاء أي محل من محلاتك (زي «أ. إبراهيم» في مايو)، اكتب اسمك زي ما هو مكتوب هناك، وأي عملية تتسجل عليه في الوردية (المحاسب ضاف، حد شال، حد حوّل) هتظهرلك هنا ويجيلك إشعار بيها.", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+                addView(text("لو ليك حساب عميل في البدر بتاع أي محل من محلاتك (زي «ابراهيم قطب» في مايو)، اختاره مرة، وهتشوف رصيدك وكشف حسابك: كل حاجة اتضافت عليك أو اتدفعت منك، من أنهي درج، وإمتى. وييجيلك إشعار بأي عملية جديدة.", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
                 addView(button("اربط حساباتك") { go("set_mine") }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) } })
             })
             return
         }
         val data = MyAccounts.cached(this)
-        if (data == null) { emptyCard(mineErr ?: "بنجيب العمليات اللي على حسابك…"); if (!loadingMine && mineErr == null) refreshMine(false); if (mineErr != null) root.addView(button("جرّب تاني", false) { mineErr = null; refreshMine(true) }); return }
+        if (data == null) { emptyCard(mineErr ?: "بنجيب كشف حسابك من البدر…"); if (!loadingMine && mineErr == null) refreshMine(false); if (mineErr != null) root.addView(button("جرّب تاني", false) { mineErr = null; refreshMine(true) }); return }
         root.addView(text("آخر تحديث " + SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG-u-nu-latn")).format(Date(data.optLong("at"))) + (mineErr?.let { " · ⚠️ $it" } ?: "") + " · اسحب لتحت علشان تحدّث", 11.5f, MUTED).apply { setPadding(dp(4), dp(10), dp(4), 0) })
-        val days = MyAccounts.days(this)
         filterRow(listOf(
-            dropChip(listOf("1" to "النهارده", "2" to "من امبارح", "7" to "آخر 7 أيام", "30" to "آخر 30 يوم"), days.toString()) { MyAccounts.setDays(this, it.toInt()); refreshMine(false) },
+            dropChip(listOf("1" to "النهارده", "2" to "من امبارح", "7" to "آخر 7 أيام", "30" to "آخر 30 يوم", "62" to "آخر شهرين"), MyAccounts.days(this).toString()) { MyAccounts.setDays(this, it.toInt()); refreshMine(false) },
             iconBtn("✏️") { go("set_mine") },
         ))
         val sel = Home.shop(this)
-        val list = objs(j(data, "list")).filter { sel.isEmpty() || it.optString("shopId") == sel }
-        // الأسماء المربوطة
-        val shopsK = objs(j(Home.cached(this), "shops")).associate { it.optString("id") to it.optString("name") }
-        val links = MyAccounts.linked(this).filter { sel.isEmpty() || it.key == sel }
+        val accs = objs(j(data, "shops")).filter { sel.isEmpty() || it.optString("shopId") == sel }
+        // الرصيد في كل محل
         root.addView(card().apply {
-            addView(text("حساباتك", 14f, INK, true))
-            links.forEach { (id, names) ->
-                val l = list.filter { it.optString("shopId") == id }
-                val plus = l.filter { it.optInt("dir") > 0 }.sumOf { it.optDouble("amount") }
-                val minus = l.filter { it.optInt("dir") < 0 }.sumOf { it.optDouble("amount") }
+            addView(text("رصيدك في البدر", 14f, INK, true))
+            accs.forEach { s ->
+                val rs = objs(j(s, "rows"))
+                val added = rs.sumOf { it.optDouble("to", 0.0) }; val paid = rs.sumOf { it.optDouble("from", 0.0) }
                 addView(LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0)
+                    orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, 0)
                     addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                        addView(text("📍 " + (shopsK[id] ?: "محل"), 14f, INK, true)); addView(text("باسم: " + names.joinToString("، "), 12f, MUTED)) })
-                    if (plus > 0) addView(pill("➕ ${money.format(plus)}", "#E3F7E8", "#1B7F3B"))
-                    if (minus > 0) addView(pill("➖ ${money.format(minus)}", "#FFEDE3", "#B4441B").apply { (layoutParams as? LinearLayout.LayoutParams)?.marginStart = dp(6) })
+                        addView(text("📍 " + s.optString("shopName"), 14f, INK, true))
+                        addView(text("باسم: " + s.optString("client") + (s.optString("error").takeIf { it.isNotBlank() }?.let { " · ⚠️ " + mineErrText(it) } ?: ""), 12f, if (s.optString("error").isNotBlank()) "#B3261E" else MUTED))
+                        if (rs.isNotEmpty()) addView(text("في الفترة دي: اتضاف عليك ${money.format(added)} · اتدفع منك ${money.format(paid)}", 11.5f, MUTED)) })
+                    addView(text(if (s.isNull("balance")) "—" else money.format(s.optDouble("balance")) + " ج", 17f, INK, true))
                 })
             }
         })
+        val list = MyAccounts.rows(data).filter { sel.isEmpty() || it.optString("shopId") == sel }
         if (list.isEmpty()) { emptyCard("مفيش عمليات على حسابك في الفترة دي"); return }
-        val multiShop = list.map { it.optString("shopId") }.distinct().size > 1
+        val multiShop = accs.size > 1
         var lastDay = ""
         list.forEach { x ->
             val d = x.optString("day")
             if (d != lastDay) { lastDay = d; root.addView(text(luDay(d), 12.5f, MUTED, true).apply { setPadding(dp(6), dp(12), dp(6), 0) }) }
-            val dir = x.optInt("dir")
+            val add = x.optDouble("to", 0.0) > 0
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), dp(10), dp(12), dp(10)); background = round(CARD, 18)
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }
-                setOnClickListener { openShift(x.optString("sid"), x.optString("shopId"), x.optString("shop"), "mine") }
             }
             box.addView(TextView(this).apply {
-                text = when { x.optString("type") == "transfer" -> "📲"; dir > 0 -> "＋"; dir < 0 -> "−"; else -> "↔" }
-                textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE); gravity = Gravity.CENTER
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(when { dir > 0 -> "#2E7D32"; dir < 0 -> "#E65100"; else -> "#1565D8" })) }
+                text = if (add) "＋" else "−"; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(if (add) "#E65100" else "#2E7D32")) }
                 layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(10) }
             })
             val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-            mid.addView(text(MyAccounts.who(x) + (if (multiShop) " · " + x.optString("shop") else ""), 14.5f, INK, true))
-            mid.addView(text(x.optString("title"), 12.5f, INK))
-            mid.addView(text(listOfNotNull(fmtT(x.optDouble("at")).takeIf { it.isNotBlank() }, x.optString("cashier").takeIf { it.isNotBlank() }?.let { "وردية $it" },
-                if (x.optBoolean("rejected")) "❌ التحويل اترفض" else null).joinToString(" · "), 11.5f, MUTED))
+            mid.addView(text(MyAccounts.verb(x) + (if (multiShop) " · " + x.optString("shop") else ""), 14.5f, INK, true))
+            mid.addView(text(listOf(x.optString("what"), x.optString("notes")).filter { it.isNotBlank() }.joinToString(" · "), 12.5f, INK))
+            mid.addView(text(listOfNotNull(x.optString("at").takeIf { it.length >= 16 }?.substring(11, 16)?.let { luTime(it) }, x.optString("safe").takeIf { it.isNotBlank() }?.let { "من: $it" },
+                "الرصيد بعدها ${money.format(x.optDouble("balance"))}").joinToString(" · "), 11.5f, MUTED))
             box.addView(mid)
-            box.addView(text((if (dir < 0) "−" else if (dir > 0) "+" else "") + money.format(x.optDouble("amount")) + " ج", 15f, if (dir < 0) "#B4441B" else if (dir > 0) "#1B7F3B" else INK, true))
+            box.addView(text(money.format(MyAccounts.amount(x)) + " ج", 15f, if (add) "#B4441B" else "#1B7F3B", true))
             root.addView(box)
         }
     }
+    private fun mineErrText(e: String) = when (e) { "noconn" -> "المحل مش مربوط بالبدر"; "poslogin" -> "البدر رفض الدخول"; else -> "مقدرناش نوصل للبدر" }
 
-    // ربط الحساب: لكل محل، اسمك زي ما هو مكتوب في المحل ده
-    private val mineEdit = HashMap<String, String>()
-    private val mineSug = HashMap<String, List<String>>()
+    // ربط الحساب: لكل محل، دوّر على اسمك في عملاء البدر واختاره
+    private val mineQ = HashMap<String, String>()
+    private val mineRes = HashMap<String, List<JSONObject>>()
+    private val mineBusy = HashSet<String>()
     private var mineSugAsked = false
-    private var mineSaving = false
     private fun setMine() {
-        val shops = objs(j(Home.cached(this), "shops"))
-        if (shops.isEmpty()) { emptyCard("مفيش محلات على الأكونت ده · ارجع للرئيسية واسحب لتحت"); return }
         if (!mineSugAsked) {
-            mineSugAsked = true; mineEdit.clear()
-            shops.forEach { s -> mineEdit[s.optString("id")] = MyAccounts.nameOf(this, s.optString("id")) }
-            bg({ shops.forEach { s -> val id = s.optString("id"); mineSug[id] = MyAccounts.suggest(this, id) }; null }) { if (page == "set_mine") render() }
+            mineSugAsked = true; mineRes.clear()
+            loadingMine = true
+            bg({ MyAccounts.loadShops(this) }) { e -> loadingMine = false; mineErr = e; if (page == "set_mine") render() }
         }
+        val sc = MyAccounts.shopsCached(this)
+        if (sc == null) { emptyCard(if (loadingMine) "بنجيب محلاتك…" else (mineErr ?: "مقدرناش نجيب محلاتك")); return }
         root.addView(card().apply {
             background = round("#F0E6FF", 22)
-            addView(text("لو ليك حساب في عملاء المحل (زي ما إنت فاتح حساب في مايو والدواجن والحوامدية)، اكتب اسمك زي ما المحاسب والكاشير بيكتبوه في الوردية. أي عملية فيها الاسم ده (ضاف، شال، حوّل، تصحيح من المحاسب) هتبانلك ويجيلك إشعار بيها.", 13f, "#4A2A80"))
-            addView(text("لو ليك أكتر من اسم في نفس المحل افصل بينهم بفاصلة «،». المحل اللي ملكش فيه حساب سيبه فاضي.", 12f, "#4A2A80").apply { setPadding(0, dp(6), 0, 0) })
+            addView(text("اكتب جزء من اسمك زي ما هو متسجل في عملاء البدر بتاع كل محل، ودوس «دوّر»، وبعدين اختار حسابك من النتايج. المحل اللي ملكش فيه حساب سيبه.", 13f, "#4A2A80"))
+            if (mineErr != null) addView(text("⚠️ $mineErr", 12.5f, "#B3261E", true).apply { setPadding(0, dp(6), 0, 0) })
         })
-        shops.forEach { s ->
-            val id = s.optString("id")
+        objs(j(sc, "shops")).forEach { s ->
+            val id = s.optString("shopId")
             val box = card()
-            box.addView(text("📍 حسابك في ${s.optString("name")} اسمه إيه؟", 15f, INK, true))
-            box.addView(EditText(this).apply {
-                setText(mineEdit[id] ?: ""); hint = "مثلًا: أ. إبراهيم"; textSize = 16f; textDirection = View.TEXT_DIRECTION_RTL; setSingleLine()
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-                background = round(SOFT, 18); setTextColor(col(INK)); setHintTextColor(col(FAINT)); setPadding(dp(18), dp(14), dp(18), dp(14))
-                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+            val acc = s.optJSONObject("account")
+            box.addView(text("📍 حسابك في ${s.optString("shopName")} اسمه إيه؟", 15f, INK, true))
+            if (!s.optBoolean("connected")) {
+                box.addView(text("المحل ده مش مربوط بالبدر في تاب «ربط برامج البيع» بشيت «دليل الموظفين» (أو اسمه مكتوب هناك بشكل مختلف).", 12.5f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+                root.addView(box); return@forEach
+            }
+            if (acc != null && acc.optString("id").isNotBlank()) {
+                box.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0)
+                    addView(text("✅ " + acc.optString("name"), 14.5f, "#1B7F3B", true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+                    addView(pill("فك الربط", CHIP, INK, 12f).apply { setPadding(dp(12), dp(6), dp(12), dp(6)); setOnClickListener {
+                        bg({ MyAccounts.link(this@MainActivity, id, "", "") }) { e -> toast(e ?: "اتفك ✓"); render() } } })
+                })
+            }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(EditText(this).apply {
+                setText(mineQ[id] ?: ""); hint = if (acc != null) "دوّر على اسم تاني" else "مثلًا: ابراهيم قطب"; textSize = 16f; textDirection = View.TEXT_DIRECTION_RTL; setSingleLine()
+                inputType = InputType.TYPE_CLASS_TEXT
+                background = round(SOFT, 18); setTextColor(col(INK)); setHintTextColor(col(FAINT)); setPadding(dp(18), dp(12), dp(18), dp(12))
                 addTextChangedListener(object : android.text.TextWatcher {
                     override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
                     override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
-                    override fun afterTextChanged(t: android.text.Editable?) { mineEdit[id] = t?.toString() ?: "" }
+                    override fun afterTextChanged(t: android.text.Editable?) { mineQ[id] = t?.toString() ?: "" }
                 })
-            })
-            val sug = mineSug[id]
-            if (sug == null) box.addView(text("بنجيب الأسماء المتسجلة في المحل…", 11.5f, FAINT).apply { setPadding(dp(4), dp(8), 0, 0) })
-            else if (sug.isNotEmpty()) {
-                box.addView(text("أسماء متسجلة في المحل · دوس على اسمك", 11.5f, MUTED).apply { setPadding(dp(4), dp(10), 0, dp(2)) })
-                val flow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                sug.chunked(3).forEach { r ->
-                    flow.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(4), 0, 0)
-                        r.forEach { n ->
-                            val on = MyAccounts.split(mineEdit[id] ?: "").any { MyAccounts.norm(it) == MyAccounts.norm(n) }
-                            addView(pill(n, if (on) BLUE else CHIP, if (on) "#FFFFFF" else INK, 12.5f).apply {
-                                setPadding(dp(12), dp(6), dp(12), dp(6)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                                setOnClickListener {
-                                    val cur = MyAccounts.split(mineEdit[id] ?: "")
-                                    mineEdit[id] = (if (on) cur.filter { MyAccounts.norm(it) != MyAccounts.norm(n) } else cur + n).joinToString("، ")
-                                    render()
-                                }
-                            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
-                        } })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(button(if (id in mineBusy) "…" else "دوّر") {
+                val q = (mineQ[id] ?: "").trim()
+                if (q.length < 2) { toast("اكتب حرفين على الأقل"); return@button }
+                if (id in mineBusy) return@button
+                mineBusy.add(id); render()
+                bg({ val (l, e) = MyAccounts.find(this, id, q); if (l != null) mineRes[id] = l; e }) { e -> mineBusy.remove(id); if (e != null) toast(e); render() }
+            }.apply { layoutParams = LinearLayout.LayoutParams(dp(90), dp(48)).apply { marginStart = dp(8) } })
+            box.addView(row.apply { setPadding(0, dp(10), 0, 0) })
+            mineRes[id]?.let { res ->
+                if (res.isEmpty()) box.addView(text("مفيش عميل بالاسم ده · جرّب جزء تاني من الاسم", 12f, MUTED).apply { setPadding(dp(4), dp(8), 0, 0) })
+                res.forEach { r ->
+                    box.addView(LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(12), dp(10), dp(12), dp(10)); background = round(SOFT, 14)
+                        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }
+                        addView(text(r.optString("name"), 14f, INK, true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+                        addView(text("رصيد " + money.format(r.optDouble("balance")), 12f, MUTED))
+                        setOnClickListener {
+                            toast("بيتربط…")
+                            bg({ MyAccounts.link(this@MainActivity, id, r.optString("id"), r.optString("name")) }) { e ->
+                                toast(e ?: "اتربط ✓ ${r.optString("name")}"); mineRes.remove(id); mineQ.remove(id); render()
+                                if (e == null) refreshMine(false)
+                            }
+                        }
+                    })
                 }
-                box.addView(flow)
             }
             root.addView(box)
         }
-        root.addView(button(if (mineSaving) "لحظة…" else "احفظ") {
-            if (mineSaving) return@button
-            mineSaving = true; render()
-            val m = HashMap(mineEdit)
-            bg({ MyAccounts.save(this, m) }) { e ->
-                mineSaving = false; mineSugAsked = false
-                toast(e ?: "اتحفظ على أكونتك ✓")
-                go("mine"); refreshMine(false)
-            }
-        }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(16) } })
-        root.addView(check("🔔 ابعتلي إشعار بأي عملية جديدة على حسابي", MyAccounts.notifyOn(this)) { v -> MyAccounts.setNotify(this, v) }.apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(10) })
+        if (MyAccounts.hasAny(this)) root.addView(button("خلصت · اعرض كشف حسابي") { go("mine"); refreshMine(false) }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(16) } })
+        root.addView(check("🔔 ابعتلي إشعار بأي عملية جديدة على حسابي", MyAccounts.notifyOn(this)) { v -> MyAccounts.setNotify(this, v) })
     }
     private fun loadsPage() {
         val data = Loads.cached(this)
