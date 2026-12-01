@@ -341,6 +341,9 @@ export const WALLET_LOOK = {
   vf: { bg: 'linear-gradient(135deg, #B30000 0%, #E60000 60%, #FF4D4D 100%)', soft: '#FFE5E5', ink: '#9B0000', latin: 'Vodafone Cash' },
   vf2: { bg: 'linear-gradient(135deg, #5C0010 0%, #A8002A 55%, #F0567A 100%)', soft: '#FFE3EA', ink: '#5C0010', latin: 'Vodafone Cash' },
   nbe: { bg: 'linear-gradient(135deg, #0B4F2E 0%, #1F8A4C 60%, #8CC63F 100%)', soft: '#E3F5E8', ink: '#0B4F2E', latin: 'NBE PhoneCash' },
+  // محافظ الكاشير الفرعي: نفس شكل المحفظة الأصلية بدرجة مختلفة شوية
+  insta3: { bg: 'linear-gradient(135deg, #3A1868 0%, #6A2BB0 50%, #E0567A 100%)', soft: '#F1E6FF', ink: '#3A1868', latin: 'InstaPay' },
+  vf3: { bg: 'linear-gradient(135deg, #8E0016 0%, #D1002A 60%, #FF6B6B 100%)', soft: '#FFE6E9', ink: '#8E0016', latin: 'Vodafone Cash' },
 };
 
 export function WalletMark({ k, size = 44 }) {
