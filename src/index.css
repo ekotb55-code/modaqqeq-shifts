@@ -840,3 +840,7 @@ body.net-bad .topbar { background: #FFF4E0; }
 .sbx-tag { font-weight: 800; font-size: 16px; background: rgba(0,0,0,.18); border-radius: 999px; padding: 4px 14px; }
 .sbx-name { font-weight: 800; font-size: 16px; }
 .sbx-pill { position: fixed; bottom: calc(14px + env(safe-area-inset-bottom)); right: 14px; z-index: 45; background: #F59E0B; color: #fff; font-weight: 800; font-size: 13px; border-radius: 999px; padding: 6px 14px; box-shadow: 0 8px 20px rgba(0,0,0,.2); pointer-events: none; }
+
+/* «👁 شاشة الكاشير» عرض بس */
+.view-bar { background: repeating-linear-gradient(135deg, #0B8BB8 0 18px, #1399C6 18px 36px); }
+.view-pill { background: #0B8BB8; }

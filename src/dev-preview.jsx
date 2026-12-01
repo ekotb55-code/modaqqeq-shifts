@@ -19,6 +19,8 @@ import ShiftChat from './ShiftChat.jsx';
 import { TourHost } from './Tour.jsx';
 import { NotifyBell, feed } from './notify.jsx';
 import { openSandbox, useSandbox, SandboxApp } from './sandbox.jsx';
+import { openViewer, useViewer, ViewerApp } from './viewer.jsx';
+import { sandboxStart, sandboxNow } from './fs.js';
 window.__feed = feed;
 
 const shop = { id: 's1', name: 'مخبوزات لوفان', posUrl: 'https://x', wallets: ['insta', 'vf'], walletModes: { insta: 'shop', vf: 'owner' }, calcOn: true, machineList: [{ id: 'f', name: 'فوري', active: true, hasSubs: true, accounts: ['الحساب الرئيسي', 'كاش أوت'], svcPct: 2, ratePct: 2, rateOn: 'customer' }, { id: 'm', name: 'ممكن', active: true, svcPct: 8, accounts: [] }, { id: 'g', name: 'ماجيك', active: true, svcPct: 8, accounts: [] }], machines: [{ machine: 'فوري', account: 'الحساب الرئيسي', ratePct: 2 }, { machine: 'فوري', account: 'كاش أوت' }, { machine: 'فيزا', account: 'الرصيد', ratePct: 2, rateFrom: 'cashier' }, { machine: 'ماجيك', account: 'الرصيد' }],
@@ -49,6 +51,14 @@ let body;
 if (v === 'sandbox' || v === 'sandbox2') {
   openSandbox({ shop: { ...shop, openShift: null, openShifts: {}, lastHandover: { ...shop.lastHandover, shiftId: 'old1', walletsTyped: shop.lastHandover.walletsTyped || { insta: 300 } } }, pub, start: v === 'sandbox2' ? 'middle' : 'receive', staff: { id: 'acc', name: 'المحاسب', role: 'accountant' } });
   const S = () => { const sb = useSandbox(); return sb ? <SandboxApp key={sb.key} sbx={sb} /> : <div className="wrap">اتقفلت</div>; };
+  body = <S />;
+} else if (v === 'viewer') {
+  // «👁 شاشة الكاشير» على بيانات في الذاكرة
+  const { id: sid, ...sd } = shift; const vshop = { ...shop, openShifts: {} }; delete vshop.id;
+  const ed = Object.fromEntries(entries.map((e, i) => { const { id, ...d } = e; return [`shifts/sh1/entries/${id}`, { ...d, createdAt: sandboxNow(Date.now() - i * 60000) }]; }));
+  sandboxStart({ 'shops/s1': vshop, 'shopsPublic/s1': pub, [`shifts/${sid}`]: { ...sd, shopId: 's1', cashierUid: 'u1', status: 'open', handover: null }, ...ed });
+  openViewer({ ...shift, shopId: 's1', cashierUid: 'u1', status: 'open' }, { id: 'adm', name: 'إدارة مدقق', role: 'admin' });
+  const S = () => { const x = useViewer(); return x ? <ViewerApp key={x.key} v={x} /> : <div className="wrap">اتقفلت</div>; };
   body = <S />;
 } else if (v === 'login') body = <Login />;
 else if (v === 'bell') body = <div style={{ padding: 40, display: 'flex', justifyContent: 'flex-end' }}><NotifyBell uid="t1" onOpen={() => {}} alarmable /></div>;

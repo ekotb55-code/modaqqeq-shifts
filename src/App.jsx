@@ -11,6 +11,7 @@ import WorkerHome from './worker/WorkerHome.jsx';
 import { Intro } from './theme.jsx';
 import { logSessionStart } from './activity.js';
 import { SandboxApp, useSandbox } from './sandbox.jsx';
+import { ViewerApp, useViewer } from './viewer.jsx';
 
 export default function App() {
   const [user, setUser] = useState(undefined);
@@ -58,8 +59,10 @@ export default function App() {
   }), [ses]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sbx = useSandbox();
+  const viewer = useViewer();
   let body;
-  if (sbx && user && profile && profile.role !== 'cashier') body = <SandboxApp key={sbx.key} sbx={sbx} />;
+  if (viewer && user && profile && profile.role !== 'cashier') body = <ViewerApp key={viewer.key} v={viewer} />;
+  else if (sbx && user && profile && profile.role !== 'cashier') body = <SandboxApp key={sbx.key} sbx={sbx} />;
   else if (user === undefined) body = <Spinner text="بنفتح التطبيق…" />;
   else if (user && profile) body = profile.role === 'cashier' ? <CashierApp key={ses} profile={profile} />
     : profile.role === 'worker' ? <WorkerHome key={ses} profile={profile} />

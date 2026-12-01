@@ -13,6 +13,7 @@ import ShiftChat from '../ShiftChat.jsx';
 import { DeletedList, entryTitle } from '../cashier/Dash.jsx';
 import { ReceiveGapsCard } from './ReceiveGaps.jsx';
 import { logAct } from '../activity.js';
+import { openViewer } from '../viewer.jsx';
 import { photoSrc, pushEvent } from '../cloud.js';
 
 const STATUS = {
@@ -493,6 +494,13 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
           )}
         </span>
       </section>
+
+      {status === 'open' && (
+        <section className="card spread no-print" style={{ gap: 10, background: 'linear-gradient(135deg,#DDF6FF,#C4ECFF)' }}>
+          <span style={{ lineHeight: 1.7 }}><b>👁 شوف شاشة {shift.cashierName} دلوقتي</b> · زي ما هو شايفها بالظبط وبتتحدّث لوحدها. عرض بس، مفيش حاجة بتتغير.</span>
+          <button type="button" className="btn sm" style={{ background: '#0B8BB8' }} onClick={() => openViewer(shift, profile)}>👁 شاشة الكاشير</button>
+        </section>
+      )}
 
       {status === 'open' && canReview && (
         <section className="card spread" data-tour="force">

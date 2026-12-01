@@ -1,5 +1,5 @@
 // Keeps the app shell on the device so it opens fast and works when the internet drops.
-const CACHE = 'mdq-shifts-v11';
+const CACHE = 'mdq-shifts-v12';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './att/', './modaqqeq-logo.png', './icon-192.png'])).then(() => self.skipWaiting()));
 });

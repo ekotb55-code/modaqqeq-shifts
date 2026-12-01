@@ -5,8 +5,21 @@
 import * as R from 'firebase/firestore';
 
 export * from 'firebase/firestore';
+// runTransaction بيكتب برضه: في «عرض بس» بيترفض
+export function runTransaction(db, fn, opts) { const v = viewBlock({ path: 'tx/x' }); if (v) return v; return R.runTransaction(db, fn, opts); }
 
 export const SANDBOX = { on: false };
+
+// «👁 شاشة الكاشير» (عرض بس): البيانات حقيقية ومباشرة، بس أي كتابة بتترفض — مفيش حاجة بتتغير.
+// المسموح بس سجل النشاط وأجهزة الإشعارات بتاعة اللي بيتفرج نفسه.
+export const VIEWONLY = { on: false };
+const VIEW_OK = /^(activity|pushTokens)\//;
+const pathOf = (r) => String(r?.path || '');
+function viewBlock(ref) {
+  if (!VIEWONLY.on || VIEW_OK.test(pathOf(ref))) return null;
+  try { window.dispatchEvent(new CustomEvent('mdq-view-blocked')); } catch { /* ignore */ }
+  return Promise.reject(new Error('عرض بس · مفيش حاجة بتتغير'));
+}
 
 // ───────── المخزن اللي في الذاكرة ─────────
 const store = new Map(); // path → data
@@ -135,10 +148,11 @@ const w = {
 const later = (fn) => new Promise((res, rej) => setTimeout(() => { try { res(fn()); } catch (e) { rej(e); } }, 0));
 const commit = (fn) => { fn(); notify(); return Promise.resolve(); };
 
-export function setDoc(ref, data, opts) { return isFake(ref) ? commit(() => w.set(ref, data, opts)) : R.setDoc(ref, data, opts); }
-export function updateDoc(ref, ...args) { return isFake(ref) ? commit(() => w.update(ref, ...args)) : R.updateDoc(ref, ...args); }
-export function deleteDoc(ref) { return isFake(ref) ? commit(() => w.del(ref)) : R.deleteDoc(ref); }
+export function setDoc(ref, data, opts) { const v = viewBlock(ref); if (v) return v; return isFake(ref) ? commit(() => w.set(ref, data, opts)) : R.setDoc(ref, data, opts); }
+export function updateDoc(ref, ...args) { const v = viewBlock(ref); if (v) return v; return isFake(ref) ? commit(() => w.update(ref, ...args)) : R.updateDoc(ref, ...args); }
+export function deleteDoc(ref) { const v = viewBlock(ref); if (v) return v; return isFake(ref) ? commit(() => w.del(ref)) : R.deleteDoc(ref); }
 export function addDoc(col, data) {
+  const v = viewBlock({ path: pathOf(col) + '/x' }); if (v) return v;
   if (!isFake(col)) return R.addDoc(col, data);
   const ref = doc(col);
   w.set(ref, data);
@@ -146,6 +160,10 @@ export function addDoc(col, data) {
   return Promise.resolve(ref);
 }
 export function writeBatch(db) {
+  if (VIEWONLY.on) {
+    const b = { set: () => b, update: () => b, delete: () => b, commit: () => viewBlock({ path: 'batch/x' }) };
+    return b;
+  }
   if (!SANDBOX.on) return R.writeBatch(db);
   const ops = [];
   const b = {
