@@ -114,7 +114,11 @@ function MachinesEditor({ list, onChange }) {
   const upd = (id, patch) => onChange(list.map((m) => (m.id === id ? { ...m, ...patch } : m)));
   // Presets that are not already added to this shop.
   const left = MACHINE_PRESETS.filter((p) => !list.some((m) => m.name.trim() === p.name));
+  // نسخة «فرعي» من مكنة موجودة (للكاشير الفرعي): نفس الحسابات والنسب، باسم مختلف
+  const names = new Set(list.map((m) => m.name.trim()));
+  const copies = list.filter((m) => m.name.trim() && !/فرعي/.test(m.name) && !names.has(`${m.name.trim()} فرعي`));
   const addPreset = (p) => { onChange([...list, { ...newMachine(), ...p }]); setPicking(false); };
+  const addCopy = (m) => { const { id, ...rest } = m; void id; addPreset({ ...rest, accounts: [...(m.accounts || [])], name: `${m.name.trim()} فرعي`, active: true }); };
   return (
     <section className="card tint-yellow" style={{ gap: 14 }}>
       <div className="spread">
@@ -131,6 +135,14 @@ function MachinesEditor({ list, onChange }) {
             {left.map((p) => <button key={p.name} type="button" className="chip" onClick={() => addPreset(p)}>{p.name}</button>)}
             <button type="button" className="chip sm" onClick={() => addPreset({})}>مكنة تانية…</button>
           </div>
+          {copies.length > 0 && (
+            <>
+              <span className="small muted">مكنة تانية للكاشير الفرعي (بنفس إعدادات الأصلية):</span>
+              <div className="chips">
+                {copies.map((m) => <button key={m.id} type="button" className="chip" onClick={() => addCopy(m)}>+ {m.name.trim()} فرعي</button>)}
+              </div>
+            </>
+          )}
         </div>
       )}
       {list.length === 0 && !picking && <div className="empty" style={{ padding: 16 }}>مفيش مكن لسه. دوس «مكنة جديدة».</div>}
