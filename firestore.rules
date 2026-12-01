@@ -48,7 +48,9 @@ service cloud.firestore {
         || (inShop(shopId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'openShift', 'lastHandover', 'openShifts', 'lastHandovers', 
             'staff', 'shopExpenses', 'suppliers', 'incomeReasons'
-        ]));
+        ]))
+        // المحاسب والمراجع: لما يقفل وردية فيها حركة على خزنة رئيسية، رصيد الخزنة بيتحدّث
+        || (reviewerOf(shopId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vaultBalances']));
     }
 
     // Cashier PINs so Modaqqeq admins can change them later (free plan has no server).

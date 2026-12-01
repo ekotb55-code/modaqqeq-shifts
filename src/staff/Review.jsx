@@ -308,7 +308,11 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
           body: `المبيعات ${fmt(num(sales))} ج · ${res} · المصروفات ${fmt(sum.outCash)} ج · الكاش المتسلّم ${fmt(sum.handCash)} ج · قفلها ${profile.name}` });
       }
       toast('الوردية اتقفلت والتقرير اتبعت');
-    } catch (e) { console.error(e); toast('مش قادرين نقفل الوردية', 'err'); }
+    } catch (e) {
+      console.error(e);
+      const why = e?.code === 'permission-denied' ? ' · الحساب ده مالوش صلاحية على حاجة في الوردية دي' : e?.code === 'unavailable' ? ' · النت قاطع، جرّب تاني' : '';
+      toast('مش قادرين نقفل الوردية' + why, 'err');
+    }
     setBusy(false);
   };
 
