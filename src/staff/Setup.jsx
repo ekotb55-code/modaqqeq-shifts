@@ -3,7 +3,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, serverT
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth, db } from '../firebase';
 import { Avatar, Icon, Modal, useToast } from '../ui.jsx';
-import { AVATAR_BG, INQUIRY_WALLETS, LINE_DEFAULTS, walletLinesOf, BUILTIN_EXPENSE_TYPES, DEFAULT_SHOP, MACHINE_PRESETS, REG_KIND, allOpen, isAdminRole, newRegister, newExpenseType, RATE_FROM, RATE_ON, repTopupOf, WALLETS, WALLET_MODE, walletModesOf, ROLE_LABEL, SETTLE, settleOf, WEEKDAYS, USERNAME_RE, cashierEmail, cashierPassword, changeAccountPassword, createAccount, uidByLogin, matches, normUsername, normShopName, DEFAULT_FEE_TIERS, tierFee, dateStr, flattenMachines, fmt, minutesBetween, todayKey, machineListOf, newMachine, newVault, num, pickImage } from '../lib';
+import { AVATAR_BG, INQUIRY_WALLETS, LINE_DEFAULTS, walletLinesOf, BUILTIN_EXPENSE_TYPES, DEFAULT_SHOP, MACHINE_PRESETS, REG_KIND, allOpen, isAdminRole, newRegister, newExpenseType, RATE_FROM, RATE_ON, repTopupOf, WALLETS, WALLET_MODE, walletModesOf, ROLE_LABEL, SETTLE, settleOf, WEEKDAYS, USERNAME_RE, cashierEmail, cashierPassword, changeAccountPassword, createAccount, uidByLogin, matches, normUsername, normShopName, DEFAULT_FEE_TIERS, tierFee, dateStr, flattenMachines, fmt, minutesBetween, todayKey, machineListOf, newMachine, newVault, num, pickImage, SUB_WALLETS } from '../lib';
 import { jardFixed, shiftJardOf } from '../shiftJard.js';
 import { closeRulesOf, shopOrders } from '../closeRules.js';
 import { logAct } from '../activity.js';
@@ -418,11 +418,12 @@ function ShopEditor({ shop, shops = [], profile }) {
       <section className="card tint-violet">
         <h2 className="h2">المحافظ المفعّلة للمحل</h2>
         <div className="chips">
-          {WALLETS.map((w) => {
+          {WALLETS.filter((w) => !SUB_WALLETS.includes(w.key) || f.wallets.includes(w.key) || (f.registers || []).some((r) => r.active !== false && r.kind !== 'delivery')).map((w) => {
             const on = f.wallets.includes(w.key);
             return <button key={w.key} type="button" className={'chip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => set('wallets', on ? f.wallets.filter((x) => x !== w.key) : [...f.wallets, w.key])}>{on ? '✓ ' : ''}{w.label}</button>;
           })}
         </div>
+        {f.wallets.some((k) => SUB_WALLETS.includes(k)) && <span className="tiny muted" style={{ lineHeight: 1.7 }}>المحافظ اللي اسمها «فرعي» للكاشير الفرعي بس ومش بتظهر عند الأساسي · علّم عليها عند الدرج الفرعي في «الأدراج في المحل».</span>}
         {WALLETS.filter((w) => f.wallets.includes(w.key)).map((w) => {
           const mode = f.walletModes[w.key] || 'owner';
           return (

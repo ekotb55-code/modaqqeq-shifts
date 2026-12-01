@@ -2062,7 +2062,7 @@ class MainActivity : Activity() {
         val box = card()
         box.addView(text("💰 الفلوس في الوردية", 16f, INK, true))
         safes.filter { it.open != 0.0 || it.inn != 0.0 || it.out != 0.0 }.forEach { sf ->
-            val isWallet = sf.key in listOf("insta", "insta2", "vf", "vf2", "nbe")
+            val isWallet = sf.key in listOf("insta", "insta2", "insta3", "vf", "vf2", "vf3", "nbe")
             val ownerW = isWallet && modes.optString(sf.key) == "owner"
             val now = sf.open + sf.inn - sf.out
             val colr = when { sf.key == "drawer" -> "#FF7A1A"; sf.key == "side" -> "#7DB000"; sf.key.startsWith("vault:") -> "#2FBF9B"; sf.key.startsWith("m:") -> "#E0A800"; else -> "#A07CFF" }

@@ -23,7 +23,10 @@ export function calcOptions(shop) {
       out.push({ id: `card:${m.id || name}`, kind: 'card', name: both || acc ? `${name} ${acc || 'كارت'}` : name, sub: `${fmt(card)}% على العميل`, pct: card, machine: name });
     }
   });
-  if ((shop?.wallets || ['insta', 'vf']).includes('vf')) out.push({ id: 'vf', kind: 'vf', name: 'فودافون كاش', sub: 'جدول الخدمة', tiers: feeTiersOf(shop, 'vf') });
+  const ws = shop?.wallets || ['insta', 'vf'];
+  // الكاشير الفرعي بفودافون كاش بتاعه: جدوله، ولو مالوش جدول ياخد جدول فودافون المحل
+  const vk = ws.includes('vf') ? 'vf' : ws.includes('vf3') ? 'vf3' : null;
+  if (vk) out.push({ id: 'vf', kind: 'vf', name: 'فودافون كاش', sub: 'جدول الخدمة', tiers: vk === 'vf3' && !(shop?.walletFees?.vf3 || []).length ? feeTiersOf(shop, 'vf') : feeTiersOf(shop, vk) });
   return out;
 }
 

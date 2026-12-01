@@ -88,7 +88,10 @@ export function shopForRegister(shop, regId) {
   if (!r) {
     // Machines that belong to a sub register are not on the main drawer.
     const taken = new Set(registersOf(shop).flatMap((x) => x.machineIds || []));
-    return taken.size ? { ...shop, machines: (shop.machines || []).filter((m) => !taken.has(m.machineId)) } : shop;
+    // محافظ «فرعي» مش بتظهر عند الأساسي
+    const subW = (shop.wallets || []).some((w) => SUB_WALLETS.includes(w));
+    if (!taken.size && !subW) return shop;
+    return { ...shop, machines: (shop.machines || []).filter((m) => !taken.has(m.machineId)), ...(subW ? { wallets: shop.wallets.filter((w) => !SUB_WALLETS.includes(w)) } : {}) };
   }
   const ids = r.machineIds || [];
   return { ...shop, register: r, wallets: r.wallets || [], machines: (shop.machines || []).filter((m) => ids.includes(m.machineId)), noSide: !r.hasSide, noOps: !r.ops };
@@ -285,7 +288,11 @@ export const WALLETS = [
   { key: 'vf', label: 'فودافون كاش' },
   { key: 'vf2', label: 'فودافون كاش شخصي' },
   { key: 'nbe', label: 'الأهلي فون كاش' },
+  // محافظ الكاشير الفرعي: بتتعلّم للدرج الفرعي في «الأدراج في المحل» وماتظهرش عند الأساسي أبدًا
+  { key: 'insta3', label: 'انستاباي فرعي' },
+  { key: 'vf3', label: 'فودافون كاش فرعي' },
 ];
+export const SUB_WALLETS = ['insta3', 'vf3'];
 // A wallet either belongs to the owner (every transfer is recorded with a photo, no balance is
 // received or handed over) or sits in the shop (opening and closing balance only, the accountant sees the difference).
 export const WALLET_MODE = { owner: 'بتروح لصاحب المحل', shop: 'تبع المحل' };
@@ -343,7 +350,7 @@ export const walletModeOf = (shop, k) => (shop?.walletModes?.[k] === 'shop' ? 's
 
 // رسوم الاستعلام (انستاباي): كل استعلام عن الرصيد بيخصم نص جنيه، والخصم بيبان بعد ما الرصيد يظهر.
 // الكاشير بيسلّم 200 واللي بعده يلاقي 199.5 → ده مش فرق ولا عجز. انستاباي بس، «تبع المحل»، والبداية 0.5.
-export const INQUIRY_WALLETS = ['insta', 'insta2'];
+export const INQUIRY_WALLETS = ['insta', 'insta2', 'insta3'];
 export const inquiryFeeOf = (shop, k) => {
   if (!INQUIRY_WALLETS.includes(k) || walletModeOf(shop, k) !== 'shop') return 0;
   const v = shop?.inquiryFees?.[k];
@@ -426,7 +433,7 @@ export function shopSafes(shop) {
   return [
     { key: 'drawer', label: 'درج الكاشير', kind: 'cash', color: '#FF7A1A' },
     ...(shop?.noSide ? [] : [{ key: 'side', label: 'الدرج الجانبي', kind: 'cash', color: '#B6F000' }]),
-    ...WALLETS.filter((w) => wallets.includes(w.key)).map((w) => ({ ...w, kind: 'wallet', mode: walletModeOf(shop, w.key), color: w.key === 'vf' ? '#FF4D6D' : w.key === 'vf2' ? '#C2185B' : w.key === 'nbe' ? '#1F8A4C' : w.key === 'insta2' ? '#7C5CE0' : '#A07CFF' })),
+    ...WALLETS.filter((w) => wallets.includes(w.key)).map((w) => ({ ...w, kind: 'wallet', mode: walletModeOf(shop, w.key), color: w.key === 'vf' ? '#FF4D6D' : w.key === 'vf2' ? '#C2185B' : w.key === 'vf3' ? '#E0457B' : w.key === 'nbe' ? '#1F8A4C' : w.key === 'insta2' ? '#7C5CE0' : '#A07CFF' })),
     ...(shop?.machines || []).map((m) => ({ key: machineKey(m), label: `${m.machine} · ${m.account}`, kind: 'machine', color: '#FFC800', m })),
     ...vaultsOf(shop).map((v) => ({ key: vaultKey(v.id), label: v.name, kind: 'vault', color: '#2FBF9B' })),
   ];
@@ -518,7 +525,7 @@ export function computeShift(shift, allEntries, shop, sales = null) {
     const a = num(e.amount);
     if (e.type === 'expense') expenses += a;
     if (e.type === 'income') income += a;
-    if (e.type === 'transfer') { transfers += a; if (e.wallet === 'insta' || e.wallet === 'insta2') insta += a; if (e.wallet === 'vf' || e.wallet === 'vf2') vf += a; }
+    if (e.type === 'transfer') { transfers += a; if (/^insta/.test(e.wallet || '')) insta += a; if (/^vf/.test(e.wallet || '')) vf += a; }
     if (e.type === 'topup') { if (e.credit) creditTopups += a; else topups += a; }
     if (e.type === 'repPay') repPays += a;
     if (e.type === 'withdraw' || (e.type === 'liquidate' && e.to === OWNER)) withdraws += a;

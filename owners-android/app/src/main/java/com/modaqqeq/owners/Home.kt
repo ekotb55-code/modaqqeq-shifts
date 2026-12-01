@@ -86,7 +86,7 @@ object Home {
 
     private val cairo = TimeZone.getTimeZone("Africa/Cairo")
     internal fun dayKey(ms: Long) = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cairo }.format(Date(ms))
-    private val WALLET = mapOf("insta" to "انستاباي", "insta2" to "انستاباي شخصي", "vf" to "فودافون كاش", "vf2" to "فودافون كاش شخصي", "nbe" to "الأهلي فون كاش")
+    private val WALLET = mapOf("insta" to "انستاباي", "insta2" to "انستاباي شخصي", "vf" to "فودافون كاش", "vf2" to "فودافون كاش شخصي", "nbe" to "الأهلي فون كاش", "insta3" to "انستاباي فرعي", "vf3" to "فودافون كاش فرعي")
 
     // محفظة شخصية «مع» أونر/مدير تاني: تحويلاتها متظهرش هنا. «مع موبايل المحل» أو مش متحددة: تظهر.
     internal fun mineWallet(shop: JSONObject, x: JSONObject, uid: String): Boolean {
