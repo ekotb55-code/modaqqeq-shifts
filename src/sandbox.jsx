@@ -29,7 +29,9 @@ function blockScripts() {
   realFetch = window.fetch;
   window.fetch = (url, ...rest) => {
     const u = String(url?.url || url || '');
-    if (/script\.google(usercontent)?\.com/.test(u)) return Promise.reject(new Error('وضع التجربة · مفيش اتصال ببرنامج البيع'));
+    // الصور (قراية بس) مسموحة علشان صور التسليم تبان
+    const isImg = typeof rest[0]?.body === 'string' && rest[0].body.includes('"action":"img"');
+    if (!isImg && /script\.google(usercontent)?\.com/.test(u)) return Promise.reject(new Error('وضع التجربة · مفيش اتصال ببرنامج البيع'));
     return realFetch(url, ...rest);
   };
 }

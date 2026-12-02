@@ -3,8 +3,9 @@ import { CASHIER_RECEIVE } from '../tours.js';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch , SANDBOX } from '../fs.js';
 import { db } from '../firebase';
+import * as RF from 'firebase/firestore';
 import { ensureShiftNo } from '../shiftNo.js';
-import { Icon, Img, useToast, WalletField, WALLET_LOOK, clearDraft, useDraft } from '../ui.jsx';
+import { Icon, useToast, WalletField, WALLET_LOOK, ZoomImage, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
 import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
@@ -50,8 +51,10 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   const [hp, setHp] = useState({ m: {}, w: {} });
   useEffect(() => {
     if (!carry) return undefined;
-    const q = query(collection(db, 'shifts', last.shiftId, 'photos'), where('stage', '==', 'handover'), where('kind', 'in', ['machine', 'wallet']));
-    return onSnapshot(q, (snap) => {
+    // في «🧪 جرّب شاشة الكاشير» الوردية اللي قبل حقيقية، فصورها بتتقري من قاعدة البيانات الحقيقية (قراية بس)
+    const F = SANDBOX.on ? RF : { collection, query, where, onSnapshot };
+    const q = F.query(F.collection(db, 'shifts', last.shiftId, 'photos'), F.where('stage', '==', 'handover'), F.where('kind', 'in', ['machine', 'wallet']));
+    return F.onSnapshot(q, (snap) => {
       const m = {};
       const w = {};
       snap.docs.map((d) => ({ id: d.id, ...d.data() }))
@@ -384,7 +387,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
                 <div key={w.key} className="stack" style={{ gap: 8, borderRadius: 20, padding: 12, background: st === 'ok' ? '#EAF8E1' : look.soft, border: `2px solid ${st === 'ok' ? '#7BC74D' : 'transparent'}` }}>
                   <b style={{ color: look.ink }}>{w.label}</b>
                   <span className="small">{last.cashierName} سلّم <b>{fmt(prevWallets[w.key])} ج</b>{lines && pp ? <span className="tiny muted"> ({partsText(lines, pp)})</span> : null}{feeOf(w.key) ? <span className="tiny muted"> · بعد رسوم الاستعلام {fmt(prevWallets[w.key] - feeOf(w.key))}</span> : null}</span>
-                  {shots.length ? <div style={{ display: 'flex', gap: 6 }}>{shots.map((h) => <Img key={h.id} src={h.src} alt={w.label} style={{ flex: 1, minWidth: 0, height: 130, objectFit: 'cover', borderRadius: 12 }} />)}</div>
+                  {shots.length ? <div style={{ display: 'flex', gap: 6 }}>{shots.map((h) => <div key={h.id} style={{ flex: 1, minWidth: 0 }}><ZoomImage src={h.src} alt={w.label} height={190} /></div>)}</div>
                     : <span className="tiny muted">مفيش صورة في التسليم</span>}
                   {okBtn(st === 'ok', () => approveW(w), () => editW(w), '✓ تمام', st === 'edit')}
                 </div>
@@ -397,7 +400,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
                 <div key={g.name} className="stack" style={{ gap: 8, borderRadius: 20, padding: 12, background: st === 'ok' ? '#EAF8E1' : '#FFF4C2', border: `2px solid ${st === 'ok' ? '#7BC74D' : 'transparent'}` }}>
                   <b>{g.name}</b>
                   <span className="small" style={{ lineHeight: 1.7 }}>{g.items.map((i) => <span key={i} style={{ display: 'block' }}>{machines[i].account}: <b>{fmt(num(prevMachines[i]))} ج</b></span>)}</span>
-                  {h ? <Img src={h.src} alt={g.name} style={{ width: '100%', height: 130, objectFit: 'cover', borderRadius: 12 }} /> : <span className="tiny muted">مفيش صورة في التسليم</span>}
+                  {h ? <ZoomImage src={h.src} alt={g.name} height={190} /> : <span className="tiny muted">مفيش صورة في التسليم</span>}
                   {okBtn(st === 'ok', () => approveG(g), () => editG(g), '✓ تمام', st === 'edit')}
                 </div>
               );
