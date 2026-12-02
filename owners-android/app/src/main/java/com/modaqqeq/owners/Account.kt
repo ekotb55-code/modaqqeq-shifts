@@ -132,6 +132,7 @@ object Account {
         Store.saveConns(c, Store.conns(c).filter { !it.managed })
         WorkManager.getInstance(c).cancelUniqueWork("sync")
         InvoiceWatch.cancel(c)
+        AboReport.forget(c)
     }
 
     // every 6 hours: a wallet added or moved in Setup shows up by itself
