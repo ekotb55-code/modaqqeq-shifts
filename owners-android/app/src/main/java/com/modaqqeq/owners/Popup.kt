@@ -87,31 +87,37 @@ object Popup {
     }
 
     // مصروف جديد سجّله الكاشير (إشعار فوري من مدقق): شباك برتقالي، و«افتح الوردية» بيفتحها في التطبيق
-    fun expense(c: Context, title: String, body: String, shiftId: String, shopId: String) {
+    fun expense(c: Context, title: String, body: String, shiftId: String, shopId: String) = shiftAlert(c, false, title, body, shiftId, shopId)
+    // تقرير التقفيل (المحاسب قفل وردية): نفس الشباك بألوان خضرا/زرقا
+    fun closeReport(c: Context, title: String, body: String, shiftId: String, shopId: String) = shiftAlert(c, true, title, body, shiftId, shopId)
+    private fun shiftAlert(c: Context, report: Boolean, title: String, body: String, shiftId: String, shopId: String) {
         val app = c.applicationContext
         val parts = body.split(" · ", limit = 2)
-        val line = parts.getOrNull(1)?.ifBlank { null } ?: body
-        val hint = if (parts.size > 1) parts[0] else ""
+        val line = if (report) body.replace(" · ", "\n") else parts.getOrNull(1)?.ifBlank { null } ?: body
+        val hint = if (report) "" else if (parts.size > 1) parts[0] else ""
         val open = { runCatching { app.startActivity(shiftIntent(app, shiftId, shopId)) } }
-        if (!Settings.canDrawOverlays(app)) { notifyExpense(app, title, body, shiftId, shopId); return }
-        val look = Look("Owners · مصروف جديد",
+        if (!Settings.canDrawOverlays(app)) { notifyExpense(app, title, body, shiftId, shopId, report); return }
+        val look = if (report) Look("Owners · تقرير التقفيل",
+            intArrayOf(Color.parseColor("#0F9D7A"), Color.parseColor("#0E7FA8"), Color.parseColor("#2F5BEA")), "#D9F99D")
+        else Look("Owners · مصروف جديد",
             intArrayOf(Color.parseColor("#FF9A1F"), Color.parseColor("#FF6A3D"), Color.parseColor("#E0407A")), "#FFE08A")
         val buttons = listOf(Btn("افتح الوردية", "#C6FF1A", "#1E1B3A") { open() }, Btn("تمام", "#33FFFFFF", "#FFFFFF") {})
         main.post {
             try { overlay(app, title, line, hint, look, buttons) }
-            catch (e: Throwable) { notifyExpense(app, title, body, shiftId, shopId) }
+            catch (e: Throwable) { notifyExpense(app, title, body, shiftId, shopId, report) }
         }
     }
     private fun shiftIntent(c: Context, shiftId: String, shopId: String) = Intent(c, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra("openShift", shiftId).putExtra("openShop", shopId)
     private const val CH_EXP = "expenses"
-    private fun notifyExpense(c: Context, title: String, body: String, shiftId: String, shopId: String) {
+    private fun notifyExpense(c: Context, title: String, body: String, shiftId: String, shopId: String, report: Boolean = false) {
         val nm = c.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CH_EXP) == null) nm.createNotificationChannel(NotificationChannel(CH_EXP, "المصروفات", NotificationManager.IMPORTANCE_HIGH))
+        val ch = if (report) "closeReports" else CH_EXP
+        if (nm.getNotificationChannel(ch) == null) nm.createNotificationChannel(NotificationChannel(ch, if (report) "تقارير التقفيل" else "المصروفات", NotificationManager.IMPORTANCE_HIGH))
         val id = (System.currentTimeMillis() % 100000).toInt()
         val pi = PendingIntent.getActivity(c, id, shiftIntent(c, shiftId, shopId), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val b = NotificationCompat.Builder(c, CH_EXP).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
+        val b = NotificationCompat.Builder(c, ch).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body)).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(pi)
         runCatching { NotificationManagerCompat.from(c).notify(id, b.build()) }
     }

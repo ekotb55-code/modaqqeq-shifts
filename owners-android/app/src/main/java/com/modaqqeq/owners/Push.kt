@@ -16,9 +16,32 @@ import org.json.JSONObject
 object Push {
     private fun prefs(c: Context) = c.getSharedPreferences("push", Context.MODE_PRIVATE)
 
-    // إشعار المصروفات (من ☰ ← 🎨 الشاشة)
-    fun expenseOn(c: Context) = prefs(c).getBoolean("expense", true)
-    fun setExpense(c: Context, v: Boolean) = prefs(c).edit().putBoolean("expense", v).apply()
+    // إشعار المصروفات وتقارير التقفيل (من ☰ ← 🎨 الشاشة). الاختيار متحفوظ على الأكونت نفسه (users.notifyPrefs)،
+    // فهو نفس اللي في جرس تطبيق الورديات، والسيرفر مبيبعتش للي قافله. الافتراضي للأونر والمدير: مفتوح.
+    private fun serverPrefs(c: Context) = prefs(c).getString("server", null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    private fun want(c: Context, key: String): Boolean {
+        val p = serverPrefs(c)
+        if (p.has(key)) return p.optBoolean(key)
+        return c.getSharedPreferences("home", Context.MODE_PRIVATE).getString("role", "") in listOf("owner", "manager")
+    }
+    fun expenseOn(c: Context) = want(c, "expense")
+    fun closeOn(c: Context) = want(c, "close")
+    fun setExpense(c: Context, v: Boolean) = setPref(c, "expense", v)
+    fun setClose(c: Context, v: Boolean) = setPref(c, "close", v)
+    // بييجي مع بيانات الرئيسية (Home.load)
+    fun syncFrom(c: Context, p: JSONObject?) { prefs(c).edit().putString("server", (p ?: JSONObject()).toString()).apply() }
+    private fun setPref(c: Context, key: String, v: Boolean) {
+        prefs(c).edit().putString("server", serverPrefs(c).put(key, v).toString()).apply()
+        val app = c.applicationContext
+        Thread {
+            val uid = Account.uid(app) ?: return@Thread
+            val idt = runCatching { Account.idToken(app) }.getOrNull() ?: return@Thread
+            val doc = JSONObject().put("name", "projects/modaqqeq-shifts/databases/(default)/documents/users/$uid")
+                .put("fields", JSONObject().put("notifyPrefs", JSONObject().put("mapValue", JSONObject().put("fields", JSONObject().put(key, JSONObject().put("booleanValue", v))))))
+            val body = JSONObject().put("writes", JSONArray().put(JSONObject().put("update", doc).put("updateMask", JSONObject().put("fieldPaths", JSONArray().put("notifyPrefs.$key")))))
+            runCatching { Net.authed("${Home.FS}:commit", idt, body.toString()) }
+        }.start()
+    }
     fun ready(c: Context) = prefs(c).getString("savedFor", "").orEmpty().isNotBlank()
 
     fun saveConfig(c: Context, cfg: JSONObject?) {
@@ -74,6 +97,7 @@ object Push {
     fun onMessage(c: Context, d: Map<String, String>) {
         if (Account.mode(c) != "user" || !Lock.has(c)) return
         when (d["type"]) {
+            "close_report" -> if (closeOn(c)) Popup.closeReport(c, d["title"].orEmpty().ifBlank { "📋 تقرير وردية" }, d["body"].orEmpty(), d["shiftId"].orEmpty(), d["shopId"].orEmpty())
             "expense" -> if (expenseOn(c)) Popup.expense(c, d["title"].orEmpty().ifBlank { "🧾 مصروف جديد" }, d["body"].orEmpty(), d["shiftId"].orEmpty(), d["shopId"].orEmpty())
             // باقي الأنواع (التحويلات وفواتير المشتريات) Owners بيعرضها بنفسه، فمنكرّرهاش هنا
         }
