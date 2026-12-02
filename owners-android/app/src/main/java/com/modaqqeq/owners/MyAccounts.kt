@@ -15,6 +15,8 @@ import org.json.JSONObject
 // (من تاب «ربط برامج البيع» في «دليل الموظفين») ويجيب «كشف حساب العميل»: كل عملية، صادر له ومدفوع منه، والرصيد.
 // الباسوردات على السيرفر بس. الربط متحفوظ على الأكونت (users/{uid}.posAccounts).
 object MyAccounts {
+    // سيرفر البدر: مشروع «مدقق الورديات» اللي فيه أكواد الـpos (السيرفر الأساسي Account.SERVER لسه نسخة قديمة)
+    private const val POS_SERVER = "https://script.google.com/macros/s/AKfycbyR23Yqm3vSyiGTD-d4Nn3CQ2NBM-N7xNxKlBIYqfsyVlI7bWVf9NvSAFrr2GxEiCCs/exec"
     private fun prefs(c: Context) = c.getSharedPreferences("myAccounts", Context.MODE_PRIVATE)
 
     private fun err(e: String) = when (e) {
@@ -29,7 +31,7 @@ object MyAccounts {
     }
     private fun call(c: Context, body: JSONObject): Pair<JSONObject?, String?> {
         val t = try { Account.idToken(c) } catch (e: Exception) { return null to "مفيش نت" } ?: return null to "ادخل بأكونتك تاني"
-        val j = try { JSONObject(Net.post(Account.SERVER, body.put("idToken", t).toString())) } catch (e: Exception) { return null to "مفيش نت · جرّب تاني" }
+        val j = try { JSONObject(Net.post(POS_SERVER, body.put("idToken", t).toString())) } catch (e: Exception) { return null to "مفيش نت · جرّب تاني" }
         return if (j.optBoolean("ok")) j to null else null to err(j.optString("error"))
     }
 
