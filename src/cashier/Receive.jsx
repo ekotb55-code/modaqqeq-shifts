@@ -1,10 +1,10 @@
 import { useTour } from '../Tour.jsx';
 import { CASHIER_RECEIVE } from '../tours.js';
 import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, serverTimestamp, updateDoc, writeBatch , SANDBOX } from '../fs.js';
+import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch , SANDBOX } from '../fs.js';
 import { db } from '../firebase';
 import { ensureShiftNo } from '../shiftNo.js';
-import { Icon, useToast, WalletField, clearDraft, useDraft } from '../ui.jsx';
+import { Icon, Img, useToast, WalletField, WALLET_LOOK, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
 import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
@@ -23,7 +23,6 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   // Machines that always start a shift at 0 (e.g. Geidea) are not shown here: no balance, no photo.
   // They are saved with 0 and only appear at handover.
   const vis = machines.map((m, i) => i).filter((i) => !machines[i].startZero);
-  const vMachines = vis.map((i) => machines[i]);
 
   const prevBills = useMemo(() => (last && last.keepDrawer !== 'shop' ? { ...emptyBills(), ...last.bills } : emptyBills()), [last]);
   const prevSide = last && last.keepSide !== 'shop' ? num(last.side) : 0;
@@ -41,6 +40,34 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   const [photos, setPhotos] = useDraft(dkey, 'photos', {});
   const [wphotos, setWphotos] = useDraft(dkey, 'wphotos', {});
   const [busy, setBusy] = useState(false);
+  // الاستلام بالموافقة: كل كارت فيه رقم وصورة تسليم اللي قبله، والكاشير يدوس «✓ تمام» (هو المسؤول عن الرقم) أو «✏️ غيّر».
+  // oks: 'bills' | 'side' | 'w:<محفظة>' | 'm:<أول مكنة في المجموعة>' → 'ok' أو 'edit'
+  const carry = !editShift && !!last?.shiftId;
+  const [oks, setOks] = useDraft(dkey, 'oks', {});
+  const groups = machineGroupsOf(machines).filter((g) => !machines[g.items[0]].startZero);
+  const groupOf = (i) => groups.find((g) => g.items.includes(i));
+  // صور تسليم اللي قبله (مش بتترفع تاني: الوردية الجديدة بتشاور عليها)
+  const [hp, setHp] = useState({ m: {}, w: {} });
+  useEffect(() => {
+    if (!carry) return undefined;
+    const q = query(collection(db, 'shifts', last.shiftId, 'photos'), where('stage', '==', 'handover'), where('kind', 'in', ['machine', 'wallet']));
+    return onSnapshot(q, (snap) => {
+      const m = {};
+      const w = {};
+      snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0))
+        .forEach((ph) => {
+          const src = photoSrc(last.shiftId, ph);
+          if (!src) return;
+          const it = { id: ph.id, src };
+          if (ph.kind === 'wallet') { w[ph.line !== undefined && ph.line !== null ? partKey(ph.wallet, ph.line) : ph.wallet] = it; return; }
+          const g = groups.find((x) => machinePhotoLabel(machines, x.items[0]) === ph.label);
+          if (g) m[g.items[0]] = it;
+        });
+      setHp({ m, w });
+    }, () => setHp({ m: {}, w: {} }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carry, last?.shiftId]);
 
   // Edit mode: load the receive photos that were already saved with this shift,
   // so they show up in the boxes. They are kept apart from the newly taken photos
@@ -94,18 +121,85 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   // للمقارنة بتسليم اللي قبل: المجموع بس (فاضي لو لسه متكتبش)
   const walletTotals = () => Object.fromEntries(walletKeys.map((w) => [w.key, walletEntered(wallets, w.key, linesOf(w.key)) ? String(wSum(w.key)) : '']));
   const mChanged = mvals.filter((v, i) => vis.includes(i) && String(v).trim() !== '' && num(v) !== num(prevMachines[i])).length;
-  // New receive: every wallet and machine number typed by hand, each with its photo.
+  // الموافقة: «تمام» تفضل سارية طول ما الرقم زي اللي اتسلّم؛ لو اتغيّر يبقى «غيّر» ومحتاج صورة جديدة
+  const wOk = (k) => carry && oks[`w:${k}`] === 'ok' && walletEntered(wallets, k, linesOf(k)) && !wDiff(k);
+  const mOk = (g) => carry && oks[`m:${g.items[0]}`] === 'ok' && g.items.every((i) => String(mvals[i] ?? '').trim() !== '' && num(mvals[i]) === num(prevMachines[i]));
+  const wTyping = (k) => !carry || (oks[`w:${k}`] && !wOk(k));
+  const mTyping = (g) => !carry || (oks[`m:${g.items[0]}`] && !mOk(g));
+  const billsOk = carry && oks.bills === 'ok' && changed === 0;
+  const sideOk = carry && oks.side === 'ok' && !sideChanged;
+  const typedW = walletKeys.filter((w) => wTyping(w.key));
+  const typedG = groups.filter((g) => mTyping(g));
+  const gridVis = carry ? vis.filter((i) => typedG.includes(groupOf(i))) : vis;
+  const undecided = !carry ? [] : [
+    ...(changed === 0 && oks.bills !== 'ok' ? ['أكّد الدرج («✓ تمام» أو عدّل الفئات)'] : []),
+    ...(!shop.noSide && !sideChanged && oks.side !== 'ok' ? ['أكّد الدرج الجانبي'] : []),
+    ...walletKeys.filter((w) => !oks[`w:${w.key}`]).map((w) => `أكّد ${w.label}`),
+    ...groups.filter((g) => !oks[`m:${g.items[0]}`]).map((g) => `أكّد ${g.name}`),
+  ];
+  // New receive: every wallet and machine number typed by hand, each with its photo (except what was approved as handed over).
   const missingNums = editShift ? [] : [
-    ...walletKeys.filter((w) => !walletEntered(wallets, w.key, linesOf(w.key))).map((w) => (linesOf(w.key) ? `اكتب رصيد الرقمين في ${w.label}` : `اكتب رصيد ${w.label}`)),
-    ...vis.map((i) => (String(mvals[i] ?? '').trim() === '' ? `اكتب رصيد ${machines[i].machine} · ${machines[i].account}` : null)).filter(Boolean),
+    ...typedW.filter((w) => !walletEntered(wallets, w.key, linesOf(w.key))).map((w) => (linesOf(w.key) ? `اكتب رصيد الرقمين في ${w.label}` : `اكتب رصيد ${w.label}`)),
+    ...(carry ? gridVis : vis).map((i) => (String(mvals[i] ?? '').trim() === '' ? `اكتب رصيد ${machines[i].machine} · ${machines[i].account}` : null)).filter(Boolean),
   ];
   const missingPhotos = editShift ? [] : [
-    ...walletKeys.flatMap((w) => (linesOf(w.key)
+    ...typedW.flatMap((w) => (linesOf(w.key)
       ? linesOf(w.key).map((l, i) => (wphotos[partKey(w.key, i)] ? null : `صوّر ${w.label} · ${l}`)).filter(Boolean)
       : wphotos[w.key] ? [] : [`صوّر ${w.label}`])),
-    ...machineGroupsOf(machines).filter((g) => !machines[g.items[0]].startZero && !photos[g.items[0]]).map((g) => `صوّر ${g.name}`),
+    ...typedG.filter((g) => !photos[g.items[0]]).map((g) => `صوّر ${g.name}`),
   ];
-  const missing = [...missingNums, ...missingPhotos];
+  const missing = [...undecided, ...missingNums, ...missingPhotos];
+  const approveW = (w) => {
+    const k = w.key;
+    const lines = linesOf(k);
+    const pp = prevParts[k];
+    const fee = feeOf(k);
+    const total = Math.round((prevWallets[k] - (fee || 0)) * 100) / 100;
+    if (lines) setWallets((o) => ({ ...o, ...Object.fromEntries(lines.map((_, i) => [partKey(k, i), String(pp ? num(pp[i]) - (i === 0 ? fee || 0 : 0) : i === 0 ? total : 0)])) }));
+    else setWallets((o) => ({ ...o, [k]: String(total) }));
+    setOks((o) => ({ ...o, [`w:${k}`]: 'ok' }));
+  };
+  const editW = (w) => {
+    const lines = linesOf(w.key);
+    setWallets((o) => ({ ...o, ...(lines ? Object.fromEntries(lines.map((_, i) => [partKey(w.key, i), ''])) : { [w.key]: '' }) }));
+    setOks((o) => ({ ...o, [`w:${w.key}`]: 'edit' }));
+  };
+  const approveG = (g) => {
+    setMvals((old) => { const n = [...old]; g.items.forEach((i) => { n[i] = String(num(prevMachines[i])); }); return n; });
+    setOks((o) => ({ ...o, [`m:${g.items[0]}`]: 'ok' }));
+  };
+  const editG = (g) => {
+    setMvals((old) => { const n = [...old]; g.items.forEach((i) => { n[i] = ''; }); return n; });
+    setOks((o) => ({ ...o, [`m:${g.items[0]}`]: 'edit' }));
+  };
+  const approvedOut = () => (carry ? {
+    by: profile.name, byUid: profile.id, atMs: Date.now(),
+    bills: billsOk, side: sideOk,
+    wallets: walletKeys.filter((w) => wOk(w.key)).map((w) => w.key),
+    machines: groups.filter((g) => mOk(g)).map((g) => g.name),
+  } : null);
+  // صور التسليم بتتنقل للوردية الجديدة كإشارة (مش بتترفع تاني)
+  const carriedDocs = (pb, shiftId) => {
+    if (!carry) return 0;
+    let n = 0;
+    const extra = { stage: 'receive', carried: true, carriedFrom: last.cashierName || '', check: 'ok', createdAt: serverTimestamp() };
+    walletKeys.filter((w) => wOk(w.key)).forEach((w) => {
+      const lines = linesOf(w.key);
+      (lines ? lines.map((_, i) => partKey(w.key, i)) : [w.key]).forEach((pk) => {
+        const h = hp.w[pk];
+        if (!h) return;
+        addPhotoDoc(pb, shiftId, { kind: 'wallet', ...walletPhotoFields(pk, w.label, lines, wallets), ref: `shifts/${last.shiftId}/photos/${h.id}`, ...extra });
+        n += 1;
+      });
+    });
+    groups.filter((g) => mOk(g)).forEach((g) => {
+      const h = hp.m[g.items[0]];
+      if (!h) return;
+      addPhotoDoc(pb, shiftId, { kind: 'machine', label: machinePhotoLabel(machines, g.items[0]), ref: `shifts/${last.shiftId}/photos/${h.id}`, ...extra });
+      n += 1;
+    });
+    return n;
+  };
   const shownCards = walletKeys.length + machineGroupsOf(machines).filter((g) => !machines[g.items[0]].startZero).length;
   const [sentToPhone, setSentToPhone] = useState(false);
   const remote = useRemoteDraft(editShift ? null : profile.id, dkey, (v, ph) => {
@@ -113,13 +207,14 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
     if (v.side !== undefined) setSide(v.side);
     if (v.mvals) setMvals(v.mvals);
     if (v.wallets) setWallets(v.wallets);
+    if (v.oks) setOks(v.oks);
     if (ph.photos) setPhotos((p) => ({ ...ph.photos, ...p }));
     if (ph.wphotos) setWphotos((p) => ({ ...ph.wphotos, ...p }));
     toast('الأرقام اللي اتكتبت على الكمبيوتر وصلت هنا · صوّر وكمّل');
   });
   const sendToPhone = async () => {
     try {
-      await saveRemoteDraft(profile.id, dkey, { bills, side, mvals, wallets }, { photos, wphotos });
+      await saveRemoteDraft(profile.id, dkey, { bills, side, mvals, wallets, oks }, { photos, wphotos });
       logAct('to_phone', 'حفظ أرقام الاستلام من الكمبيوتر علشان يكمّل الصور من الموبايل', { shopId: shop.id });
       setSentToPhone(true);
     } catch (e) { console.error(e); toast('مش قادرين نحفظ، اتأكد من النت', 'err'); }
@@ -183,7 +278,8 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
         bills: Object.fromEntries(Object.entries(bills).map(([k, v]) => [k, num(v)])),
         drawerTotal: billsTotal(bills),
         side: num(side),
-        machines: machines.map((m, i) => ({ ...m, value: machineValue(m, i), photo: !!photos[i] })),
+        machines: machines.map((m, i) => ({ ...m, value: machineValue(m, i), photo: !!photos[i] || (carry && !!groupOf(i) && mOk(groupOf(i)) && !!hp.m[groupOf(i).items[0]]) })),
+        ...(carry ? { approved: approvedOut() } : {}),
         prevShiftId: last?.shiftId || null,
         prevCashier: last?.cashierName || null,
         prevDrawerTotal: billsTotal(prevBills),
@@ -222,7 +318,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
         const pb = writeBatch(db);
         addPhotoDoc(pb, shiftRef.id, { kind: 'machine', stage: 'receive', label: machinePhotoLabel(machines, i), data, check: 'pending', createdAt: serverTimestamp() });
         return pb.commit();
-      }), (() => { const pb = writeBatch(db); walletPhotoDocs(pb, shiftRef.id); return pb.commit(); })()])).catch(() => {});
+      }), (() => { const pb = writeBatch(db); walletPhotoDocs(pb, shiftRef.id); carriedDocs(pb, shiftRef.id); return pb.commit(); })()])).catch(() => {});
       logAct('receive', `استلم الوردية${last ? ` من ${last.cashierName}` : ''} · الدرج ${fmt(billsTotal(bills))} ج${changed || sideChanged || mChanged || wChanged ? ' · عدّل في الأرقام' : ''}`, { shopId: shop.id, shiftId: shiftRef.id });
       if (!navigator.onLine) toast('اتحفظ على الجهاز وهيترفع لما النت يرجع');
       else { await p; toast('اتأكد الاستلام · الوردية بدأت'); }
@@ -238,10 +334,16 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   // MachineRows only sees the visible machines; map its indexes back to the full list.
   const setVisValues = (arr) => setMvals((old) => {
     const next = [...old];
-    const a = typeof arr === 'function' ? arr(vis.map((i) => old[i])) : arr;
-    vis.forEach((i, j) => { next[i] = a[j]; });
+    const a = typeof arr === 'function' ? arr(gridVis.map((i) => old[i])) : arr;
+    gridVis.forEach((i, j) => { next[i] = a[j]; });
     return next;
   });
+  const okBtn = (on, onOk, onEdit, okText = '✓ تمام', editOn = false) => (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <button type="button" className={'chip' + (on ? ' on' : '')} aria-pressed={!!on} style={on ? { background: '#1F8A4C', color: '#fff' } : { background: '#fff' }} onClick={onOk}>{on ? '✓ موافق' : okText}</button>
+      {onEdit && <button type="button" className={'chip' + (editOn ? ' on' : '')} aria-pressed={!!editOn} style={editOn ? undefined : { background: '#fff' }} onClick={onEdit}>✏️ غيّر</button>}
+    </div>
+  );
 
   return (
     <div className="wrap">
@@ -257,18 +359,62 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
           <span className="big-num">{fmt(billsTotal(bills))}<small> ج</small></span>
         </div>
         <Bills bills={bills} setBills={setBills} orig={last ? prevBills : null} noSteppers />
+        {carry && (changed > 0
+          ? <span className="small" style={{ fontWeight: 700, color: '#8A5A00' }}>✏️ عدّلت {changed} فئة · هيروح فرق للمحاسب</span>
+          : <div className="spread" style={{ gap: 8 }}><span className="small">الدرج زي ما {last.cashierName} سلّمه؟ لو في فرق عدّل الفئات.</span>{okBtn(oks.bills === 'ok', () => setOks((o) => ({ ...o, bills: o.bills === 'ok' ? undefined : 'ok' })))}</div>)}
       </section>
       {!shop.noSide && <SideBox value={side} setValue={setSide} hint={sideChanged && last ? `اتعدّل · كان ${fmt(prevSide)} ج` : 'المبلغ كله · من غير فئات'} />}
-      {(walletKeys.length > 0 || vMachines.length > 0) && (
+      {!shop.noSide && carry && !sideChanged && (
+        <div className="spread" style={{ gap: 8, marginTop: -6 }}><span className="small">الجانبي {fmt(prevSide)} ج زي ما اتسلّم؟ لو مختلف اكتب الرقم الصح.</span>{okBtn(oks.side === 'ok', () => setOks((o) => ({ ...o, side: o.side === 'ok' ? undefined : 'ok' })))}</div>
+      )}
+      {carry && (walletKeys.length > 0 || groups.length > 0) && (
+        <section className="card" style={{ gap: 12 }} data-tour="carry">
+          <div className="stack" style={{ gap: 2 }}>
+            <h2 className="h2"><span className="dot" style={{ background: 'var(--lime)' }} />المحافظ والمكن من تسليم {last.cashierName}</h2>
+            <span className="tiny muted" style={{ lineHeight: 1.7 }}>بص على الرقم والصورة: لو زي اللي قدامك دوس «✓ تمام» من غير تصوير، ولو مختلف دوس «✏️ غيّر» واكتب الرقم وصوّره. اللي بيدوس «تمام» بيبقى مسؤول عن الرقم.</span>
+          </div>
+          <div className="assets-grid" style={{ '--cols': colsFor(walletKeys.length + groups.length) }}>
+            {walletKeys.map((w) => {
+              const lines = linesOf(w.key);
+              const pp = prevParts[w.key];
+              const st = wOk(w.key) ? 'ok' : oks[`w:${w.key}`] ? 'edit' : '';
+              const shots = (lines ? lines.map((_, i) => hp.w[partKey(w.key, i)]) : [hp.w[w.key]]).filter(Boolean);
+              const look = WALLET_LOOK[w.key] || WALLET_LOOK.insta;
+              return (
+                <div key={w.key} className="stack" style={{ gap: 8, borderRadius: 20, padding: 12, background: st === 'ok' ? '#EAF8E1' : look.soft, border: `2px solid ${st === 'ok' ? '#7BC74D' : 'transparent'}` }}>
+                  <b style={{ color: look.ink }}>{w.label}</b>
+                  <span className="small">{last.cashierName} سلّم <b>{fmt(prevWallets[w.key])} ج</b>{lines && pp ? <span className="tiny muted"> ({partsText(lines, pp)})</span> : null}{feeOf(w.key) ? <span className="tiny muted"> · بعد رسوم الاستعلام {fmt(prevWallets[w.key] - feeOf(w.key))}</span> : null}</span>
+                  {shots.length ? <div style={{ display: 'flex', gap: 6 }}>{shots.map((h) => <Img key={h.id} src={h.src} alt={w.label} style={{ flex: 1, minWidth: 0, height: 130, objectFit: 'cover', borderRadius: 12 }} />)}</div>
+                    : <span className="tiny muted">مفيش صورة في التسليم</span>}
+                  {okBtn(st === 'ok', () => approveW(w), () => editW(w), '✓ تمام', st === 'edit')}
+                </div>
+              );
+            })}
+            {groups.map((g) => {
+              const st = mOk(g) ? 'ok' : oks[`m:${g.items[0]}`] ? 'edit' : '';
+              const h = hp.m[g.items[0]];
+              return (
+                <div key={g.name} className="stack" style={{ gap: 8, borderRadius: 20, padding: 12, background: st === 'ok' ? '#EAF8E1' : '#FFF4C2', border: `2px solid ${st === 'ok' ? '#7BC74D' : 'transparent'}` }}>
+                  <b>{g.name}</b>
+                  <span className="small" style={{ lineHeight: 1.7 }}>{g.items.map((i) => <span key={i} style={{ display: 'block' }}>{machines[i].account}: <b>{fmt(num(prevMachines[i]))} ج</b></span>)}</span>
+                  {h ? <Img src={h.src} alt={g.name} style={{ width: '100%', height: 130, objectFit: 'cover', borderRadius: 12 }} /> : <span className="tiny muted">مفيش صورة في التسليم</span>}
+                  {okBtn(st === 'ok', () => approveG(g), () => editG(g), '✓ تمام', st === 'edit')}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {(typedW.length > 0 || gridVis.length > 0) && (
         <section className="card" style={{ gap: 12 }} data-tour="assets">
           <div className="spread" style={{ gap: 10, alignItems: 'flex-start' }}>
           <div className="stack" style={{ gap: 2 }}>
             <h2 className="h2"><span className="dot" style={{ background: 'var(--violet)' }} />المحافظ والمكن</h2>
-            <span className="tiny muted">اكتب رصيد كل واحدة بإيدك وصوّر شاشتها. المحاسب هيراجع الصور.</span>
+            <span className="tiny muted">{carry ? 'اللي دوست عليه «✏️ غيّر»: اكتب الرصيد اللي لقيته وصوّر الشاشة. الفرق هيروح للمحاسب.' : 'اكتب رصيد كل واحدة بإيدك وصوّر شاشتها. المحاسب هيراجع الصور.'}</span>
           </div>
           </div>
-          <div className="assets-grid" style={{ '--cols': colsFor(shownCards) }}>
-            {walletKeys.map((w) => {
+          <div className="assets-grid" style={{ '--cols': colsFor(carry ? typedW.length + typedG.length : shownCards) }}>
+            {typedW.map((w) => {
               const lines = linesOf(w.key);
               const pp = prevParts[w.key];
               const fee = feeOf(w.key);
@@ -280,15 +426,15 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
                   onPhoto={(src) => addWalletPhoto(w.key, src)} photo={shownWPhotos[w.key]} />
               );
             })}
-            <MachineRows inline machines={vMachines} values={vis.map((i) => mvals[i])} setValues={setVisValues}
-              photos={Object.fromEntries(vis.map((i, j) => [j, shownPhotos[i]]))} onPhoto={(j, src) => addPhoto(vis[j], src)}
-              prev={last ? vis.map((i) => prevMachines[i]) : null} prevName={last?.cashierName} />
+            {gridVis.length > 0 && <MachineRows inline machines={gridVis.map((i) => machines[i])} values={gridVis.map((i) => mvals[i])} setValues={setVisValues}
+              photos={Object.fromEntries(gridVis.map((i, j) => [j, shownPhotos[i]]))} onPhoto={(j, src) => addPhoto(gridVis[j], src)}
+              prev={last ? gridVis.map((i) => prevMachines[i]) : null} prevName={last?.cashierName} />}
           </div>
         </section>
       )}
       <div className="recv-done">
         {remote && remote.device && !sentToPhone && missingPhotos.length > 0 && !isDesktop() && <span className="badge info" style={{ whiteSpace: 'normal', textAlign: 'center' }}>📲 الأرقام جت من الكمبيوتر · فاضل الصور بس</span>}
-        {isDesktop() && !SANDBOX.on && (vMachines.length > 0 || walletKeys.length > 0) && (
+        {isDesktop() && !SANDBOX.on && (gridVis.length > 0 || typedW.length > 0) && (
           sentToPhone ? (
             <div className="phone-hand">
               <span className="ph-ic">📲</span>

@@ -23,7 +23,8 @@ export function setPhoto(batch, shiftId, payload) {
 }
 
 // The image to show for a photo document: the data itself, or a pointer the <img> helpers know how to load.
-export const photoSrc = (shiftId, p) => (p?.data ? p.data : p?.driveId ? `fs:shifts/${shiftId}/photos/${p.id}` : null);
+// صورة منقولة من تسليم الوردية اللي قبل (ref): بتتجاب من مكانها الأصلي
+export const photoSrc = (shiftId, p) => (p?.data ? p.data : p?.driveId ? `fs:shifts/${shiftId}/photos/${p.id}` : p?.ref ? `fs:${p.ref}` : null);
 
 const cache = new Map();
 export function fetchPhoto(src) {

@@ -152,7 +152,9 @@ service cloud.firestore {
       }
 
       match /photos/{photoId} {
-        allow read: if staffOf(shiftData(shiftId).shopId) || shiftData(shiftId).cashierUid == request.auth.uid;
+        allow read: if staffOf(shiftData(shiftId).shopId) || shiftData(shiftId).cashierUid == request.auth.uid
+          // الكاشير اللي بيستلم بيشوف صور تسليم اللي قبله (المكن والمحافظ بس) علشان يوافق عليها
+          || (inShop(shiftData(shiftId).shopId) && resource.data.stage == 'handover' && resource.data.kind in ['machine', 'wallet']);
         allow create: if signedIn() && shiftData(shiftId).cashierUid == request.auth.uid;
         allow update, delete: if reviewerOf(shiftData(shiftId).shopId);
       }

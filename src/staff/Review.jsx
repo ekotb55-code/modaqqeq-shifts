@@ -731,7 +731,7 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
                     <ZoomImage src={photoSrc(shift.id, p)} alt={p.label} height={inGroup ? 300 : 340} />
                     <button type="button" className="link" style={{ alignSelf: 'flex-start', fontSize: 13 }} onClick={() => setView(photoSrc(shift.id, p))}>افتحها كبيرة</button>
                     {inGroup ? <span className="small"><b>{photoFields(p)[0]?.label || p.label}</b></span>
-                      : <span className="small"><b>{{ transfer: 'تحويل', invoice: 'فاتورة', machine: p.stage === 'receive' ? 'مكنة · استلام' : 'مكنة · تسليم', wallet: p.stage === 'receive' ? 'محفظة · استلام' : 'محفظة · تسليم' }[p.kind]}</b> · {p.label}</span>}
+                      : <span className="small"><b>{{ transfer: 'تحويل', invoice: 'فاتورة', machine: p.stage === 'receive' ? 'مكنة · استلام' : 'مكنة · تسليم', wallet: p.stage === 'receive' ? 'محفظة · استلام' : 'محفظة · تسليم' }[p.kind]}</b> · {p.label}{p.carried ? <span className="tiny muted"> · ✓ وافق عليها من تسليم {p.carriedFrom}</span> : null}</span>}
                     {typed !== null && <span className="small">الكاشير كتب: <b>{fmt(typed)}</b>{!inGroup && p.kind === 'wallet' && photoFields(p).length > 1 ? <span className="tiny muted"> ({photoFields(p).map((f) => `${f.label} ${fmt(f.value)}`).join(' + ')})</span> : null}</span>}
                     {p.kind === 'transfer' && shop?.walletName && <span className="tiny muted">لازم يكون المستلم: {shop.walletName}</span>}
                     {canReview ? (
