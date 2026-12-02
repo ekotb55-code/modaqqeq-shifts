@@ -37,6 +37,7 @@ object AboReport {
         val to = Home.dayKey(now - day)
         return when (r) {
             "7" -> Home.dayKey(now - 7 * day) to to
+            "14" -> Home.dayKey(now - 14 * day) to to
             "30" -> Home.dayKey(now - 30 * day) to to
             "m" -> Home.dayKey(now).substring(0, 8) + "01" to to
             else -> to to to
@@ -63,6 +64,16 @@ object AboReport {
         if (d != null) prefs(c).edit().putString("last", d.toString()).apply()
         return e2
     }
+
+    // للرسوم البيانية (📈): فترة لوحدها من غير ما تغيّر اختيار صفحة التقرير
+    fun loadFor(c: Context, r: String): Pair<JSONObject?, String?> {
+        prefs(c).getString("chart", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?.takeIf { it.optString("range") == r && System.currentTimeMillis() - it.optLong("at") < 30 * 60_000L }?.let { return it to null }
+        val (d, e) = fetch(c, r)
+        if (d != null) prefs(c).edit().putString("chart", d.toString()).apply()
+        return d to e
+    }
+    fun chartCached(c: Context, r: String): JSONObject? = prefs(c).getString("chart", null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { it.optString("range") == r }
 
     // ── الحساب ──
     class Sum(val shopId: String, val name: String, val store: String, val pct: Double, val sales: Double, val ret: Double, val net: Double, val paid: Double, val saved: Int, val days: List<JSONObject>) {
