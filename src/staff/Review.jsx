@@ -15,6 +15,7 @@ import { ReceiveGapsCard } from './ReceiveGaps.jsx';
 import { logAct } from '../activity.js';
 import { openViewer } from '../viewer.jsx';
 import { photoSrc, pushEvent } from '../cloud.js';
+import { useEnsureShiftNos } from '../shiftNo.js';
 
 const STATUS = {
   open: { label: 'شغالة', cls: 'info' },
@@ -80,6 +81,7 @@ export default function Review({ profile, shops }) {
     return [...pending].sort((a, b) => rank[a.status] - rank[b.status] || (toDate(a.submittedAt || a.openedAt) - toDate(b.submittedAt || b.openedAt)));
   }, [pending]);
   const sel = sorted.find((s) => s.id === selId) || null;
+  useEnsureShiftNos(sorted);
 
   return (
     <div className="wrap">
@@ -94,7 +96,7 @@ export default function Review({ profile, shops }) {
             const st = late ? { label: `متأخرة ${durationStr(s.submittedAt)}`, cls: 'bad' } : STATUS[s.status] || STATUS.submitted;
             return (
               <button key={s.id} type="button" className={'q-item' + (selId === s.id ? ' on' : '')} onClick={() => setSelId(s.id)}>
-                <span className="spread"><strong>{shopName(s.shopId)}</strong><span className={'badge ' + st.cls}>{st.label}</span></span>
+                <span className="spread"><strong>{shopName(s.shopId)}{s.no ? <span className="shift-no-tag">#{s.no}</span> : null}</strong><span className={'badge ' + st.cls}>{st.label}</span></span>
                 <span className="small muted">{s.cashierName}{s.registerName && s.register !== 'main' ? ` · ${s.registerName}` : ''} · من {timeStr(s.openedAt || s.openedAtLocal)}{s.submittedAt ? ` لـ ${timeStr(s.submittedAt)}` : ''}</span>
                 <span className="tiny muted">{dateStr(s.openedAt || s.openedAtLocal)}</span>
               </button>
@@ -123,7 +125,8 @@ function photoCards(list) {
   return out.map((g) => g.slice().sort((a, b) => Number(a.line ?? 0) - Number(b.line ?? 0)));
 }
 
-export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
+// shareMode: نسخة للمشاركة (صورة / PDF) — من غير زراير ولا شات، ونتيجة الوردية من الوردية نفسها لو المبيعات مش متاحة.
+export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMode = false }) {
   const shop = shopForRegister(fullShop, shift.register);
   const toast = useToast();
   const [allEntries, setEntries] = useState([]);
@@ -138,10 +141,12 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
   const [view, setView] = useState(null);
   const [busy, setBusy] = useState(false);
   const [forceOpen, setForceOpen] = useState(false);
+  const [loaded, setLoaded] = useState({ e: false, p: false });
 
   useEffect(() => {
-    const a = onSnapshot(query(collection(db, 'shifts', shift.id, 'entries'), orderBy('createdAt', 'asc')), (q) => setEntries(q.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {});
-    const b = onSnapshot(collection(db, 'shifts', shift.id, 'photos'), (q) => setPhotos(q.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {});
+    setLoaded({ e: false, p: false });
+    const a = onSnapshot(query(collection(db, 'shifts', shift.id, 'entries'), orderBy('createdAt', 'asc')), (q) => { setEntries(q.docs.map((d) => ({ id: d.id, ...d.data() }))); setLoaded((l) => ({ ...l, e: true })); }, () => setLoaded((l) => ({ ...l, e: true })));
+    const b = onSnapshot(collection(db, 'shifts', shift.id, 'photos'), (q) => { setPhotos(q.docs.map((d) => ({ id: d.id, ...d.data() }))); setLoaded((l) => ({ ...l, p: true })); }, () => setLoaded((l) => ({ ...l, p: true })));
     const c = onSnapshot(doc(db, 'reviews', shift.id), (s) => {
       const r = s.exists() ? s.data() : null;
       setReview(r);
@@ -475,8 +480,9 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
     );
   };
 
+  const shownDiff = sum.diff === null && shareMode && typeof shift.diff === 'number' ? shift.diff : sum.diff;
   return (
-    <div className="stack" style={{ gap: 16 }}>
+    <div className="stack" style={{ gap: 16 }} data-share-ready={loaded.e && loaded.p ? '1' : '0'}>
       <section className="card spread shift-head" style={{ gap: 16 }} data-tour="shift-head">
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, minWidth: 0 }}>
           {shop?.logo ? <img src={shop.logo} alt="" className="shift-logo" /> : <Avatar name={shop?.name} size={84} color="#FFC99A" />}
@@ -487,6 +493,7 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
           </div>
         </div>
         <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {shift.no ? <span className="shift-no-badge">وردية رقم <b>{shift.no}</b></span> : null}
           {shift.forced && <span className="badge bad">اتقفلت بالنيابة</span>}
           <span className={'badge ' + (STATUS[status] || STATUS.submitted).cls}>{(STATUS[status] || STATUS.submitted).label}</span>
           {shift.staffUnread && <span className="badge warn">💬 رسالة جديدة من الكاشير</span>}
@@ -567,12 +574,14 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
           <h2 className="h2">1. رقم المبيعات من السيستم</h2>
           <div className="row" style={{ gap: 14, alignItems: 'stretch' }}>
             <label className="field" style={{ flex: '1 1 220px' }}>إجمالي مبيعات الوردية
-              <input className="input" inputMode="decimal" style={{ height: 64, fontSize: 28, fontWeight: 700, background: '#fff', border: '2px solid var(--blue)' }}
-                value={sales} onChange={(e) => setSales(e.target.value)} onBlur={saveSales} disabled={closed || !canReview} />
+              {shareMode
+                ? <span className="input" style={{ height: 64, fontSize: 28, fontWeight: 700, background: '#fff', border: '2px solid var(--blue)', display: 'flex', alignItems: 'center' }}>{sales === '' ? '—' : fmt(num(sales))}</span>
+                : <input className="input" inputMode="decimal" style={{ height: 64, fontSize: 28, fontWeight: 700, background: '#fff', border: '2px solid var(--blue)' }}
+                  value={sales} onChange={(e) => setSales(e.target.value)} onBlur={saveSales} disabled={closed || !canReview} />}
             </label>
-            <div className="result" style={resultStyle}>
+            <div className="result" style={shownDiff === sum.diff ? resultStyle : shownDiff < 0 ? { background: 'var(--red-soft)', color: '#9B1C1C' } : shownDiff > 0 ? { background: 'var(--lime-soft)', color: 'var(--lime-ink)' } : { background: 'var(--blue-soft)', color: '#144F86' }}>
               <span className="small" style={{ fontWeight: 600 }}>النتيجة</span>
-              <span style={{ fontSize: 28, fontWeight: 800 }}>{diffText(sum.diff)}</span>
+              <span style={{ fontSize: 28, fontWeight: 800 }}>{diffText(shownDiff)}</span>
             </div>
           </div>
           {sum.diff !== null && sum.sideDiff ? <span className="tiny muted">النتيجة = خزنة الكاشير {fmt(sum.drawerDiff)} + الجانبي {fmt(sum.sideDiff)}</span> : null}
@@ -750,10 +759,10 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview }) {
         </section>
       )}
 
-      <section className="card" style={{ gap: 10 }} data-tour="s-chat">
+      {!shareMode && <section className="card" style={{ gap: 10 }} data-tour="s-chat">
         <h2 className="h2">💬 شات الوردية <span className="tiny muted" style={{ fontWeight: 500 }}>· بينك وبين {shift.cashierName}</span></h2>
         <ShiftChat shift={shift} profile={profile} side="staff" />
-      </section>
+      </section>}
       {addOpen && <AddCorrection shift={shift} shop={shop} profile={profile} initial={addInit} onSaved={() => { if (addInit) markRequest(addInit.index, 'added'); }} onClose={() => { setAddOpen(false); setAddInit(null); }} />}
       {reopenOpen && <ReopenModal shift={shift} profile={profile} onClose={() => setReopenOpen(false)} />}
       {reopenClosedOpen && <ReopenClosedModal shift={shift} profile={profile} onClose={() => setReopenClosedOpen(false)} />}

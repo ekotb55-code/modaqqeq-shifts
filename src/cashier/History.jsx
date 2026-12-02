@@ -91,7 +91,7 @@ export default function History({ profile, onBack, onOpen }) {
               return (
                 <button key={s.id} type="button" className="list-row" onClick={() => onOpen(s.id)} style={{ width: '100%', textAlign: 'right', cursor: 'pointer', background: 'none', border: 'none', flexWrap: 'wrap', gap: 10 }}>
                   <span className="stack" style={{ gap: 2, flex: '1 1 220px' }}>
-                    <strong>{dateStr(s.openedAt || s.openedAtLocal)}{s.registerName && s.register !== 'main' ? ` · ${s.registerName}` : ''}</strong>
+                    <strong>{dateStr(s.openedAt || s.openedAtLocal)}{s.registerName && s.register !== 'main' ? ` · ${s.registerName}` : ''}{s.no ? <span className="shift-no-tag">#{s.no}</span> : null}</strong>
                     <span className="tiny muted">{timeStr(s.openedAt || s.openedAtLocal)} ← {s.submittedAt ? timeStr(s.submittedAt) : '—'} · {durationStr(s.openedAt || s.openedAtLocal, s.submittedAt)}</span>
                   </span>
                   {resultBadge(s)}

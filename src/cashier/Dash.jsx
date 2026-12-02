@@ -107,7 +107,7 @@ export default function Dash({ shop, shift, entries, deleted = [], incoming = []
               <Avatar name={profile.name} photo={profile.photo} color={profile.color} size={76} />
               <span className="stack" style={{ gap: 2 }}>
                 <h1>{new Date().getHours() < 12 ? 'صباح الفل' : 'مساء الفل'} يا {firstName(profile.name)}</h1>
-                <span className="soft" style={{ fontSize: 15 }}>شغّال من {timeStr(opened)} · بقالك {durationStr(opened)}</span>
+                <span className="soft" style={{ fontSize: 15 }}>{shift?.no ? <>وردية رقم <b style={{ color: '#fff' }}>{shift.no}</b> · </> : null}شغّال من {timeStr(opened)} · بقالك {durationStr(opened)}</span>
               </span>
             </div>
             <NetMeter />

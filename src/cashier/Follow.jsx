@@ -8,6 +8,7 @@ import { logAct } from '../activity.js';
 import { photoSrc, pushEvent } from '../cloud.js';
 import { ENTRY_TYPES, SRC_LABEL, WALLETS, machineKey } from '../lib';
 import { entryTitle } from './Dash.jsx';
+import { ShareShiftButton } from '../shareShift.jsx';
 
 // Everything the cashier recorded in this shift, expenses first, with totals and photos — to find a forgotten one.
 function ShiftOpsList({ shift }) {
@@ -155,7 +156,7 @@ async function shareShift(shift, toast) {
   const { h, rows, mrows, has } = countRows(shift);
   const c = (v) => (has(v) ? `${fmt(v)} ج` : '—');
   const L = [];
-  L.push(`📋 وردية ${dateStr(shift.openedAt || shift.openedAtLocal)}${shopName ? ` · ${shopName}` : ''}${shift.registerName && shift.register !== 'main' ? ` · ${shift.registerName}` : ''}`);
+  L.push(`📋 وردية${shift.no ? ` رقم ${shift.no}` : ''} ${dateStr(shift.openedAt || shift.openedAtLocal)}${shopName ? ` · ${shopName}` : ''}${shift.registerName && shift.register !== 'main' ? ` · ${shift.registerName}` : ''}`);
   L.push(`الكاشير: ${shift.cashierName || ''} · ${timeStr(shift.openedAt || shift.openedAtLocal)} ← ${shift.submittedAt ? timeStr(shift.submittedAt) : '—'}`);
   const st = statusOf(shift);
   L.push(`الحالة: ${st.label}${shift.status === 'closed' && typeof shift.diff === 'number' ? ` · النتيجة: ${diffText(shift.diff)}` : ''}`);
@@ -210,7 +211,7 @@ export function statusOf(s) {
 
 const REQ_STATE = { pending: { label: 'مستني المحاسب', cls: 'warn' }, added: { label: 'اتنفّذ', cls: 'ok' }, done: { label: 'اتنفّذ', cls: 'ok' }, rejected: { label: 'اترفض', cls: 'bad' } };
 
-export default function Follow({ shift, profile, onNew, onEdit, newLabel = 'ابدأ استلام جديد', canStartNew = true }) {
+export default function Follow({ shift, shop, profile, onNew, onEdit, newLabel = 'ابدأ استلام جديد', canStartNew = true }) {
   const toast = useToast();
   const info = statusOf(shift);
   const raw = shift.status;
@@ -331,6 +332,7 @@ export default function Follow({ shift, profile, onNew, onEdit, newLabel = 'اب
       <section className="card" style={{ gap: 14 }}>
         <div className="spread" style={{ flexWrap: 'wrap', gap: 10 }}>
           <span className="stack" style={{ gap: 2 }}>
+            {shift.no ? <span className="shift-no-badge" style={{ alignSelf: 'flex-start', marginBottom: 4 }}>وردية رقم <b>{shift.no}</b></span> : null}
             <strong style={{ fontSize: 20 }}>وردية {dateStr(shift.openedAt || shift.openedAtLocal)}{shift.registerName && shift.register !== 'main' ? ` · ${shift.registerName}` : ''}</strong>
             <span className="small muted">{timeStr(shift.openedAt || shift.openedAtLocal)} ← {shift.submittedAt ? timeStr(shift.submittedAt) : '—'} · {durationStr(shift.openedAt || shift.openedAtLocal, shift.submittedAt)}</span>
           </span>
@@ -409,7 +411,8 @@ export default function Follow({ shift, profile, onNew, onEdit, newLabel = 'اب
       <section className="card" style={{ gap: 10 }} data-tour="follow-ops">
         <div className="spread" style={{ gap: 10, flexWrap: 'wrap' }}>
           <h2 className="h2" style={{ flex: '1 1 200px' }}>📋 تفاصيل الوردية <span className="tiny muted" style={{ fontWeight: 500 }}>· استلمت إيه وسلّمت إيه وكل اللي سجّلته</span></h2>
-          <button type="button" className="btn sm soft" style={{ height: 44 }} onClick={() => shareShift(shift, toast)}><Icon d="share" size={16} />شارك</button>
+          <ShareShiftButton shift={shift} shop={shop} profile={profile} label="شارك" className="btn sm soft"
+            extra={<button type="button" className="link" style={{ alignSelf: 'center' }} onClick={() => shareShift(shift, toast)}>أو ابعتها كلام (نص) بس</button>} />
         </div>
         <ShiftCounts shift={shift} />
         <ShiftOpsList shift={shift} />

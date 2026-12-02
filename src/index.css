@@ -844,3 +844,37 @@ body.net-bad .topbar { background: #FFF4E0; }
 /* «👁 شاشة الكاشير» عرض بس */
 .view-bar { background: repeating-linear-gradient(135deg, #0B8BB8 0 18px, #1399C6 18px 36px); }
 .view-pill { background: #0B8BB8; }
+
+/* ───── رقم الوردية ───── */
+.shift-no-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; background: #1B1B2F; color: #fff; font-size: 14px; font-weight: 600; letter-spacing: .2px; }
+.shift-no-badge b { font-size: 16px; font-weight: 800; color: #C9F27A; }
+.shift-no-tag { margin-inline-start: 8px; font-size: 12px; font-weight: 700; color: #5B6080; background: #EEF1F8; border-radius: 999px; padding: 2px 8px; }
+.no-cell { font-weight: 800; color: #1B1B2F; white-space: nowrap; }
+.no-search { display: flex; align-items: center; gap: 8px; }
+.no-search .input { width: 190px; }
+
+/* ───── نافذة الوردية (من التقارير) ───── */
+.overlay.shift-pop { padding: 24px 16px; }
+.modal.shift-modal { max-width: 1180px; padding: 0; gap: 0; overflow: clip; background: var(--bg, #EEF2FA); }
+.shift-modal-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 18px; background: #fff; border-bottom: 1px solid #E3E8F4; }
+.shift-modal-bar .ttl { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.shift-modal-bar .ttl strong { font-size: 19px; font-weight: 800; }
+.shift-modal-body { padding: 18px; }
+.overlay.shift-pop .modal.shift-modal { max-height: none; }
+@media (max-width: 700px) {
+  .overlay.shift-pop { padding: 0; }
+  .modal.shift-modal { border-radius: 0; min-height: 100vh; }
+  .shift-modal-body { padding: 12px; }
+}
+
+/* ───── ورقة المشاركة (صورة / PDF) — بتترسم برّه الشاشة ───── */
+.share-stage { position: fixed; left: -20000px; top: 0; z-index: -1; pointer-events: none; }
+.share-sheet { background: #EEF2FA; padding: 24px; display: flex; flex-direction: column; gap: 16px; font-family: 'Alexandria', system-ui, sans-serif; color: var(--ink, #15142A); }
+.share-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-radius: 24px; padding: 16px 20px; border-top: 6px solid var(--blue, #1565D8); }
+.share-head img { height: 64px; width: auto; }
+.share-no { font-size: 22px; font-weight: 700; }
+.share-no b { font-size: 30px; font-weight: 800; color: var(--blue, #1565D8); }
+.share-foot { text-align: center; font-size: 12px; color: #6B6A80; padding: 4px 0 2px; }
+.share-sheet button, .share-sheet .no-print, .share-sheet .zoom-ctl, .share-sheet .pos-link, .share-sheet [data-share-hide] { display: none !important; }
+.share-sheet .zoom-frame { height: 420px !important; }
+.alert.info { background: var(--blue-soft); }

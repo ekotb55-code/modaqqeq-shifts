@@ -3,6 +3,7 @@ import { CASHIER_RECEIVE } from '../tours.js';
 import { useEffect, useMemo, useState } from 'react';
 import { collection, doc, onSnapshot, serverTimestamp, updateDoc, writeBatch , SANDBOX } from '../fs.js';
 import { db } from '../firebase';
+import { ensureShiftNo } from '../shiftNo.js';
 import { Icon, useToast, WalletField, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
 import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
@@ -210,6 +211,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
         });
       }
       const p = b.commit();
+      p.then(() => ensureShiftNo(shiftRef.id)).catch(() => {});
       if (gap.length) {
         const cash = gapCash(gap);
         p.then(() => pushEvent({ type: 'dispute', shopId: shop.id, shiftId: shiftRef.id, to: 'staff', title: `فرق في استلام ${profile.name} من ${last.cashierName || ''}`,

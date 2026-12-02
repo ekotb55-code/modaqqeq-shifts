@@ -122,7 +122,13 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shortageAck', 'shortageAckAt', 'shortageState', 'cashierRequests', 'status', 'staffUnread', 'cashierAttention', 'reopenPending', 'lastMsg']))
         // Chat flags, any time.
         || ((staffOf(resource.data.shopId) || (signedIn() && resource.data.cashierUid == request.auth.uid))
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cashierAttention', 'cashierUnread', 'staffUnread', 'lastMsg']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cashierAttention', 'cashierUnread', 'staffUnread', 'lastMsg']))
+        // رقم الوردية: بيتحط مرة واحدة بس، وبيساوي الرقم اللي عليه الدور في العداد (والعداد بيزيد 1 في نفس العملية).
+        || ((staffOf(resource.data.shopId) || (signedIn() && resource.data.cashierUid == request.auth.uid))
+            && !('no' in resource.data)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['no'])
+            && request.resource.data.no == get(/databases/$(database)/documents/counters/shifts).data.next
+            && getAfter(/databases/$(database)/documents/counters/shifts).data.next == request.resource.data.no + 1);
       allow delete: if isAdmin();
 
       match /messages/{msgId} {
@@ -150,6 +156,15 @@ service cloud.firestore {
         allow create: if signedIn() && shiftData(shiftId).cashierUid == request.auth.uid;
         allow update, delete: if reviewerOf(shiftData(shiftId).shopId);
       }
+    }
+
+    // عداد أرقام الورديات: أي حد داخل يقدر يزوّده 1 بس (وهو بيدّي رقم لوردية). الإدارة بترقّم القديم.
+    match /counters/{id} {
+      allow read: if hasProfile();
+      allow write: if isAdmin();
+      allow update: if hasProfile() && id == 'shifts' && resource.data.ready == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['next'])
+        && request.resource.data.next == resource.data.next + 1;
     }
 
     // Sales numbers live here so the cashier never sees them.

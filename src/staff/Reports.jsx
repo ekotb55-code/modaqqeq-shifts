@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, query, where, writeBatch } from '../fs.js';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, where, writeBatch } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, useToast } from '../ui.jsx';
+import { useEnsureShiftNos } from '../shiftNo.js';
+import { ShareShiftButton } from '../shareShift.jsx';
 import { diffText, durationStr, fmt, minutesBetween, num, openKey, openOf, todayKey, timeStr } from '../lib';
 import { ShiftDetail } from './Review.jsx';
 import { logAct } from '../activity.js';
@@ -30,6 +32,9 @@ export default function Reports({ profile, shops }) {
   const [month, setMonth] = useState(todayKey().slice(0, 7));
   const [shopId, setShopId] = useState('all');
   const [openId, setOpenId] = useState(null);
+  const [found, setFound] = useState(null); // وردية لقيناها بالبحث برقمها (ممكن تكون برّه الفترة المعروضة)
+  const [noQ, setNoQ] = useState('');
+  const [searching, setSearching] = useState(false);
   const chosen = shopId === 'all' ? shops : shops.filter((s) => s.id === shopId);
   // آخر أسبوع = النهارده و6 أيام قبله
   const weekKey = Array.from({ length: 7 }, (_, i) => todayKey(new Date(Date.now() - i * 86400000))).join(',');
@@ -81,7 +86,32 @@ export default function Reports({ profile, shops }) {
     return Object.values(m);
   }, [reviews, profile.role, profile.id]);
 
-  const openShift = rows.find((r) => r.id === openId);
+  useEnsureShiftNos(rows);
+  const openShift = rows.find((r) => r.id === openId) || (found && found.id === openId ? found : null);
+  const openIdx = rows.findIndex((r) => r.id === openId);
+  const closePop = () => { setOpenId(null); setFound(null); };
+
+  // البحث برقم الوردية: المحاسب بيلاقي ورديات محلاته بس، الإدارة والدعم أي محل
+  const searchNo = async (e) => {
+    e?.preventDefault?.();
+    const n = Number(String(noQ).replace(/[^\d٠-٩]/g, '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    if (!n) { toast('اكتب رقم الوردية', 'err'); return; }
+    const inRows = rows.find((r) => r.no === n);
+    if (inRows) { setFound(null); setOpenId(inRows.id); return; }
+    setSearching(true);
+    try {
+      const qs = ['admin', 'support'].includes(profile.role)
+        ? [query(collection(db, 'shifts'), where('no', '==', n))]
+        : shops.map((sh) => query(collection(db, 'shifts'), where('shopId', '==', sh.id), where('no', '==', n)));
+      const res = (await Promise.all(qs.map((q) => getDocs(q).then((x) => x.docs).catch(() => [])))).flat();
+      const d = res.find((x) => shops.some((sh) => sh.id === x.data().shopId));
+      if (!d) { toast(`مش لاقيين وردية رقم ${n} في محلاتك`, 'err'); return; }
+      const sh = { id: d.id, ...d.data() };
+      const r = await getDoc(doc(db, 'reviews', sh.id)).then((x) => (x.exists() ? x.data() : null)).catch(() => null);
+      setFound({ ...sh, sales: r?.sales, diff: sh.status === 'closed' ? (r?.diff ?? sh.diff) : null });
+      setOpenId(sh.id);
+    } finally { setSearching(false); }
+  };
   const hm = (mins) => `${Math.floor(mins / 60)} س ${mins % 60} د`;
 
   const deleteShift = async (shiftToDelete) => {
@@ -97,7 +127,7 @@ export default function Reports({ profile, shops }) {
       if (openOf(sh, shiftToDelete.register)?.id === shiftToDelete.id) b.update(doc(db, 'shops', shiftToDelete.shopId), { [openKey(shiftToDelete.register)]: null });
       await b.commit();
       toast('تم حذف الوردية بنجاح');
-      setOpenId(null);
+      closePop();
       logAct('delete_shift', `قام بحذف وردية ${shiftToDelete.cashierName} (محل ${shopName(shiftToDelete.shopId)})`, { shopId: shiftToDelete.shopId });
     } catch (e) {
       console.error(e);
@@ -126,6 +156,10 @@ export default function Reports({ profile, shops }) {
             {shops.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </div>
+        <form className="no-search" onSubmit={searchNo}>
+          <input className="input" inputMode="numeric" placeholder="رقم الوردية" value={noQ} onChange={(e) => setNoQ(e.target.value)} aria-label="ابحث برقم الوردية" />
+          <button type="submit" className="btn sm" disabled={searching}><Icon d="search" size={16} />{searching ? 'بندوّر…' : 'افتح'}</button>
+        </form>
       </section>
 
       <div className="print-area stack" style={{ gap: 16 }}>
@@ -144,12 +178,12 @@ export default function Reports({ profile, shops }) {
           <h2 className="h2">الورديات <span className="muted small" style={{ fontWeight: 500 }}>· {rows.length}</span></h2>
           <div className="scroll-x">
             <table className="table">
-              <thead><tr><th>المحل</th><th>الكاشير</th><th>اليوم</th><th>الوقت</th><th>المبيعات</th><th>المصروفات</th><th>انستاباي</th><th>فودافون</th><th>النقدية</th><th>النتيجة</th><th>الحالة</th></tr></thead>
+              <thead><tr><th>رقم</th><th>المحل</th><th>الكاشير</th><th>اليوم</th><th>الوقت</th><th>المبيعات</th><th>المصروفات</th><th>انستاباي</th><th>فودافون</th><th>النقدية</th><th>النتيجة</th><th>الحالة</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.id} onClick={() => setOpenId(r.id === openId ? null : r.id)}
+                  <tr key={r.id} onClick={() => { setFound(null); setOpenId(r.id); }}
                     style={{ cursor: 'pointer', background: ROW_TINTS[tintOf(r.cashierName)], outline: r.id === openId ? `2px solid ${ROW_EDGE[tintOf(r.cashierName)]}` : undefined, outlineOffset: -2 }}>
-                    <td style={{ boxShadow: `inset -4px 0 0 ${ROW_EDGE[tintOf(r.cashierName)]}` }}>{shopName(r.shopId)}</td><td><b style={{ color: ROW_EDGE[tintOf(r.cashierName)] }}>{r.cashierName}</b></td><td>{r.day}</td>
+                    <td className="no-cell" style={{ boxShadow: `inset -4px 0 0 ${ROW_EDGE[tintOf(r.cashierName)]}` }}>{r.no || '…'}</td><td>{shopName(r.shopId)}</td><td><b style={{ color: ROW_EDGE[tintOf(r.cashierName)] }}>{r.cashierName}</b></td><td>{r.day}</td>
                     <td>{timeStr(r.openedAt || r.openedAtLocal)} ← {r.submittedAt ? timeStr(r.submittedAt) : '…'}</td>
                     <td>{r.sales !== undefined && r.sales !== null ? fmt(r.sales) : '—'}</td><td>{fmt(r.exp)}</td><td>{fmt(r.insta)}</td><td>{fmt(r.vf)}</td><td>{fmt(r.cash)}</td>
                     <td><span className={'badge ' + (r.diff === null ? '' : r.diff < 0 ? 'bad' : r.diff > 0 ? 'ok' : 'info')}>{diffText(r.diff)}</span></td>
@@ -183,18 +217,53 @@ export default function Reports({ profile, shops }) {
       </div>
 
       {openShift && (
-        <div className="no-print">
-          <div className="spread" style={{ margin: '16px 0 8px' }}>
-            <h2 className="h2">تفاصيل وردية {openShift.cashierName} · {durationStr(openShift.openedAt || openShift.openedAtLocal, openShift.submittedAt)}</h2>
-            {profile.role === 'admin' && (
-              <button type="button" className="btn sm" style={{ background: '#FEE2E2', color: '#991B1B', border: '1px solid #FCA5A5' }} onClick={() => deleteShift(openShift)}>
-                <Icon d="trash" size={16} /> حذف الوردية نهائياً
-              </button>
-            )}
-          </div>
-          <ShiftDetail shift={openShift} shop={shops.find((s) => s.id === openShift.shopId)} profile={profile} canReview={false} />
-        </div>
+        <ShiftPopup shift={openShift} shop={shops.find((s) => s.id === openShift.shopId)} shopName={shopName(openShift.shopId)} profile={profile}
+          onClose={closePop}
+          prev={openIdx > 0 ? () => setOpenId(rows[openIdx - 1].id) : null}
+          next={openIdx >= 0 && openIdx < rows.length - 1 ? () => setOpenId(rows[openIdx + 1].id) : null}
+          onDelete={profile.role === 'admin' ? () => deleteShift(openShift) : null} />
       )}
+    </div>
+  );
+}
+
+// تقرير الوردية في نافذة فوق الصفحة: رقم الوردية فوق، والسابقة/التالية، ومشاركة، وحذف (للإدارة)
+export function ShiftPopup({ shift, shop, shopName, profile, onClose, prev, next, onDelete }) {
+  useEffect(() => {
+    const k = (e) => {
+      if (e.target?.closest?.('input, textarea, select, .modal:not(.shift-modal)')) return;
+      if (e.key === 'Escape') onClose();
+      // الصفحة عربي (من اليمين للشمال): السهم الشمال = الوردية اللي بعدها
+      else if (e.key === 'ArrowLeft' && next) next();
+      else if (e.key === 'ArrowRight' && prev) prev();
+    };
+    window.addEventListener('keydown', k);
+    const ov = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', k); document.body.style.overflow = ov; };
+  }, [onClose, prev, next]);
+  return (
+    <div className="overlay shift-pop no-print" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-label={`تفاصيل وردية ${shift.cashierName}`} className="modal shift-modal">
+        <div className="shift-modal-bar">
+          <div className="ttl">
+            <strong>{shift.no ? `وردية رقم ${shift.no}` : 'تفاصيل الوردية'} · {shift.cashierName}</strong>
+            <span className="small muted">{shopName} · {shift.day} · {durationStr(shift.openedAt || shift.openedAtLocal, shift.submittedAt)}</span>
+          </div>
+          <button type="button" className="btn soft sm" onClick={prev || undefined} disabled={!prev} title="الوردية اللي قبلها في الجدول">→ السابقة</button>
+          <button type="button" className="btn soft sm" onClick={next || undefined} disabled={!next} title="الوردية اللي بعدها في الجدول">التالية ←</button>
+          <ShareShiftButton shift={shift} shop={shop} profile={profile} className="btn sm" />
+          {onDelete && (
+            <button type="button" className="btn sm" style={{ background: '#FEE2E2', color: '#991B1B', border: '1px solid #FCA5A5' }} onClick={onDelete}>
+              <Icon d="trash" size={16} /> حذف نهائي
+            </button>
+          )}
+          <button type="button" className="icon-btn" aria-label="إغلاق" onClick={onClose}><Icon d="x" /></button>
+        </div>
+        <div className="shift-modal-body">
+          <ShiftDetail key={shift.id} shift={shift} shop={shop} profile={profile} canReview={false} />
+        </div>
+      </div>
     </div>
   );
 }

@@ -15,6 +15,7 @@ import Dash from './Dash.jsx';
 import Handover from './Handover.jsx';
 import Follow, { statusOf } from './Follow.jsx';
 import History from './History.jsx';
+import { useEnsureShiftNos } from '../shiftNo.js';
 import { logAct, logout as doLogout } from '../activity.js';
 import { rememberPin } from '../sessions.js';
 import { captureDocument } from '../DocCamera.jsx';
@@ -154,6 +155,8 @@ export default function CashierApp({ profile }) {
       { title: 'التسليم', n: 3, state: screen === 'handover' ? 'on' : '', go: screen !== 'handover' ? () => setScreen('handover') : null },
     ];
   }, [done, mine, screen]);
+  // رقم الوردية: لو الوردية اتفتحت والنت قاطع بتاخد رقمها أول ما النت يرجع
+  useEnsureShiftNos([shift, followShift]);
 
   if (!shopId) return <NoShop />;
   if (shop === undefined) return <Spinner text="بنحمّل المحل…" />;
@@ -171,7 +174,7 @@ export default function CashierApp({ profile }) {
   if (done) body = <Done info={done} profile={me} onFollow={() => setDone(null)} />;
   else if (histOpen) body = <History profile={me} onBack={() => setHistOpen(false)} onOpen={(id) => { setHistOpen(false); setViewId(id); }} />;
   else if (viewId && !viewDoc) body = <Spinner text="بنفتح الوردية…" />;
-  else if (showFollow) body = <Follow shift={followShift} profile={me} onNew={startNew} onEdit={() => setAttn(followShift)} newLabel={mine ? 'رجوع للوردية الحالية' : undefined} />;
+  else if (showFollow) body = <Follow shift={followShift} shop={shop} profile={me} onNew={startNew} onEdit={() => setAttn(followShift)} newLabel={mine ? 'رجوع للوردية الحالية' : undefined} />;
   else if (!reg) body = <RegisterPicker shop={shop} pub={pub} regs={regs} onPick={setPickReg} />;
   else if (open && !mine) body = <Blocked open={open} pub={pub} shopId={shop?.id} reg={reg} onOther={regs.length ? () => setPickReg(null) : null} />;
   else if (!mine) body = <Receive shop={rshop} reg={reg} profile={profile} onStarted={() => setScreen('dash')} onCancel={regs.length ? () => setPickReg(null) : null} />;

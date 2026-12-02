@@ -11,6 +11,8 @@ import EntryModal from './cashier/EntryModal.jsx';
 import { computeShift, shopForRegister } from './lib';
 import { SendModal } from './cashier/Transfers.jsx';
 import { ShiftDetail } from './staff/Review.jsx';
+import { ShiftPopup } from './staff/Reports.jsx';
+import { ShareShiftButton } from './shareShift.jsx';
 import { ShopPicker, BranchChooser } from './staff/StaffApp.jsx';
 import { AttentionBar } from './cashier/Attention.jsx';
 import { NetStrip, Intro } from './theme.jsx';
@@ -77,6 +79,12 @@ else if (v === 'attn') body = <><AttentionBar list={[{ id: 'x', status: 'reopene
 else if (v === 'intro') body = <Intro onDone={() => {}} />;
 else if (v === 'cam') body = <div className="wrap"><button id="go" className="btn" onClick={async () => { const d = await captureDocument({ title: 'تجربة', kind: new URLSearchParams(location.search).get('kind') || 'paper' }); window.__shot = d; const i = document.createElement('img'); i.id = 'res'; i.src = d || ''; i.style.maxWidth = '300px'; document.body.appendChild(i); }}>صوّر</button></div>;
 else if (v === 'zoom') body = <div className="wrap"><div style={{ width: 320 }}><ZoomImage src="./modaqqeq-logo.png" height={340} /></div><PhotoView src={location.hash ? './modaqqeq-logo.png' : null} onClose={() => {}} /></div>;
+else if (v === 'pop' || v === 'share') {
+  const cs = { ...shift, no: 100012, day: '2026-12-01', status: 'closed', diff: -35.56, shopId: 's1', submittedAt: new Date().toISOString(), handover: { ...(shift.handover || {}), drawerTotal: 2400, bills: { 200: 10, 100: 4 }, walletsTyped: { insta: 100 } }, receive: { ...shift.receive, bills: { 200: 5, 100: 5, 50: 2 } } };
+  body = v === 'pop'
+    ? <div className="wrap"><ShiftPopup shift={cs} shop={shop} shopName={shop.name} profile={{ ...profile, role: 'admin', name: 'إدارة مدقق' }} onClose={() => {}} prev={() => {}} next={null} onDelete={() => {}} /></div>
+    : <div className="wrap"><ShareShiftButton shift={cs} shop={shop} profile={{ ...profile, name: 'إسلام' }} className="btn" /></div>;
+}
 else if (v === 'statements') body = <div className="wrap"><Statements c={computeShift(shift, entries, shop, 4000)} shift={shift} shop={shop} /></div>;
 else body = <Dash shop={shop} shift={shift} entries={entries} incoming={v === 'inc' ? inc : []} deleted={[{ id: 'd1', type: 'expense', kind: 'delivery', kindLabel: 'قبض دليفري', sub: 'أحمد', src: 'drawer', amount: 50, deleted: true, deletedByName: 'شوقي محمد', deleteReason: 'اتسجلت مرتين', createdAtLocal: new Date().toISOString(), deletedAtLocal: Date.now() }]} profile={profile} onHandover={() => {}} onReceive={() => {}} />;
 createRoot(document.getElementById("root")).render(<ToastProvider><TourHost />{v !== 'login' && <NetStrip />}{v !== 'login' && <Topbar shopPub={pub} profile={profile} steps={steps} onLogout={() => {}} posUrl={shop.posUrl} onPin={() => {}} onPhoto={() => {}} onTheme={() => {}} />}{body}</ToastProvider>);

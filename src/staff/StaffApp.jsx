@@ -26,6 +26,7 @@ import { useShopShifts } from './Review.jsx';
 import EarlyAsks from './EarlyAsks.jsx';
 import { SandboxButton } from '../sandbox.jsx';
 import StaffTab from './StaffTab.jsx';
+import { backfillShiftNos } from '../shiftNo.js';
 
 export default function StaffApp({ profile }) {
   const isAdmin = isAdminRole(profile.role);
@@ -58,6 +59,8 @@ export default function StaffApp({ profile }) {
   // what each staff member opened, for the activity log
   const tabLabel = tabs.find((t) => t.id === tab)?.label;
   useEffect(() => { if (tabLabel) logAct('view', `فتح صفحة ${tabLabel}`); }, [tabLabel]);
+  // أرقام الورديات: أول مرة حد من الإدارة يفتح، الورديات القديمة كلها بتاخد أرقام (الأقدم الأول)
+  useEffect(() => { if (isAdmin) { const t = setTimeout(() => backfillShiftNos(), 3000); return () => clearTimeout(t); } return undefined; }, [isAdmin]);
   useTour(`s-${tab}`, STAFF_PAGE[tab] || [], { uid: profile.id, prio: 1, enabled: !!STAFF_PAGE[tab] });
   const [pwOpen, setPwOpen] = useState(false);
   // The branch chosen at the top applies to every tab. 'all' = every branch.
