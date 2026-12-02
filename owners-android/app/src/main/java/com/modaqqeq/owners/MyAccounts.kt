@@ -54,7 +54,7 @@ object MyAccounts {
     fun link(c: Context, shopId: String, clientId: String, name: String): String? {
         val (j, e) = call(c, JSONObject().put("action", "posLink").put("shopId", shopId).put("clientId", clientId).put("name", name))
         if (j == null) return e
-        prefs(c).edit().remove("seen").remove("last").apply()
+        prefs(c).edit().remove("seen").remove("last").remove("hist").apply()
         return loadShops(c)
     }
 
@@ -62,7 +62,7 @@ object MyAccounts {
     fun pick(c: Context, shopId: String, posName: String): String? {
         val (j, e) = call(c, JSONObject().put("action", "posPick").put("shopId", shopId).put("posName", posName))
         if (j == null) return e
-        prefs(c).edit().remove("seen").remove("last").apply()
+        prefs(c).edit().remove("seen").remove("last").remove("hist").apply()
         return loadShops(c)
     }
     fun choices(c: Context): List<String> = shopsCached(c)?.optJSONArray("choices")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
@@ -77,11 +77,71 @@ object MyAccounts {
     fun lastCheck(c: Context) = prefs(c).getLong("at", 0)
 
     fun sheet(c: Context, days: Int): Pair<JSONObject?, String?> = call(c, JSONObject().put("action", "posSheet").put("days", days))
+    // ── الهيستوري: الأيام اللي خلصت (امبارح وقبله) بتتحفظ على الموبايل وماتتجابش تاني من البدر.
+    // كل تحديث بيجيب بس من أول يوم مش محفوظ لحد النهارده. (hist = {shopId: {clientId, since, done, rows, ...}})
+    private fun dayOf(ms: Long) = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Africa/Cairo") }.format(java.util.Date(ms))
+    private fun ago(day: String, today: String): Int {
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        return runCatching { ((f.parse(today)!!.time - f.parse(day)!!.time) / 86400000L).toInt() }.getOrDefault(9999)
+    }
+    fun rowDay(x: JSONObject): String = x.optString("day").takeIf { Regex("^\\d{4}-\\d{2}-\\d{2}").containsMatchIn(it) }?.take(10) ?: x.optString("at").take(10)
+    private fun hist(c: Context): JSONObject = prefs(c).getString("hist", null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    private fun linked(c: Context): Map<String, String> = shopList(c).mapNotNull { s -> s.optJSONObject("account")?.optString("id")?.takeIf { it.isNotBlank() }?.let { s.optString("id").ifBlank { s.optString("shopId") } to it } }.toMap()
+
     fun load(c: Context): String? {
         val d = days(c)
-        val (j, e) = sheet(c, d)
-        if (j == null) return e
-        prefs(c).edit().putString("last", j.put("at", System.currentTimeMillis()).put("days", d).toString()).apply()
+        val now = System.currentTimeMillis()
+        val today = dayOf(now)
+        val h = hist(c)
+        val acc = linked(c)
+        // محتاجين نجيب كام يوم؟ أقدم يوم ناقص في أي محل مربوط
+        var need = 1
+        if (acc.isEmpty()) need = d
+        for ((sid, cid) in acc) {
+            val e = h.optJSONObject(sid)
+            need = maxOf(need, if (e == null || e.optString("clientId") != cid || ago(e.optString("since"), today) < d - 1) d
+                else minOf(d, ago(e.optString("done"), today)).coerceAtLeast(1))
+        }
+        val (j, err) = sheet(c, need.coerceIn(1, 62))
+        if (j == null) return err
+        val from = j.optString("from").ifBlank { dayOf(now - (need - 1) * 86400000L) }
+        val got = j.optJSONArray("shops") ?: JSONArray()
+        for (i in 0 until got.length()) {
+            val s = got.getJSONObject(i)
+            val sid = s.optString("shopId")
+            var e = h.optJSONObject(sid)
+            if (e == null || e.optString("clientId") != s.optString("clientId")) e = JSONObject().put("clientId", s.optString("clientId")).put("rows", JSONArray())
+            e.put("shopName", s.optString("shopName")).put("client", s.optString("client"))
+            if (s.optString("error").isNotBlank()) { e.put("error", s.optString("error")); h.put(sid, e); continue }
+            e.remove("error")
+            // نشيل المحفوظ من أول اليوم اللي اتجاب ونحط الجديد مكانه، ونمسح اللي أقدم من شهرين
+            val keep = JSONArray()
+            val old = e.optJSONArray("rows") ?: JSONArray()
+            for (k in 0 until old.length()) old.getJSONObject(k).let { r -> val rd = rowDay(r); if (rd < from && ago(rd, today) < 62) keep.put(r) }
+            val rs = s.optJSONArray("rows") ?: JSONArray()
+            for (k in 0 until rs.length()) keep.put(rs.getJSONObject(k))
+            e.put("rows", keep)
+            if (!s.isNull("balance")) e.put("balance", s.optDouble("balance")) else e.remove("balance")
+            val since = e.optString("since")
+            e.put("since", if (since.isBlank() || from < since) from else since)
+            e.put("done", dayOf(now - 86400000L))   // لحد امبارح بقى محفوظ ومقفول
+            h.put(sid, e)
+        }
+        prefs(c).edit().putString("hist", h.toString()).apply()
+        // العرض: من المحفوظ، بفترة الأيام المختارة
+        val start = dayOf(now - (d - 1) * 86400000L)
+        val shops = JSONArray()
+        for ((sid, _) in acc) {
+            val e = h.optJSONObject(sid) ?: continue
+            val rows = JSONArray()
+            val all = e.optJSONArray("rows") ?: JSONArray()
+            for (k in 0 until all.length()) all.getJSONObject(k).let { if (rowDay(it) >= start) rows.put(it) }
+            val o = JSONObject().put("shopId", sid).put("shopName", e.optString("shopName")).put("client", e.optString("client")).put("rows", rows)
+            if (e.has("balance")) o.put("balance", e.optDouble("balance")) else o.put("balance", JSONObject.NULL)
+            if (e.optString("error").isNotBlank()) o.put("error", e.optString("error"))
+            shops.put(o)
+        }
+        prefs(c).edit().putString("last", JSONObject().put("ok", true).put("from", start).put("to", today).put("shops", shops).put("at", now).put("days", d).toString()).apply()
         return null
     }
 
