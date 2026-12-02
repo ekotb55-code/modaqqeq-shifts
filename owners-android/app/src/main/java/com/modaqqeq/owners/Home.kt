@@ -25,6 +25,7 @@ object Home {
         "purchases" to "🛒 مشتريات النهارده",
         "loads" to "🚚 التحميل والتفريغ (لو عندك مناديب)",
         "mine" to "💼 حسابي في المحلات",
+        "abo" to "📊 تقرير أبو سمرة اليومي (لو عندك أكونت إدارة أبو سمرة)",
     )
     // الكروت الجديدة بتظهر لوحدها مرة واحدة حتى لو كان اختار كروته قبل كده
     fun cards(c: Context): Set<String> {
@@ -32,6 +33,7 @@ object Home {
         val saved = p.getStringSet("cards", null) ?: return CARDS.map { it.first }.toSet()
         if (!p.getBoolean("added_loads", false)) { val v = saved + "loads"; p.edit().putStringSet("cards", v).putBoolean("added_loads", true).apply(); return v }
         if (!p.getBoolean("added_mine", false)) { val v = saved + "mine"; p.edit().putStringSet("cards", v).putBoolean("added_mine", true).apply(); return v }
+        if (!p.getBoolean("added_abo", false)) { val v = saved + "abo"; p.edit().putStringSet("cards", v).putBoolean("added_abo", true).apply(); return v }
         return saved
     }
     fun setCards(c: Context, v: Set<String>) = prefs(c).edit().putStringSet("cards", v).apply()
