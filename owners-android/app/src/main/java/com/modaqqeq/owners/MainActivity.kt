@@ -69,6 +69,7 @@ class MainActivity : Activity() {
                     page == "reviews" -> { repList = null; swipe?.isRefreshing = false; render() }
                     page == "mine" -> refreshMine(true)
                     page == "abo" -> refreshAbo(true)
+                    page == "charts" -> refreshCharts(true)
                     else -> refreshHome(true)
                 }
             }
@@ -166,7 +167,7 @@ class MainActivity : Activity() {
     }
     @Deprecated("back")
     private val SUB = mapOf("menu" to "home", "purchase" to "purchases", "loads" to "home", "load" to "loads", "shift" to "shifts", "shifts" to "home", "history" to "shifts", "expenses" to "home", "diffs" to "home", "reviews" to "home", "wallets" to "home",
-        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home")
+        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home", "charts" to "home")
     private var shiftBack = "shifts"
     private val SUB_TITLE = mapOf("menu" to ("الإعدادات" to "اختار القسم"), "shoplink" to ("📱 ربط موبايل المحل" to "مرة واحدة · المدير أو الأونر بس"), "purchase" to ("فاتورة مشتريات" to "كل اللي متسجّل عليها"),
         "loads" to ("🚚 التحميل والتفريغ" to "طلبات المناديب وحالتها"), "load" to ("طلب تحميل / تفريغ" to "الشيت وصورة السيستم جنب بعض"),
@@ -174,7 +175,7 @@ class MainActivity : Activity() {
         "diffs" to ("العجز والزيادة" to "ورديات الشهر ده"), "reviews" to ("📋 تقارير التقفيل" to "تقرير كل وردية المحاسب قفلها، يوم بيوم"), "wallets" to ("رصيد المحافظ" to "رسايل كل محفظة النهارده"),
         "set_account" to ("👤 الأكونت" to "الصورة والقفل والخروج"), "set_link" to ("🔗 الربط" to "الصلاحيات والمحافظ والسجل"), "set_screen" to ("🎨 الشاشة" to "الشكل والكروت والتنبيهات"), "set_users" to ("👥 الأكونتات" to "مديرين لفروعك"),
         "mine" to ("💼 حسابي في المحلات" to "كل اللي اتسجّل على حسابك في الورديات"), "set_mine" to ("💼 اربط حسابك" to "اسمك في عملاء كل محل"),
-        "abo" to ("📊 تقرير أبو سمرة اليومي" to "المبيعات والمفروض يتحصّل لكل فرع"))
+        "abo" to ("📊 تقرير أبو سمرة اليومي" to "المبيعات والمفروض يتحصّل لكل فرع"), "charts" to ("📈 الرسوم البيانية" to "المبيعات والعجز والمصروفات بالرسم"))
     override fun onBackPressed() { if (Account.mode(this).isEmpty() && page == "set_link") { go("home"); return }; (if (page == "shift") shiftBack else SUB[page])?.let { go(it) } ?: if (page != "home") go("home") else super.onBackPressed() }
 
     // الموبايل ده محتاج صلاحيات القراية؟ لأ لو «مش بيقرا محافظ» أو مفيش ولا محفظة شغالة عليه (أونر أو مدير مش موصّل)
@@ -204,7 +205,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderInner() {
-        swipe?.isRefreshing = loadingHome || loadingTr || loadingPur || loadingLu || loadingMine || loadingHist || loadingAbo
+        swipe?.isRefreshing = loadingHome || loadingTr || loadingPur || loadingLu || loadingMine || loadingHist || loadingAbo || loadingCharts
         root.removeAllViews()
         val mode0 = Account.mode(this)
         swipe?.isEnabled = mode0 != "user" || (unlocked && Lock.has(this))
@@ -248,7 +249,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         if (SUB_TITLE[page] == null) root.addView(tabs)
-        when (page) { "transfers" -> transfers(); "purchases" -> purchasesPage(); "purchase" -> purchaseDetail(); "loads" -> loadsPage(); "load" -> loadDetail(); "mine" -> minePage(); "abo" -> aboPage(); "shifts" -> shiftsPage(); "history" -> historyPage(); "shift" -> shiftDetail(); "expenses" -> expensesPage(); "diffs" -> diffsPage(); "reviews" -> reviewsPage(); "wallets" -> walletsPage(); else -> home() }
+        when (page) { "transfers" -> transfers(); "purchases" -> purchasesPage(); "purchase" -> purchaseDetail(); "loads" -> loadsPage(); "load" -> loadDetail(); "mine" -> minePage(); "abo" -> aboPage(); "charts" -> chartsPage(); "shifts" -> shiftsPage(); "history" -> historyPage(); "shift" -> shiftDetail(); "expenses" -> expensesPage(); "diffs" -> diffsPage(); "reviews" -> reviewsPage(); "wallets" -> walletsPage(); else -> home() }
     }
 
     // ── الهيدر الثابت فوق: بلون الثيم، العلامة واسم التطبيق، وفلتر الفروع ──
@@ -293,6 +294,7 @@ class MainActivity : Activity() {
             Triple("set_link", "🔗 الربط", "الصلاحيات، المحافظ، موبايل المحل، والسجل"),
             if (mode == "user") Triple("set_screen", "🎨 الشاشة", "الشكل والألوان، الكروت، والتنبيهات") else null,
             if (mode == "user") Triple("set_mine", "💼 حسابي في المحلات", "اسمك في عملاء كل محل، وكل اللي بيتسجّل عليه يبانلك") else null,
+            if (mode == "user") Triple("charts", "📈 الرسوم البيانية", "المبيعات طالعة ولا نازلة، عجوزات الكاشيرية، المصروفات، والفروع") else null,
             if (mode == "user" && AboReport.has(this)) Triple("abo", "📊 تقرير أبو سمرة اليومي", "مبيعات كل فرع والمفروض يتحصّل واتحصّل كام") else null,
             if (mode == "user" && Account.role(this) in listOf("owner", "manager")) Triple("set_users", "👥 الأكونتات", "اعمل أكونت مدير لفرع من فروعك") else null,
         )
@@ -686,6 +688,7 @@ class MainActivity : Activity() {
         if (data == null) return
         if (all.isEmpty()) { root.addView(text("مفيش محلات على الأكونت ده", 13f, MUTED)); return }
         if ("abo" in Home.cards(this)) aboHome()
+        chartsHome()
 
         // نفس التحويل ممكن يكون له نسخة في كل فرع على نفس الحساب: نعدّه مرة واحدة
         val seen = HashSet<String>()
@@ -1379,6 +1382,166 @@ class MainActivity : Activity() {
             root.addView(box)
         }
         root.addView(text("المفروض يتحصّل = صافي المبيعات (المبيعات − المرتجع) × نسبة الفرع · اتحصّل فعلي = اللي اتدفع لأبو سمرة من برنامج الفرع. التقرير بيتقفل كل ليلة 1:30 لليوم اللي فات.", 11f, FAINT).apply { setPadding(dp(4), dp(16), dp(4), dp(10)) })
+    }
+
+    // ── 📈 الرسوم البيانية ──
+    private var loadingCharts = false
+    private var chartsErr: String? = null
+    private fun refreshCharts(say: Boolean) {
+        if (loadingCharts) { swipe?.isRefreshing = false; return }
+        loadingCharts = true; if (page == "charts") render()
+        bg({ Charts.load(this) }) { e -> loadingCharts = false; chartsErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
+    }
+    // كارت في الرئيسية بيفتح الرسوم
+    private fun chartsHome() {
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12)); background = round(CARD, 22)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+            addView(TextView(this@MainActivity).apply { text = "📈"; textSize = 22f; gravity = Gravity.CENTER
+                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.parseColor(T.violet)); alpha = 60 }
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) } })
+            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                addView(text("الرسوم البيانية", 15.5f, INK, true)); addView(text("المبيعات طالعة ولا نازلة، عجوزات الكاشيرية، والمصروفات", 11.5f, MUTED)) })
+            addView(text("‹", 24f, FAINT, true))
+            setOnClickListener { go("charts") }
+        })
+    }
+    private fun chartCard(title: String, sub: String, chart: View?, notes: List<Pair<String, String>> = emptyList(), legend: List<Pair<String, Int>> = emptyList()) {
+        val box = card()
+        box.addView(text(title, 16f, INK, true))
+        if (sub.isNotBlank()) box.addView(text(sub, 11.5f, MUTED))
+        if (legend.isNotEmpty()) box.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(6), 0, 0)
+            legend.forEach { (l, c) -> addView(TextView(this@MainActivity).apply { text = "● $l"; textSize = 11.5f; setTextColor(c); setTypeface(typeface, Typeface.BOLD); setPadding(0, 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(14) } }) } })
+        if (chart != null) box.addView(chart, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        notes.forEach { (t, c) -> box.addView(text(t, 13f, c, true).apply { setPadding(0, dp(6), 0, 0) }) }
+        root.addView(box)
+    }
+    private fun chartsPage() {
+        val n = Charts.days(this)
+        filterRow(listOf(
+            dropChip(Charts.DAYS.map { it.first.toString() to it.second }, n.toString()) { Charts.setDays(this, it.toInt()); render(); refreshCharts(false) },
+            iconBtn(if (loadingCharts) "⏳" else "↻") { refreshCharts(true) },
+        ))
+        val data = Charts.shifts(this)
+        if (data == null) {
+            emptyCard(chartsErr?.let { "⚠️ $it" } ?: "بنجهّز الرسوم…")
+            if (chartsErr != null) root.addView(button("جرّب تاني", false) { chartsErr = null; refreshCharts(true) })
+            else if (!loadingCharts) refreshCharts(false)
+            return
+        }
+        root.addView(text("آخر تحديث " + SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG-u-nu-latn")).format(Date(data.optLong("at"))) + (chartsErr?.let { " · ⚠️ $it" } ?: "") + " · دوس على الرسمة تشوف الرقم", 11.5f, FAINT).apply { setPadding(dp(4), dp(8), 0, 0) })
+        val shops = branchShops()
+        val ids = shops.map { it.optString("id") }.toSet()
+        val list = objs(j(data, "list")).filter { it.optString("shopId") in ids }
+        val keys = Charts.dayKeys(n)
+        val labels = keys.map { Charts.short(it) }
+        val tips = keys.map { k -> Charts.WEEK[Charts.weekday(k)] + " " + Charts.short(k) }
+        val ink = col(INK); val muted = col(MUTED); val grid = col(LINE); val cardC = col(CARD)
+        val cMain = col(T.main); val cRed = col("#D93A3A"); val cGreen = col("#1B9E4B"); val cOrange = col(T.orange); val cViolet = col(T.violet)
+        val jm = { v: Double -> money.format(v) + " ج" }
+        fun chart(kind: String, lb: List<String>, s: List<Series>, bar: ((Int, Int) -> Int)? = null, tip: List<String>? = null) =
+            ChartView(this, kind, lb, s, fReg, ink, muted, grid, cardC, jm, bar, tip)
+        val byDay = list.groupBy { it.optString("day") }
+        if (list.isEmpty()) { emptyCard("مفيش ورديات في الفترة دي"); return }
+
+        // 1) المبيعات يوم بيوم
+        val sales = keys.map { k -> byDay[k]?.filter { !it.isNull("sales") }?.takeIf { it.isNotEmpty() }?.sumOf { it.optDouble("sales") } }
+        val known = sales.filterNotNull()
+        if (known.isNotEmpty()) {
+            val avg = known.average()
+            val notes = mutableListOf("الإجمالي ${jm(known.sum())} · متوسط اليوم ${jm(avg)}" to INK)
+            if (known.size > 1) {
+                val hi = sales.indexOf(known.max()); val lo = sales.indexOf(known.min())
+                notes += "⬆ أعلى يوم: ${tips[hi]} · ${jm(known.max())}" to "#1B7F3B"
+                notes += "⬇ أقل يوم: ${tips[lo]} · ${jm(known.min())}" to "#C62828"
+            }
+            if (n >= 14) {
+                val last = sales.takeLast(7).filterNotNull(); val prev = sales.dropLast(7).takeLast(7).filterNotNull()
+                if (last.isNotEmpty() && prev.isNotEmpty() && prev.average() > 0) {
+                    val ch = (last.average() - prev.average()) / prev.average() * 100
+                    notes += (if (ch >= 0) "📈 آخر أسبوع أعلى من اللي قبله بـ ${money.format(Math.round(ch).toDouble())}%" else "📉 آخر أسبوع أقل من اللي قبله بـ ${money.format(Math.round(-ch).toDouble())}%") to (if (ch >= 0) "#1B7F3B" else "#C62828")
+                }
+            }
+            chartCard("📈 المبيعات يوم بيوم", "من تقفيل المحاسب · الخط المتقطّع هو المتوسط", chart("line", labels, listOf(
+                Series("المبيعات", sales, cMain, fill = true), Series("المتوسط", keys.map { avg }, muted, dashed = true)), tip = tips), notes)
+        } else chartCard("📈 المبيعات يوم بيوم", "لسه مفيش ورديات اتقفلت في الفترة دي", null)
+
+        // 2) عجوزات الكاشيرية
+        val cash = list.filter { it.optString("cashier").isNotBlank() }.groupBy { it.optString("cashier").trim() }.map { (name, l) ->
+            Triple(name, l.filter { it.optString("diffKind") == "shortage" }.sumOf { it.optDouble("diffAmount") }, l.filter { it.optString("diffKind") == "overage" }.sumOf { it.optDouble("diffAmount") }) to l
+        }.sortedWith(compareByDescending<Pair<Triple<String, Double, Double>, List<JSONObject>>> { it.first.second }.thenByDescending { it.first.third }).take(15)
+        if (cash.isNotEmpty()) {
+            val top = cash.first()
+            val notes = mutableListOf<Pair<String, String>>()
+            if (top.first.second > 0) notes += "🔴 أكتر عجز: ${top.first.first} · ${jm(top.first.second)} في ${top.second.count { it.optString("diffKind") == "shortage" && it.optDouble("diffAmount") > 0 }} وردية" to "#C62828"
+            val clean = cash.filter { it.first.second == 0.0 && it.second.any { x -> x.optString("status") == "closed" } }.map { it.first.first }
+            if (clean.isNotEmpty()) notes += "✓ من غير عجز: ${clean.joinToString("، ")}" to "#1B7F3B"
+            chartCard("🔻 عجوزات الكاشيرية", "مجموع العجز والزيادة لكل كاشير في الفترة", chart("hbars", cash.map { it.first.first }, listOf(
+                Series("عجز", cash.map { it.first.second }, cRed), Series("زيادة", cash.map { it.first.third }, cGreen))), notes, listOf("عجز" to cRed, "زيادة" to cGreen))
+        }
+
+        // 3) العجز يوم بيوم
+        val shortD = keys.map { k -> byDay[k]?.filter { it.optString("diffKind") == "shortage" }?.sumOf { it.optDouble("diffAmount") } ?: 0.0 }
+        val overD = keys.map { k -> byDay[k]?.filter { it.optString("diffKind") == "overage" }?.sumOf { it.optDouble("diffAmount") } ?: 0.0 }
+        if (shortD.any { it > 0 } || overD.any { it > 0 }) {
+            val notes = mutableListOf("إجمالي العجز ${jm(shortD.sum())} · الزيادة ${jm(overD.sum())}" to INK)
+            if (n >= 14) {
+                val a = shortD.takeLast(7).sum(); val b = shortD.dropLast(7).takeLast(7).sum()
+                if (a != b) notes += (if (a < b) "👍 العجز في آخر أسبوع أقل من اللي قبله (${jm(a)} قصاد ${jm(b)})" to "#1B7F3B" else "⚠️ العجز في آخر أسبوع أكتر من اللي قبله (${jm(a)} قصاد ${jm(b)})" to "#C62828")
+            }
+            chartCard("📉 العجز يوم بيوم", "العجز بيزيد ولا بيقل؟", chart("bars", labels, listOf(Series("عجز", shortD, cRed), Series("زيادة", overD, cGreen)), tip = tips), notes, listOf("عجز" to cRed, "زيادة" to cGreen))
+        }
+
+        // 4) المصروفات يوم بيوم
+        val expD = keys.map { k -> byDay[k]?.sumOf { it.optDouble("expenses") } ?: 0.0 }
+        if (expD.any { it > 0 }) {
+            val notes = mutableListOf("الإجمالي ${jm(expD.sum())} · متوسط اليوم ${jm(expD.sum() / keys.size)}" to INK)
+            // النسبة من الورديات اللي اتقفلت بس (اللي ليها مبيعات)
+            val closed = list.filter { !it.isNull("sales") }
+            val cs = closed.sumOf { it.optDouble("sales") }
+            if (cs > 0) notes += "المصروفات = ${String.format(Locale.US, "%.1f", closed.sumOf { it.optDouble("expenses") } / cs * 100)}% من المبيعات" to "#7A3300"
+            val hi = expD.indexOf(expD.max()); notes += "أكتر يوم: ${tips[hi]} · ${jm(expD.max())}" to MUTED
+            chartCard("💸 المصروفات يوم بيوم", "كل مصروفات الورديات", chart("bars", labels, listOf(Series("المصروفات", expD, cOrange)), tip = tips), notes)
+        }
+
+        // 5) أحسن يوم في الأسبوع
+        val wk = (0..6).map { w -> keys.indices.filter { Charts.weekday(keys[it]) == w }.mapNotNull { sales[it] }.takeIf { it.isNotEmpty() }?.average() }
+        if (wk.count { it != null } >= 3) {
+            val vals = wk.map { it ?: 0.0 }
+            val best = vals.indexOf(vals.max())
+            val worst = wk.indices.filter { wk[it] != null }.minByOrNull { vals[it] }!!
+            val soft = col(T.mainSoft)
+            chartCard("📅 أحسن يوم في الأسبوع", "متوسط مبيعات كل يوم في الفترة", chart("bars", Charts.WEEK, listOf(Series("متوسط المبيعات", vals, cMain)), bar = { _, i -> if (i == best) cMain else soft }),
+                listOf("⭐ أحسن يوم: ${Charts.WEEK[best]} · متوسط ${jm(vals[best])}" to "#1B7F3B", "أضعف يوم: ${Charts.WEEK[worst]} · متوسط ${jm(vals[worst])}" to MUTED))
+        }
+
+        // 6) مقارنة الفروع
+        if (shops.size > 1) {
+            val rows = shops.map { s -> val l = list.filter { it.optString("shopId") == s.optString("id") }
+                Triple(s.optString("name"), l.filter { !it.isNull("sales") }.sumOf { it.optDouble("sales") }, l.filter { it.optString("diffKind") == "shortage" }.sumOf { it.optDouble("diffAmount") }) }
+                .sortedByDescending { it.second }
+            chartCard("🏪 مقارنة الفروع", "المبيعات والعجز لكل فرع في الفترة", chart("hbars", rows.map { it.first }, listOf(Series("المبيعات", rows.map { it.second }, cMain), Series("العجز", rows.map { it.third }, cRed))),
+                listOf("🥇 الأعلى مبيعات: ${rows.first().first}" to "#1B7F3B"), listOf("المبيعات" to cMain, "العجز" to cRed))
+        }
+
+        // 7) تحصيل أبو سمرة
+        val abo = Charts.abo(this)
+        val sums = aboFilter(AboReport.sums(abo)).filter { it.saved > 0 }
+        if (sums.isNotEmpty()) {
+            val dates = sums.flatMap { s -> s.days.map { it.optString("date") } }.filter { it.isNotBlank() }.distinct().sorted()
+            fun per(f: (AboReport.Sum, JSONObject) -> Double) = dates.map { d -> sums.sumOf { s -> s.days.filter { it.optString("date") == d }.sumOf { f(s, it) } } }
+            val exp = per { s, x -> x.optDouble("net", 0.0) * s.pct / 100 }
+            val paid = per { _, x -> x.optDouble("paid", 0.0) }
+            val diff = paid.sum() - exp.sum()
+            chartCard("💰 تحصيل أبو سمرة", "المفروض يتحصّل قصاد اللي اتحصّل فعلًا", chart("line", dates.map { Charts.short(it) }, listOf(Series("المفروض", exp, cViolet), Series("اتحصّل", paid, cGreen)),
+                tip = dates.map { Charts.WEEK[Charts.weekday(it)] + " " + Charts.short(it) }),
+                listOf("المفروض ${jm(exp.sum())} · اتحصّل ${jm(paid.sum())}" to INK,
+                    (if (Math.abs(diff) < 1) "✓ تمام · اتحصّل كله" else if (diff < 0) "🔴 عجز ${jm(-diff)}" else "🟢 زيادة ${jm(diff)}") to (if (diff < -1) "#C62828" else "#1B7F3B")),
+                listOf("المفروض" to cViolet, "اتحصّل" to cGreen))
+        }
+        root.addView(text("المبيعات من تقفيل المحاسب، فالنهارده بيبان بعد ما الورديات تتقفل. فلتر الفرع اللي فوق شغال على كل الرسوم.", 11f, FAINT).apply { setPadding(dp(4), dp(16), dp(4), dp(10)) })
     }
 
     // ── 💼 حسابي في المحلات ──
