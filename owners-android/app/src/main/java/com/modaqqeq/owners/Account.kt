@@ -31,6 +31,8 @@ object Account {
     fun isShopPhone(c: Context) = mode(c) == "shop"
     // موبايل اتربط بالـQR من شاشة الكاشير: ليه رقمه هو، ومربوط بدرج (الكاشير الأساسي أو الفرعي)
     fun deviceId(c: Context) = prefs(c).getString("deviceId", "") ?: ""
+    fun shopIdOf(c: Context) = prefs(c).getString("shopId", "") ?: ""
+    fun legacyToken(c: Context) = prefs(c).getString("token", "") ?: ""
     fun deviceToken(c: Context) = prefs(c).getString("deviceToken", "") ?: ""
     fun registerName(c: Context) = prefs(c).getString("registerName", "") ?: ""
     fun shopLabel(c: Context) = shopName(c) + (registerName(c).takeIf { it.isNotBlank() && deviceId(c).isNotBlank() }?.let { " · $it" } ?: "")

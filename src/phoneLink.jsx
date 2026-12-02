@@ -9,12 +9,12 @@ import { MAIN_REG, timeStr } from './lib';
 // الطلب بيتحط في المحل نفسه (shop.phoneLink)، فيظهر هنا على شاشة الكاشير ده بس، والموبايل يصوّره ويتربط.
 // كل طلب جديد بيطلّع QR جديد، والـQR بيشتغل مرة واحدة بس.
 
-async function tellShown(shopId, id) {
+async function tellShown(shopId, id, action = 'linkShown') {
   for (let i = 0; i < 3; i++) {
     try {
       const idToken = await auth.currentUser?.getIdToken();
       if (!idToken) return;
-      const r = await fetch(CLOUD.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'linkShown', shopId, id, idToken }) });
+      const r = await fetch(CLOUD.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action, shopId, id, idToken }) });
       const j = await r.json();
       if (j.ok || j.error === 'gone') return;
     } catch { /* النت: نجرّب تاني */ }
@@ -80,6 +80,44 @@ export function PhoneLinkQR({ shop, reg }) {
           : <span className="muted" style={{ height: 260, display: 'flex', alignItems: 'center' }}>بنجهّز الكود…</span>}
         <span className="tiny muted">الكود شغال لحد {timeStr(Number(L.expMs))} ولمرة واحدة.</span>
         <button type="button" className="btn soft sm" onClick={() => setHidden(L.id)}>إخفاء</button>
+      </div>
+    </Modal>
+  );
+}
+
+// ───── «🧪 جرّب الربط» ─────
+// موبايل المحل بيبعت رقم ← يظهر هنا على شاشة الكاشير اللي مربوط بيها (أو كل الشاشات لو ربطه قديم بالكود)،
+// والشاشة بتقول للسيرفر «ظهر» فالموبايل يكتب «وصل ✓». مبيتسجّلش كتحويل ولا بيأثر على الوردية.
+export function PhoneTestPopup({ shop, reg }) {
+  const T = shop?.phoneTest || null;
+  const mine = !!T && (!T.register || (reg || MAIN_REG) === T.register);
+  const [now, setNow] = useState(() => Date.now());
+  const [hidden, setHidden] = useState('');
+  const acked = useRef('');
+  const live = mine && Number(T.expMs) > now && hidden !== T.id;
+
+  useEffect(() => {
+    if (!mine) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, [mine, T?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!live || !shop?.id) return undefined;
+    if (acked.current !== T.id) { acked.current = T.id; tellShown(shop.id, T.id, 'testShown'); }
+    const id = T.id;
+    const t = setTimeout(() => setHidden(id), 20000); // بيقفل لوحده بعد ٢٠ ثانية
+    return () => clearTimeout(t);
+  }, [live, T?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!live) return null;
+  return (
+    <Modal title="📱 موبايل المحل بيجرّب الربط" onClose={() => setHidden(T.id)} width={420}>
+      <div className="stack center" style={{ gap: 12, textAlign: 'center', padding: '6px 0' }}>
+        <span className="small">الرقم اللي اتكتب على الموبايل:</span>
+        <strong style={{ fontSize: 64, letterSpacing: 6, direction: 'ltr' }}>{T.code}</strong>
+        <span className="small muted" style={{ lineHeight: 1.7 }}>لو هو نفس الرقم اللي على الموبايل يبقى الربط شغال ✓{T.registerName ? <><br />الموبايل مربوط بـ{T.registerName}</> : null}</span>
+        <button type="button" className="btn sm" onClick={() => setHidden(T.id)}>تمام</button>
       </div>
     </Modal>
   );

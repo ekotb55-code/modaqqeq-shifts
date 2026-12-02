@@ -250,6 +250,9 @@ function doPost(e) {
     if (body.action === 'linkShown') return json_(linkShown_(body));
     if (body.action === 'linkDone') return json_(linkDone_(body));
     if (body.action === 'linkKeys') return json_(linkKeys_(body));
+    if (body.action === 'linkTest') return json_(linkTest_(body));
+    if (body.action === 'testShown') return json_(shown_(body, 'phoneTest'));
+    if (body.action === 'testStatus') return json_(testStatus_(body));
     if (body.action === 'purchases') return json_(purchases_(body));
     if (body.action === 'purchase') return json_(purchase_(body));
     if (body.action === 'pimage') return json_(purImage_(body));
@@ -674,7 +677,9 @@ function linkStart_(b) {
   return { ok: true, id: link.id, shopName: shop.name || '', registerName: rn, expMs: link.expMs };
 }
 // شاشة الكاشير بتقول «الـQR ظهر عندي» علشان الموبايل يعرف يفتح الكاميرا
-function linkShown_(b) {
+function linkShown_(b) { return shown_(b, 'phoneLink'); }
+// نفس الكلام لـ«الـQR» (phoneLink) ولرقم «جرّب الربط» (phoneTest)
+function shown_(b, field) {
   const uid = uidOf_(b.idToken);
   if (!uid) return { ok: false, error: 'login' };
   const ur = req_('get', FS + '/users/' + uid);
@@ -682,11 +687,12 @@ function linkShown_(b) {
   const shopId = String(b.shopId || '');
   if (!u.role || u.disabled || !((u.shopIds || []).indexOf(shopId) >= 0 || ['admin', 'support'].indexOf(u.role) >= 0)) return { ok: false, error: 'role' };
   const shop = getShop_(shopId);
-  const L = shop && shop.phoneLink;
+  const L = shop && shop[field];
   if (!L || L.id !== String(b.id || '')) return { ok: false, error: 'gone' };
   if (L.status !== 'wait') return { ok: true };
-  req_('patch', FS + '/shops/' + shopId + '?updateMask.fieldPaths=phoneLink.status&updateMask.fieldPaths=phoneLink.shownAtMs&updateMask.fieldPaths=phoneLink.shownBy',
-    { fields: { phoneLink: { mapValue: { fields: toFields_({ status: 'shown', shownAtMs: Date.now(), shownBy: u.name || '' }) } } } });
+  const fp = function (k) { return 'updateMask.fieldPaths=' + field + '.' + k; };
+  const patch = {}; patch[field] = { mapValue: { fields: toFields_({ status: 'shown', shownAtMs: Date.now(), shownBy: u.name || '' }) } };
+  req_('patch', FS + '/shops/' + shopId + '?' + [fp('status'), fp('shownAtMs'), fp('shownBy')].join('&'), { fields: patch });
   return { ok: true };
 }
 // الموبايل صوّر الـQR: نعمل له ربط بالدرج ده، ونرجّع محافظ المحل اللي «مع موبايل المحل» علشان المدير يعلّم عليها
@@ -750,6 +756,51 @@ function linkKeys_(b) {
     { fields: { keys: strArr_(pick), seen: strArr_(all), pending: { booleanValue: false } } });
   return r.code === 200 ? { ok: true } : { ok: false, error: 'save' };
 }
+// ───────── «🧪 جرّب الربط» من موبايل المحل ─────────
+// الموبايل بيبعت رقم يكتبه هو ← يظهر على شاشة الكاشير اللي مربوط بيها (shops/{id}.phoneTest)،
+// والشاشة بترد «ظهر عندي» فالموبايل يكتب «وصل ✓». مبيتسجّلش كتحويل ولا بيأثر على الوردية.
+function testDevice_(b) {
+  if (b.deviceId) {
+    const id = String(b.deviceId);
+    if (!/^p\w{6,20}$/.test(id)) return null;
+    const pr = req_('get', FS + '/shopPhones/' + id);
+    const p = pr.code === 200 ? fields_(pr.json) : null;
+    if (!p || !b.token || p.token !== String(b.token)) return null;
+    const dr = req_('get', FS + '/shopDevices/' + p.shopId);
+    const d = dr.code === 200 ? fields_(dr.json) : {};
+    if (!d.token || d.token !== p.shopToken) return null;
+    return { shopId: p.shopId, register: p.register || 'main', registerName: p.registerName || MAIN_REG_NAME_ };
+  }
+  // موبايل اتربط بالكود القديم: مالوش درج، فالرقم يظهر على كل شاشات الكاشير في المحل
+  const shopId = String(b.shopId || '');
+  if (!/^[\w-]{1,80}$/.test(shopId)) return null;
+  const dr = req_('get', FS + '/shopDevices/' + shopId);
+  const d = dr.code === 200 ? fields_(dr.json) : {};
+  if (!d.token || !b.token || d.token !== String(b.token)) return null;
+  return { shopId: shopId, register: '', registerName: '' };
+}
+function linkTest_(b) {
+  const dv = testDevice_(b);
+  if (!dv) return { ok: false, error: 'unpaired' };
+  const code = String(b.code || '').replace(/[^\d]/g, '').slice(0, 8);
+  if (!code) return { ok: false, error: 'code' };
+  const shop = getShop_(dv.shopId) || {};
+  const rn = dv.register ? (regName_(shop, dv.register) || dv.registerName) : '';
+  const now = Date.now();
+  const test = { id: rnd_(10), code: code, register: dv.register, registerName: rn, atMs: now, expMs: now + 2 * 60000, status: 'wait', shownAtMs: 0, shownBy: '' };
+  const r = req_('patch', FS + '/shops/' + dv.shopId + '?updateMask.fieldPaths=phoneTest', { fields: { phoneTest: { mapValue: { fields: toFields_(test) } } } });
+  if (r.code !== 200) return { ok: false, error: 'save' };
+  return { ok: true, id: test.id, registerName: rn };
+}
+function testStatus_(b) {
+  const dv = testDevice_(b);
+  if (!dv) return { ok: false, error: 'unpaired' };
+  const T = (getShop_(dv.shopId) || {}).phoneTest;
+  if (!T || T.id !== String(b.id || '')) return { ok: true, status: 'gone' };
+  if (T.status === 'wait' && !(Number(T.expMs) > Date.now())) return { ok: true, status: 'expired' };
+  return { ok: true, status: T.status, by: T.shownBy || '' };
+}
+
 // موبايل اتربط بالـQR: المحافظ اللي المدير علّم عليها، ولو اتضافت محفظة جديدة للدرج ده بعد الربط بتيجي لوحدها
 function phoneKeys_(deviceId, token) {
   if (!/^p\w{6,20}$/.test(deviceId)) return { ok: false, error: 'unpaired' };

@@ -113,4 +113,25 @@ object PhoneLink {
         clear()
         return e
     }
+
+    // «🧪 جرّب الربط»: رقم بيظهر على شاشة الكاشير اللي الموبايل مربوط بيها
+    private fun devBody(c: Context, action: String): JSONObject {
+        val b = JSONObject().put("action", action)
+        val id = Account.deviceId(c)
+        return if (id.isNotBlank()) b.put("deviceId", id).put("token", Account.deviceToken(c))
+        else b.put("shopId", Account.shopIdOf(c)).put("token", Account.legacyToken(c))
+    }
+    fun testSend(c: Context, code: String): Pair<String?, JSONObject?> {
+        val j = try { call(devBody(c, "linkTest").put("code", code)) } catch (e: Exception) { return "مفيش نت · جرّب تاني" to null }
+        return if (j.optBoolean("ok")) null to j else when (j.optString("error")) {
+            "unpaired" -> "الموبايل ده مش مربوط بالمحل · اربطه تاني"
+            "code" -> "اكتب رقم"
+            else -> "حصلت مشكلة · جرّب تاني"
+        } to null
+    }
+    // wait · shown · expired · gone · unpaired · "" (النت)
+    fun testStatus(c: Context, id: String): String = runCatching {
+        val j = call(devBody(c, "testStatus").put("id", id))
+        if (j.optBoolean("ok")) j.optString("status") else "unpaired"
+    }.getOrDefault("")
 }

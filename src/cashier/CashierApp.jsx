@@ -22,7 +22,7 @@ import { rememberPin } from '../sessions.js';
 import { captureDocument } from '../DocCamera.jsx';
 import { PhoneShotListener } from '../phoneShot.jsx';
 import { PhoneJardListener } from '../phoneJard.jsx';
-import { PhoneLinkQR } from '../phoneLink.jsx';
+import { PhoneLinkQR, PhoneTestPopup } from '../phoneLink.jsx';
 import { NotifyBell, feed } from '../notify.jsx';
 import AttendanceModal, { ForgotStrip } from '../Attendance.jsx';
 
@@ -193,6 +193,7 @@ export default function CashierApp({ profile }) {
       <PhoneShotListener uid={profile.id} />
       <PhoneJardListener uid={profile.id} />
       <PhoneLinkQR shop={shop} reg={reg} />
+      <PhoneTestPopup shop={shop} reg={reg} />
       {photoOpen && (
         <MyPhoto profile={me} photo={me.photo} onClose={() => setPhotoOpen(false)}
           onSave={async (data) => {

@@ -234,6 +234,7 @@ class MainActivity : Activity() {
                     addView(text("شغال · بيقرا محافظ المحل ويبعتها لمدقق ساكت، من غير شباك ولا أرقام.", 13f, MUTED))
                     addView(text("${Store.active(this@MainActivity).size} محفظة شغالة على الموبايل ده", 13f, "#2E7D32", true).apply { setPadding(0, dp(6), 0, 0) })
                     Store.active(this@MainActivity).forEach { cn -> addView(text("• " + cn.name, 13f, MUTED)) }
+                    addView(button("🧪 جرّب الربط", true) { testLink() }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(14) } })
                     addView(button("🔄 غيّر المحافظ أو اربطه بكاشير تاني", false) { startShopLink() }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(12) } })
                 })
                 return
@@ -2777,6 +2778,7 @@ class MainActivity : Activity() {
                         if (Account.isShopPhone(this) && Account.deviceId(this) == d.optString("deviceId")) {
                             toast(if (e == null) "اتربط ✓ موبايل ${Account.shopLabel(this)}" else "اتربط ✓ · المحافظ هتتحدّث أول ما النت يرجع")
                             slStep = "login"; page = "home"; render()
+                            if (e == null) testLink()   // جرّب الربط على طول
                         } else { slErr = e ?: "حصلت مشكلة · جرّب تاني"; render() }
                     }
                 })
@@ -2840,6 +2842,59 @@ class MainActivity : Activity() {
             slDev = d; slPick.clear()
             objs(d.optJSONArray("keys") ?: JSONArray()).forEach { if (it.optBoolean("suggest")) slPick.add(it.optString("k")) }
             slStep = "wallets"; render()
+        }
+    }
+
+    // ── 🧪 جرّب الربط: رقم بيظهر على شاشة الكاشير اللي الموبايل مربوط بيها ──
+    private fun testLink() {
+        val where = Account.registerName(this).takeIf { it.isNotBlank() && Account.deviceId(this).isNotBlank() } ?: "الكاشير"
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(20), dp(8), dp(20), 0) }
+        box.addView(text("اكتب أي رقم وابعته. هيظهر على شاشة «$where» في تطبيق الورديات، ولو ظهر يبقى الربط شغال.", 13f, MUTED))
+        val code = EditText(this).apply { hint = "مثلًا 1234"; inputType = InputType.TYPE_CLASS_NUMBER; textDirection = View.TEXT_DIRECTION_LTR; textSize = 26f }
+        box.addView(code)
+        AlertDialog.Builder(this).setTitle("🧪 جرّب الربط").setView(box)
+            .setPositiveButton("ابعت") { _, _ -> sendTest(code.text.toString()) }
+            .setNegativeButton("إلغاء", null).show()
+    }
+    private fun sendTest(raw: String) {
+        val c = Account.normUsername(raw).filter { it.isDigit() }.take(8)
+        if (c.isEmpty()) { toast("اكتب رقم"); return }
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(22), dp(14), dp(22), dp(4)) }
+        val msg = text("بيبعت…", 15f, MUTED, true)
+        wrap.addView(msg)
+        val dlg = AlertDialog.Builder(this).setTitle("🧪 جرّب الربط · $c").setView(wrap).setPositiveButton("قفل", null).create()
+        dlg.show()
+        var res: JSONObject? = null
+        bg({ val r = PhoneLink.testSend(this, c); res = r.second; r.first }) { e ->
+            val j = res
+            if (e != null || j == null) { msg.text = "⚠️ " + (e ?: "حصلت مشكلة · جرّب تاني"); msg.setTextColor(col("#B3261E")); return@bg }
+            val id = j.optString("id")
+            val rn = j.optString("registerName").ifBlank { "الكاشير" }
+            msg.text = "⏳ اتبعت · مستنيين الرقم يظهر على شاشة «$rn»…"
+            val t0 = System.currentTimeMillis()
+            val h = Handler(Looper.getMainLooper())
+            fun tick() {
+                if (!dlg.isShowing) return
+                Thread {
+                    val st = PhoneLink.testStatus(this, id)
+                    runOnUiThread {
+                        if (!dlg.isShowing) return@runOnUiThread
+                        val waited = System.currentTimeMillis() - t0
+                        when {
+                            st == "shown" -> { msg.text = "✅ وصل لشاشة «$rn» · الربط شغال\nاتأكد إن الرقم اللي ظاهر هناك هو $c"; msg.setTextColor(col("#2E7D32")); return@runOnUiThread }
+                            st == "unpaired" -> { msg.text = "⚠️ الموبايل ده مش مربوط بالمحل · اربطه تاني"; msg.setTextColor(col("#B3261E")); return@runOnUiThread }
+                            st == "gone" -> { msg.text = "اتبعتت تجربة أحدث · شوف آخر رقم"; return@runOnUiThread }
+                            st == "expired" || waited > 20_000 -> {
+                                msg.text = "⚠️ الرقم مظهرش على الشاشة لسه.\n• افتح شاشة «$rn» في تطبيق الورديات (لازم يكون فيه كاشير داخل عليها).\n• ولو مفتوحة اعمل Refresh (F5)."
+                                msg.setTextColor(col("#8A5A00"))
+                                if (st == "expired") return@runOnUiThread
+                            }
+                        }
+                        h.postDelayed({ tick() }, 2500)
+                    }
+                }.start()
+            }
+            h.postDelayed({ tick() }, 1500)
         }
     }
 
