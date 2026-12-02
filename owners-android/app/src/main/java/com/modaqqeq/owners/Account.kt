@@ -29,6 +29,20 @@ object Account {
     fun shopName(c: Context) = prefs(c).getString("shopName", "") ?: ""
     fun lastSync(c: Context) = prefs(c).getLong("syncAt", 0)
     fun isShopPhone(c: Context) = mode(c) == "shop"
+    // موبايل اتربط بالـQR من شاشة الكاشير: ليه رقمه هو، ومربوط بدرج (الكاشير الأساسي أو الفرعي)
+    fun deviceId(c: Context) = prefs(c).getString("deviceId", "") ?: ""
+    fun deviceToken(c: Context) = prefs(c).getString("deviceToken", "") ?: ""
+    fun registerName(c: Context) = prefs(c).getString("registerName", "") ?: ""
+    fun shopLabel(c: Context) = shopName(c) + (registerName(c).takeIf { it.isNotBlank() && deviceId(c).isNotBlank() }?.let { " · $it" } ?: "")
+
+    // الربط الجديد خلص: الموبايل بقى موبايل المحل لدرج معيّن، ومفيش أكونت متسجّل عليه
+    fun useLinkedPhone(c: Context, dev: JSONObject): String? {
+        prefs(c).edit().clear().putString("mode", "shop").putString("shopId", dev.optString("shopId")).putString("shopName", dev.optString("shopName"))
+            .putString("deviceId", dev.optString("deviceId")).putString("deviceToken", dev.optString("token"))
+            .putString("register", dev.optString("register")).putString("registerName", dev.optString("registerName")).apply()
+        Store.saveConns(c, Store.conns(c).filter { !it.managed })   // المحافظ القديمة تتشال، وييجي اللي المدير علّم عليه
+        return sync(c)
+    }
 
     // ── sign in (same login as the shifts app: email + password, or username + PIN) ──
     fun signIn(c: Context, login: String, secret: String): String? {
@@ -81,7 +95,7 @@ object Account {
         catch (e: Exception) { return "مفيش نت · جرّب تاني" }
         if (!j.optBoolean("ok")) return if (j.optString("error") == "expired") "الكود خلص · اعمل كود جديد من الإعدادات" else "الكود غلط أو اتستخدم قبل كده · اعمل كود جديد"
         prefs(c).edit().putString("mode", "shop").putString("shopId", j.optString("shopId")).putString("shopName", j.optString("shopName"))
-            .putString("token", j.optString("token")).apply()
+            .putString("token", j.optString("token")).remove("deviceId").remove("deviceToken").remove("register").remove("registerName").apply()
         val err = sync(c)
         if (err != null) signOut(c)
         return err
@@ -95,14 +109,15 @@ object Account {
                 val t = try { idToken(c) } catch (e: Exception) { return "مفيش نت · هنحدّث لما النت يرجع" } ?: return "ادخل بأكونتك تاني"
                 JSONObject().put("action", "mykeys").put("idToken", t)
             }
-            "shop" -> JSONObject().put("action", "shopkeys").put("shopId", p.getString("shopId", "")).put("token", p.getString("token", ""))
+            "shop" -> if (deviceId(c).isNotBlank()) JSONObject().put("action", "shopkeys").put("deviceId", deviceId(c)).put("token", deviceToken(c))
+                else JSONObject().put("action", "shopkeys").put("shopId", p.getString("shopId", "")).put("token", p.getString("token", ""))
             else -> return null
         }
         val j = try { JSONObject(Net.post(SERVER, body.toString())) } catch (e: Exception) { return "مفيش نت · هنحدّث لما النت يرجع" }
         if (!j.optBoolean("ok")) {
             return when (j.optString("error")) {
                 "role" -> "الأكونت ده مش أونر ولا مدير فرع · التطبيق ده لصاحب المحل والمدير بس"
-                "unpaired" -> { signOut(c); "موبايل المحل اتفك ربطه من الإعدادات · اربطه تاني بكود جديد" }
+                "unpaired" -> { signOut(c); "موبايل المحل اتفك ربطه · اربطه تاني" }
                 "login" -> "ادخل بأكونتك تاني"
                 else -> "مقدرناش نجيب المحافظ · جرّب تاني"
             }
@@ -110,6 +125,7 @@ object Account {
         val e = p.edit().putLong("syncAt", System.currentTimeMillis())
         if (mode(c) == "user") e.putString("name", j.optString("name")).putString("role", j.optString("role"))
         if (mode(c) == "shop" && j.optString("shopName").isNotBlank()) e.putString("shopName", j.optString("shopName"))
+        if (mode(c) == "shop" && j.optString("registerName").isNotBlank()) e.putString("registerName", j.optString("registerName"))
         e.apply()
         val arr = j.optJSONArray("keys")
         Store.applyManaged(c, (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) })

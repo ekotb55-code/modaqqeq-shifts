@@ -1589,6 +1589,7 @@ function ShopPhone({ shop }) {
         <span className="stack" style={{ gap: 0 }}><strong>📱 اربط موبايل المحل</strong><span className="tiny muted">للمحافظ اللي «مع موبايل المحل» · من غير باسورد، ومن غير ما الكاشير يشوف أي أرقام</span></span>
         <button type="button" className="btn sm" onClick={start}>اعمل كود</button>
       </div>
+      <span className="tiny muted" style={{ lineHeight: 1.7 }}>أسهل من الكود: نزّل «مدقق Owners» على موبايل المحل ← «📱 ده موبايل المحل» ← المدير أو الأونر يدخل ويختار الكاشير الأساسي أو الفرعي ← هيظهر QR على شاشة الكاشير ده، صوّره بالموبايل وعلّم على المحافظ اللي عليه.</span>
       <button type="button" className="link" style={{ alignSelf: 'flex-start' }} onClick={unlinkAll}>فك ربط كل موبايلات المحل</button>
       {pair && (
         <Modal title="📱 ربط موبايل المحل" onClose={() => setPair(null)}>

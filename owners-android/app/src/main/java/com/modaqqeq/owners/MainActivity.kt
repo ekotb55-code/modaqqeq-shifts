@@ -166,9 +166,9 @@ class MainActivity : Activity() {
     }
     @Deprecated("back")
     private val SUB = mapOf("menu" to "home", "purchase" to "purchases", "loads" to "home", "load" to "loads", "shift" to "shifts", "shifts" to "home", "history" to "shifts", "expenses" to "home", "diffs" to "home", "reviews" to "home", "wallets" to "home",
-        "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home")
+        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home")
     private var shiftBack = "shifts"
-    private val SUB_TITLE = mapOf("menu" to ("الإعدادات" to "اختار القسم"), "purchase" to ("فاتورة مشتريات" to "كل اللي متسجّل عليها"),
+    private val SUB_TITLE = mapOf("menu" to ("الإعدادات" to "اختار القسم"), "shoplink" to ("📱 ربط موبايل المحل" to "مرة واحدة · المدير أو الأونر بس"), "purchase" to ("فاتورة مشتريات" to "كل اللي متسجّل عليها"),
         "loads" to ("🚚 التحميل والتفريغ" to "طلبات المناديب وحالتها"), "load" to ("طلب تحميل / تفريغ" to "الشيت وصورة السيستم جنب بعض"),
         "shift" to ("الوردية" to "استلم كام، دلوقتي فيها كام، وكل عملياتها"), "shifts" to ("الورديات" to "النهارده والمفتوحة"), "history" to ("📜 سجل الورديات" to "كل الورديات يوم بيوم"), "expenses" to ("المصروفات" to "كل مصروفات النهارده لايف"),
         "diffs" to ("العجز والزيادة" to "ورديات الشهر ده"), "reviews" to ("📋 تقارير التقفيل" to "تقرير كل وردية المحاسب قفلها، يوم بيوم"), "wallets" to ("رصيد المحافظ" to "رسايل كل محفظة النهارده"),
@@ -209,7 +209,8 @@ class MainActivity : Activity() {
         val mode0 = Account.mode(this)
         swipe?.isEnabled = mode0 != "user" || (unlocked && Lock.has(this))
         // مش داخل: صفحة دخول كاملة · داخل ومفيش رقم سري: يختار رقم · مقفول: شاشة الأرقام
-        if (mode0.isEmpty() && page != "set_link") { loginPage(); return }
+        if (mode0.isEmpty() && page != "set_link" && page != "shoplink") { loginPage(); return }
+        if (page == "shoplink" && mode0 != "user") { appBar(); shopLinkPage(); return }
         if (mode0 == "user" && !Lock.has(this)) { pinPage("set"); return }
         if (mode0 == "user" && !unlocked) { pinPage("unlock"); return }
         val mode = Account.mode(this)
@@ -225,9 +226,11 @@ class MainActivity : Activity() {
         when (mode) {
             "shop" -> {
                 root.addView(card().apply {
-                    addView(text("📱 موبايل محل ${Account.shopName(this@MainActivity)}", 18f, bold = true))
+                    addView(text("📱 موبايل محل ${Account.shopLabel(this@MainActivity)}", 18f, bold = true))
                     addView(text("شغال · بيقرا محافظ المحل ويبعتها لمدقق ساكت، من غير شباك ولا أرقام.", 13f, MUTED))
                     addView(text("${Store.active(this@MainActivity).size} محفظة شغالة على الموبايل ده", 13f, "#2E7D32", true).apply { setPadding(0, dp(6), 0, 0) })
+                    Store.active(this@MainActivity).forEach { cn -> addView(text("• " + cn.name, 13f, MUTED)) }
+                    addView(button("🔄 غيّر المحافظ أو اربطه بكاشير تاني", false) { startShopLink() }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(12) } })
                 })
                 return
             }
@@ -389,7 +392,7 @@ class MainActivity : Activity() {
                 acc.addView(text("الصورة دي بتتغيّر على الأكونت كله · بتبان في تطبيق الورديات كمان", 11.5f, FAINT).apply { setPadding(dp(4), dp(6), dp(4), 0) })
             }
             "shop" -> {
-                acc.addView(text("📱 موبايل محل ${Account.shopName(this)}", 17f, bold = true))
+                acc.addView(text("📱 موبايل محل ${Account.shopLabel(this)}", 17f, bold = true))
                 acc.addView(text("بيقرا محافظ المحل اللي «مع موبايل المحل» ويبعتها ساكت، من غير شباك ولا أرقام.", 13f, MUTED))
             }
         }
@@ -416,9 +419,9 @@ class MainActivity : Activity() {
     private fun setLink() {
         if (Account.mode(this).isEmpty()) root.addView(card().apply {
             addView(text("الموبايل ده بتاع مين؟", 17f, bold = true))
-            addView(text("ادخل بأكونتك (صاحب المحل أو المدير) والمحافظ هتتظبط لوحدها. ولو ده موبايل المحل اربطه بالكود اللي في الإعدادات.", 13f, MUTED))
+            addView(text("ادخل بأكونتك (صاحب المحل أو المدير) والمحافظ هتتظبط لوحدها. ولو ده موبايل المحل دوس «ده موبايل المحل» والمدير يربطه بشاشة الكاشير.", 13f, MUTED))
             addView(button("👤 ادخل بأكونتك") { page = "home"; render() }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(10) } })
-            addView(button("📱 ده موبايل المحل", false) { pairDialog() }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) } })
+            addView(button("📱 ده موبايل المحل", false) { startShopLink() }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) } })
         })
         if (Account.mode(this) == "user") {
             val off = Store.readOff(this)
@@ -1882,8 +1885,8 @@ class MainActivity : Activity() {
         }.apply { textSize = 17f; layoutParams = LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(16) } })
         root.addView(box)
         root.addView(TextView(this).apply {
-            text = "📱 ده موبايل المحل؟ اربطه بالكود"; textSize = 14.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(col(BLUE)); gravity = Gravity.CENTER
-            setPadding(0, dp(18), 0, dp(8)); setOnClickListener { pairDialog() }
+            text = "📱 ده موبايل المحل"; textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(col(BLUE)); gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, dp(8)); setOnClickListener { startShopLink() }
         })
         root.addView(TextView(this).apply {
             text = "⚙️ الصلاحيات والإعدادات"; textSize = 13f; setTextColor(col(MUTED)); gravity = Gravity.CENTER
@@ -2488,6 +2491,189 @@ class MainActivity : Activity() {
             }.setNegativeButton("إلغاء", null).show()
     }
 
+    // ── 📱 ربط موبايل المحل بالـQR ──
+    // المدير أو الأونر بيدخل مرة (من غير ما الأكونت يفضل على الموبايل) ← يختار الفرع ← يختار الشاشة (الكاشير الأساسي أو الفرعي)
+    // ← QR يظهر على شاشة الكاشير ده في تطبيق الورديات ← الموبايل يصوّره ← يعلّم على المحافظ اللي على الموبايل.
+    private var slStep = "login"     // login · shop · reg · wait · wallets
+    private var slUser = ""; private var slPass = ""; private var slErr = ""; private var slBusy = false
+    private var slShops: List<JSONObject> = emptyList()
+    private var slShop: JSONObject? = null
+    private var slReg: JSONObject? = null
+    private var slReq: JSONObject? = null
+    private var slState = ""; private var slAt = 0L; private var slLate = false; private var slScanned = false
+    private var slDev: JSONObject? = null
+    private val slPick = mutableSetOf<String>()
+    private val slH = Handler(Looper.getMainLooper())
+
+    private fun startShopLink() {
+        PhoneLink.clear(); slH.removeCallbacksAndMessages(null)
+        slStep = "login"; slErr = ""; slPass = ""; slBusy = false; slShops = emptyList(); slShop = null; slReg = null; slReq = null; slDev = null; slPick.clear()
+        go("shoplink")
+    }
+
+    private fun shopLinkPage() {
+        val box = card()
+        fun big(t: String, primary: Boolean = true, f: () -> Unit) = button(t, primary, f).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(10) } }
+        fun err() { if (slErr.isNotBlank()) box.addView(text("⚠️ $slErr", 13.5f, "#B3261E", true).apply { setPadding(dp(4), dp(10), dp(4), 0) }) }
+        fun link(t: String, f: () -> Unit) = root.addView(TextView(this).apply {
+            text = t; textSize = 13.5f; setTextColor(col(BLUE)); gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(6)); setOnClickListener { f() } })
+        val shopName = slShop?.optString("name").orEmpty()
+        when (slStep) {
+            "login" -> {
+                box.addView(text("١) دخول المدير أو الأونر", 17f, bold = true))
+                box.addView(text("مرة واحدة بس علشان نربط الموبايل ده بالمحل. الأكونت مش هيفضل على الموبايل بعد الربط.", 13f, MUTED))
+                box.addView(field("الإيميل أو اسم المستخدم", slUser, false) { slUser = it })
+                box.addView(field("الباسورد", slPass, true) { slPass = it })
+                err()
+                box.addView(big(if (slBusy) "لحظة…" else "كمّل") {
+                    if (slBusy) return@big
+                    if (slUser.isBlank() || slPass.isBlank()) { slErr = "اكتب الإيميل والباسورد"; render(); return@big }
+                    slBusy = true; slErr = ""; render()
+                    var shops: List<JSONObject> = emptyList()
+                    bg({ val r = PhoneLink.signIn(slUser, slPass); shops = r.second; r.first }) { e ->
+                        slBusy = false
+                        if (e != null) { slErr = e; render(); return@bg }
+                        slPass = ""; slShops = shops
+                        if (shops.size == 1) { slShop = shops[0]; slStep = "reg" } else slStep = "shop"
+                        render()
+                    }
+                })
+                root.addView(box)
+                link("عندك كود من ٦ أرقام من الإعدادات؟ اكتبه") { pairDialog() }
+            }
+            "shop" -> {
+                box.addView(text("أهلًا ${PhoneLink.who} 👋", 17f, bold = true))
+                box.addView(text("الموبايل ده في أنهي فرع؟", 14f, MUTED))
+                slShops.forEach { sh -> box.addView(big("📍 " + sh.optString("name"), false) { slShop = sh; slErr = ""; slStep = "reg"; render() }) }
+                err()
+                root.addView(box)
+            }
+            "reg" -> {
+                box.addView(text("٢) الـQR يظهر فين؟", 17f, bold = true))
+                box.addView(text("اختار الشاشة اللي الموبايل ده هيتربط بيها في $shopName. المحافظ اللي عليه هتتحسب للكاشير ده.", 13f, MUTED))
+                objs(slShop?.optJSONArray("regs") ?: JSONArray()).forEachIndexed { i, r ->
+                    box.addView(big("🖥 " + r.optString("name"), i == 0) {
+                        if (slBusy) return@big
+                        slReg = r; slRequest()
+                    })
+                }
+                if (slBusy) box.addView(text("بنطلب الـQR…", 13f, MUTED).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+                err()
+                root.addView(box)
+                if (slShops.size > 1) link("اختار فرع تاني") { slStep = "shop"; slErr = ""; render() }
+            }
+            "wait" -> {
+                val rn = slReq?.optString("registerName").orEmpty()
+                box.addView(text("٣) صوّر الـQR اللي على شاشة $rn", 17f, bold = true))
+                box.addView(text("طلبنا QR على شاشة «$rn» في $shopName (تطبيق الورديات).", 13f, MUTED))
+                val (msg, color) = when {
+                    slState == "shown" -> "✅ الـQR ظاهر على الشاشة دلوقتي · صوّره بالموبايل" to "#2E7D32"
+                    slState == "expired" -> "⌛ الكود خلص وقته · اطلب QR جديد" to "#B3261E"
+                    slState == "gone" -> "الطلب ده اتلغى (اتطلب QR أحدث) · اطلب QR جديد" to "#B3261E"
+                    slState == "done" -> "الكود ده اتستخدم · اطلب QR جديد" to "#B3261E"
+                    slLate -> "⚠️ الـQR مظهرش لسه.\n• افتح شاشة «$rn» في تطبيق الورديات على الكمبيوتر (لازم يكون فيه كاشير داخل عليها).\n• ولو الشاشة مفتوحة ومش ظاهر الـQR اعمل Refresh للصفحة (F5)." to "#8A5A00"
+                    else -> "⏳ مستنيين الشاشة تعرض الـQR…" to MUTED
+                }
+                box.addView(text(msg, 14f, color, true).apply { setPadding(dp(4), dp(12), dp(4), dp(4)) })
+                err()
+                if (slBusy) box.addView(text("بيربط…", 13f, MUTED).apply { setPadding(dp(4), dp(8), dp(4), 0) })
+                box.addView(big("📷 صوّر الـQR") { if (!slBusy) scanLink() })
+                box.addView(big("🔁 اطلب QR جديد", false) { if (!slBusy) slRequest() })
+                root.addView(box)
+                link("اختار شاشة تانية") { slH.removeCallbacksAndMessages(null); slStep = "reg"; slErr = ""; render() }
+            }
+            "wallets" -> {
+                val d = slDev ?: return
+                box.addView(text("✓ اتربط بـ${d.optString("registerName")} · ${d.optString("shopName")}", 15f, "#2E7D32", true))
+                box.addView(text("٤) علّم على المحافظ اللي على الموبايل ده", 17f, bold = true).apply { setPadding(0, dp(10), 0, 0) })
+                val keys = objs(d.optJSONArray("keys") ?: JSONArray())
+                if (keys.isEmpty()) box.addView(text("مفيش محافظ «مع موبايل المحل» في إعدادات المحل لسه. ظبطها من تطبيق الورديات (الإعداد ← المحل ← رسايل البنك)، والموبايل هياخدها لوحده بعد كده.", 13f, "#8A5A00"))
+                else box.addView(text("دي محافظ المحل. علّمنا على اللي تبع «${d.optString("registerName")}»، وإنت عدّل لو فيه حاجة غلط. الموبايل هيقرا اللي متعلّم عليه بس.", 13f, MUTED))
+                keys.forEach { k ->
+                    val id = k.optString("k")
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0) }
+                    walletIcon(k.optString("wallet"))?.let { ic -> row.addView(ImageView(this).apply { setImageDrawable(ic); layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) } }) }
+                    row.addView(check(k.optString("label"), id in slPick) { v -> if (v) slPick.add(id) else slPick.remove(id) }, LinearLayout.LayoutParams(0, -2, 1f))
+                    box.addView(row)
+                    if (k.optString("also").isNotBlank()) box.addView(text("شغالة كمان على موبايل ${k.optString("also")} · لو اتنقلت للموبايل ده شيلها من هناك", 11.5f, "#8A5A00").apply { setPadding(dp(40), 0, dp(4), dp(4)) })
+                }
+                err()
+                box.addView(big(if (slBusy) "لحظة…" else "خلّصت ✓") {
+                    if (slBusy) return@big
+                    if (keys.isNotEmpty() && slPick.isEmpty()) { slErr = "علّم على محفظة واحدة على الأقل"; render(); return@big }
+                    slBusy = true; slErr = ""; render()
+                    val pick = keys.map { it.optString("k") }.filter { it in slPick }
+                    bg({ PhoneLink.finish(this, d, pick) }) { e ->
+                        slBusy = false
+                        if (Account.isShopPhone(this) && Account.deviceId(this) == d.optString("deviceId")) {
+                            toast(if (e == null) "اتربط ✓ موبايل ${Account.shopLabel(this)}" else "اتربط ✓ · المحافظ هتتحدّث أول ما النت يرجع")
+                            slStep = "login"; page = "home"; render()
+                        } else { slErr = e ?: "حصلت مشكلة · جرّب تاني"; render() }
+                    }
+                })
+                root.addView(box)
+            }
+        }
+    }
+
+    private fun slRequest() {
+        val sh = slShop ?: return; val rg = slReg ?: return
+        slH.removeCallbacksAndMessages(null)
+        slBusy = true; slErr = ""; render()
+        var res: JSONObject? = null
+        bg({ val r = PhoneLink.start(sh.optString("id"), rg.optString("id")); res = r.second; r.first }) { e ->
+            slBusy = false
+            if (e != null) { slErr = e; render(); return@bg }
+            slReq = res; slState = "wait"; slAt = System.currentTimeMillis(); slLate = false; slScanned = false; slStep = "wait"; render(); slPoll()
+        }
+    }
+    // كل شوية: الشاشة عرضت الـQR؟ أول ما يظهر الكاميرا بتفتح لوحدها
+    private fun slPoll() {
+        slH.postDelayed(object : Runnable {
+            override fun run() {
+                val req = slReq ?: return
+                val shopId = slShop?.optString("id") ?: return
+                if (page != "shoplink" || slStep != "wait") return
+                val tick = this
+                Thread {
+                    val st = runCatching { PhoneLink.status(shopId, req.optString("id")) }.getOrDefault("")
+                    runOnUiThread {
+                        if (page != "shoplink" || slStep != "wait" || slReq !== req) return@runOnUiThread
+                        val was = slState; val wasLate = slLate
+                        if (st == "shown" || st == "gone" || (st == "done" && !slBusy) || st == "wait") slState = st
+                        if (slState == "wait" && System.currentTimeMillis() > req.optLong("expMs", Long.MAX_VALUE)) slState = "expired"
+                        slLate = slState == "wait" && System.currentTimeMillis() - slAt > 15_000
+                        if (slState == "shown" && !slScanned && !slBusy) { slScanned = true; scanLink() }
+                        if (slState != was || slLate != wasLate) render()
+                        if (slState == "wait" || slState == "shown") slH.postDelayed(tick, 2500)
+                    }
+                }.start()
+            }
+        }, 1500)
+    }
+    private fun scanLink() {
+        IntentIntegrator(this).apply {
+            setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+            setPrompt("صوّر الـQR اللي ظاهر على شاشة الكاشير")
+            setBeepEnabled(false); setOrientationLocked(false)
+        }.initiateScan()
+    }
+    private fun slOnScan(t: String) {
+        if (PhoneLink.idToken == null) { toast("ابدأ من «📱 ده موبايل المحل» والمدير يدخل الأول"); startShopLink(); return }
+        if (page != "shoplink") go("shoplink")
+        slBusy = true; slErr = ""; render()
+        var dev: JSONObject? = null
+        bg({ val r = PhoneLink.done(this, t); dev = r.second; r.first }) { e ->
+            slBusy = false
+            val d = dev
+            if (e != null || d == null) { slErr = e ?: "حصلت مشكلة · جرّب تاني"; slScanned = false; render(); return@bg }
+            slH.removeCallbacksAndMessages(null)
+            slDev = d; slPick.clear()
+            objs(d.optJSONArray("keys") ?: JSONArray()).forEach { if (it.optBoolean("suggest")) slPick.add(it.optString("k")) }
+            slStep = "wallets"; render()
+        }
+    }
+
     // موبايل المحل: كود من ٦ أرقام أو QR من الإعدادات ← رسايل البنك ← «اربط موبايل المحل»
     private fun pairDialog() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(20), dp(8), dp(20), 0) }
@@ -2530,7 +2716,11 @@ class MainActivity : Activity() {
         val r = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
         if (r == null) { super.onActivityResult(requestCode, resultCode, data); return }
         val t = r.contents ?: return
-        if (t.startsWith("MDQPAIR:")) doPair(t.removePrefix("MDQPAIR:")) else toast("ده مش كود ربط مدقق")
+        when {
+            t.startsWith("MDQLINK:") -> slOnScan(t)
+            t.startsWith("MDQPAIR:") -> doPair(t.removePrefix("MDQPAIR:"))
+            else -> { toast("ده مش كود ربط مدقق"); if (page == "shoplink" && slStep == "wait") slScanned = false }
+        }
     }
 
     // التطبيقات اللي على التليفون، والمحافظ والبنوك الأول

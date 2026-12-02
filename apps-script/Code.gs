@@ -244,7 +244,12 @@ function doPost(e) {
     if (body.action === 'allowEarly') return json_(allowEarly_(body.shiftId, uidOf_(body.idToken)));
     if (body.action === 'mykeys') return json_(myKeys_(body.idToken));
     if (body.action === 'pair') return json_(pair_(body.code));
-    if (body.action === 'shopkeys') return json_(shopKeys_(body.shopId, body.token));
+    if (body.action === 'shopkeys') return json_(shopKeys_(body.shopId, body.token, body.deviceId));
+    if (body.action === 'linkShops') return json_(linkShops_(body));
+    if (body.action === 'linkStart') return json_(linkStart_(body));
+    if (body.action === 'linkShown') return json_(linkShown_(body));
+    if (body.action === 'linkDone') return json_(linkDone_(body));
+    if (body.action === 'linkKeys') return json_(linkKeys_(body));
     if (body.action === 'purchases') return json_(purchases_(body));
     if (body.action === 'purchase') return json_(purchase_(body));
     if (body.action === 'pimage') return json_(purImage_(body));
@@ -479,7 +484,7 @@ function mateOf_(shopId, wallet, p, now, src) {
 // ───────── تطبيق «مدقق Owners» بيجيب محافظه لوحده ─────────
 // كل محفظة في الإعدادات ليها «مع مين؟»: موبايل المحل ('shop') أو أكونت شخص (uid).
 // صاحب الأكونت يدخل التطبيق فيجيله المحافظ اللي باسمه؛ وموبايل المحل يتربط مرة بكود/QR من الإعدادات.
-const WALLET_NAMES_ = { insta: 'انستاباي', insta2: 'انستاباي شخصي', vf: 'فودافون كاش', vf2: 'فودافون كاش شخصي', nbe: 'الأهلي فون كاش' };
+const WALLET_NAMES_ = { insta: 'انستاباي', insta2: 'انستاباي شخصي', vf: 'فودافون كاش', vf2: 'فودافون كاش شخصي', nbe: 'الأهلي فون كاش', insta3: 'انستاباي فرعي', vf3: 'فودافون كاش فرعي' };
 const WEB_KEY_ = 'AIzaSyCRCvSveuol7K9eQdDVTPEFundBVD8HtWs'; // مفتاح Firebase العام (نفس اللي في التطبيق)
 function keysWhere_(filters) {
   const where = filters.length === 1 ? filters[0] : { compositeFilter: { op: 'AND', filters: filters } };
@@ -583,13 +588,183 @@ function pair_(code) {
   if (!d.token) return { ok: false, error: 'code' };
   return { ok: true, shopId: p.shopId, shopName: p.shopName || '', token: d.token };
 }
-function shopKeys_(shopId, token) {
+function shopKeys_(shopId, token, deviceId) {
+  if (deviceId) return phoneKeys_(String(deviceId), token);
   if (!shopId || !token) return { ok: false, error: 'unpaired' };
   const dr = req_('get', FS + '/shopDevices/' + shopId);
   const d = dr.code === 200 ? fields_(dr.json) : {};
   if (!d.token || d.token !== String(token)) return { ok: false, error: 'unpaired' };
   const sr = req_('get', FS + '/shops/' + shopId);
   return { ok: true, shopName: sr.code === 200 ? (fields_(sr.json).name || '') : '', keys: keysWhere_([eqF_('shopId', shopId), eqF_('holder', 'shop')]) };
+}
+
+// ───────── ربط موبايل المحل من التطبيق نفسه (QR على شاشة الكاشير) ─────────
+// المدير أو الأونر بيدخل مرة واحدة على موبايل المحل ويختار الفرع والدرج (الكاشير الأساسي أو الفرعي).
+// السيرفر بيحط طلب في المحل نفسه (shops/{id}.phoneLink)، فيظهر QR على شاشة الكاشير ده بس.
+// الموبايل يصوّره ← يتربط بالدرج ده (shopPhones/{id})، والمدير يعلّم على المحافظ اللي على الموبايل.
+// المحافظ اللي «فرعي» (انستاباي فرعي، فودافون كاش فرعي) بتتحسب للكاشير الفرعي لوحدها.
+const LINK_ROLES_ = ['owner', 'manager', 'admin', 'support'];
+const SUB_WALLETS_ = ['insta3', 'vf3'];
+const MAIN_REG_NAME_ = 'الكاشير الأساسي';
+function rnd_(n) { return Utilities.getUuid().replace(/-/g, '').slice(0, n); }
+function strArr_(list) { return { arrayValue: (list || []).length ? { values: list.map(function (x) { return { stringValue: String(x) }; }) } : {} }; }
+function linkUser_(idToken) {
+  const uid = uidOf_(idToken);
+  if (!uid) return { error: 'login' };
+  const ur = req_('get', FS + '/users/' + uid);
+  const u = ur.code === 200 ? fields_(ur.json) : {};
+  if (!u.role || u.disabled || LINK_ROLES_.indexOf(u.role) < 0) return { error: 'role' };
+  u.uid = uid;
+  u.isAdmin = ['admin', 'support'].indexOf(u.role) >= 0;
+  return u;
+}
+function linkMay_(u, shopId) { return u.isAdmin || (u.shopIds || []).indexOf(shopId) >= 0; }
+function regsOf_(shop) {
+  return (shop.registers || []).filter(function (r) { return r && r.id && r.active !== false && String(r.name || '').trim(); })
+    .map(function (r) { return { id: String(r.id), name: String(r.name).trim(), kind: r.kind || 'sub', wallets: r.wallets || [] }; });
+}
+function regName_(shop, reg) {
+  if (!reg || reg === 'main') return MAIN_REG_NAME_;
+  const r = regsOf_(shop).filter(function (x) { return x.id === reg; })[0];
+  return r ? r.name : '';
+}
+// محافظ الدرج: الأساسي = محافظ المحل من غير «فرعي»، والفرعي = المحافظ اللي متعلّم عليها في «الأدراج في المحل»
+function regWallets_(shop, reg) {
+  if (!reg || reg === 'main') return (shop.wallets || []).filter(function (w) { return SUB_WALLETS_.indexOf(w) < 0; });
+  const r = regsOf_(shop).filter(function (x) { return x.id === reg; })[0];
+  return r ? r.wallets : [];
+}
+function getShop_(shopId) {
+  if (!shopId || !/^[\w-]{1,80}$/.test(String(shopId))) return null;
+  const r = req_('get', FS + '/shops/' + shopId);
+  return r.code === 200 ? fields_(r.json) : null;
+}
+// الفروع اللي الأونر/المدير يقدر يربط فيها موبايل، وأدراج كل فرع
+function linkShops_(b) {
+  const u = linkUser_(b.idToken);
+  if (u.error) return { ok: false, error: u.error };
+  let list = [];
+  if (u.isAdmin && !(u.shopIds || []).length) {
+    const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'shops' }], select: { fields: [{ fieldPath: 'name' }, { fieldPath: 'registers' }] }, limit: 500 } });
+    list = (q.json || []).filter(function (x) { return x.document; }).map(function (x) { const f = fields_(x.document); f.id = x.document.name.split('/').pop(); return f; });
+  } else {
+    (u.shopIds || []).forEach(function (id) { const s = getShop_(id); if (s) { s.id = id; list.push(s); } });
+  }
+  const shops = list.map(function (s) {
+    return { id: s.id, name: s.name || '', regs: [{ id: 'main', name: MAIN_REG_NAME_ }].concat(regsOf_(s).map(function (r) { return { id: r.id, name: r.name }; })) };
+  }).sort(function (a, b) { return a.name.localeCompare(b.name, 'ar'); });
+  return { ok: true, name: u.name || '', role: u.role, shops: shops };
+}
+// المدير طلب QR: بيظهر على شاشة الكاشير اللي اختاره (الطلب الجديد بيلغي اللي قبله)
+function linkStart_(b) {
+  const u = linkUser_(b.idToken);
+  if (u.error) return { ok: false, error: u.error };
+  const shopId = String(b.shopId || '');
+  if (!linkMay_(u, shopId)) return { ok: false, error: 'shop' };
+  const shop = getShop_(shopId);
+  if (!shop) return { ok: false, error: 'shop' };
+  const reg = String(b.register || 'main');
+  const rn = regName_(shop, reg);
+  if (!rn) return { ok: false, error: 'reg' };
+  const now = Date.now();
+  const link = { id: rnd_(10), secret: rnd_(24), register: reg, registerName: rn, byUid: u.uid, byName: u.name || '', atMs: now, expMs: now + 10 * 60000, status: 'wait', shownAtMs: 0 };
+  const r = req_('patch', FS + '/shops/' + shopId + '?updateMask.fieldPaths=phoneLink', { fields: { phoneLink: { mapValue: { fields: toFields_(link) } } } });
+  if (r.code !== 200) return { ok: false, error: 'save' };
+  return { ok: true, id: link.id, shopName: shop.name || '', registerName: rn, expMs: link.expMs };
+}
+// شاشة الكاشير بتقول «الـQR ظهر عندي» علشان الموبايل يعرف يفتح الكاميرا
+function linkShown_(b) {
+  const uid = uidOf_(b.idToken);
+  if (!uid) return { ok: false, error: 'login' };
+  const ur = req_('get', FS + '/users/' + uid);
+  const u = ur.code === 200 ? fields_(ur.json) : {};
+  const shopId = String(b.shopId || '');
+  if (!u.role || u.disabled || !((u.shopIds || []).indexOf(shopId) >= 0 || ['admin', 'support'].indexOf(u.role) >= 0)) return { ok: false, error: 'role' };
+  const shop = getShop_(shopId);
+  const L = shop && shop.phoneLink;
+  if (!L || L.id !== String(b.id || '')) return { ok: false, error: 'gone' };
+  if (L.status !== 'wait') return { ok: true };
+  req_('patch', FS + '/shops/' + shopId + '?updateMask.fieldPaths=phoneLink.status&updateMask.fieldPaths=phoneLink.shownAtMs&updateMask.fieldPaths=phoneLink.shownBy',
+    { fields: { phoneLink: { mapValue: { fields: toFields_({ status: 'shown', shownAtMs: Date.now(), shownBy: u.name || '' }) } } } });
+  return { ok: true };
+}
+// الموبايل صوّر الـQR: نعمل له ربط بالدرج ده، ونرجّع محافظ المحل اللي «مع موبايل المحل» علشان المدير يعلّم عليها
+function linkDone_(b) {
+  const u = linkUser_(b.idToken);
+  if (u.error) return { ok: false, error: u.error };
+  const shopId = String(b.shopId || '');
+  const shop = getShop_(shopId);
+  const L = shop && shop.phoneLink;
+  if (!L || L.id !== String(b.id || '') || L.secret !== String(b.secret || '')) return { ok: false, error: 'code' };
+  if (L.status === 'done') return { ok: false, error: 'used' };
+  if (!(Number(L.expMs) > Date.now())) return { ok: false, error: 'expired' };
+  if (L.byUid !== u.uid) return { ok: false, error: 'other' };
+  // مفتاح المحل: «فك ربط كل موبايلات المحل» من الإعدادات بيغيّره، فكل الموبايلات اللي اتربطت قبلها تتفك
+  const dr = req_('get', FS + '/shopDevices/' + shopId);
+  let shopToken = dr.code === 200 ? fields_(dr.json).token : '';
+  if (!shopToken) {
+    shopToken = rnd_(32);
+    req_('patch', FS + '/shopDevices/' + shopId, { fields: toFields_({ token: shopToken, atMs: Date.now() }) });
+  }
+  const reg = L.register || 'main';
+  const rn = regName_(shop, reg) || L.registerName || MAIN_REG_NAME_;
+  const deviceId = 'p' + rnd_(15);
+  const token = rnd_(32);
+  const keys = keysWhere_([eqF_('shopId', shopId), eqF_('holder', 'shop')]);
+  const sug = regWallets_(shop, reg);
+  // كل محفظة شغالة على موبايل تاني في نفس المحل؟
+  const also = {};
+  const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'shopPhones' }], where: eqF_('shopId', shopId) } });
+  (q.json || []).filter(function (x) { return x.document; }).forEach(function (x) {
+    const p = fields_(x.document);
+    if (p.shopToken !== shopToken || p.pending) return;
+    if (b.prevId && x.document.name.split('/').pop() === String(b.prevId)) return;
+    (p.keys || []).forEach(function (k) { (also[k] = also[k] || []).push(p.registerName || MAIN_REG_NAME_); });
+  });
+  const fields = toFields_({ shopId: shopId, shopName: shop.name || '', register: reg, registerName: rn, token: token, shopToken: shopToken,
+    byUid: u.uid, byName: u.name || '', model: String(b.model || '').slice(0, 80), atMs: Date.now(), pending: true });
+  fields.keys = strArr_([]); fields.seen = strArr_([]);
+  const w = req_('patch', FS + '/shopPhones/' + deviceId, { fields: fields });
+  if (w.code !== 200) return { ok: false, error: 'save' };
+  // نفس الموبايل كان مربوط قبل كده: الربط القديم يتلغي
+  if (b.prevId && /^p\w{6,20}$/.test(String(b.prevId))) {
+    const pr = req_('get', FS + '/shopPhones/' + b.prevId);
+    if (pr.code === 200 && fields_(pr.json).token === String(b.prevToken || '')) req_('delete', FS + '/shopPhones/' + b.prevId);
+  }
+  req_('patch', FS + '/shops/' + shopId + '?updateMask.fieldPaths=phoneLink.status&updateMask.fieldPaths=phoneLink.doneAtMs',
+    { fields: { phoneLink: { mapValue: { fields: toFields_({ status: 'done', doneAtMs: Date.now() }) } } } });
+  return { ok: true, deviceId: deviceId, token: token, shopId: shopId, shopName: shop.name || '', register: reg, registerName: rn,
+    keys: keys.map(function (k) { return { k: k.k, label: k.label, wallet: k.wallet, suggest: sug.indexOf(k.wallet) >= 0, also: (also[k.k] || []).join('، ') }; }) };
+}
+// المدير علّم على المحافظ اللي على الموبايل ده
+function linkKeys_(b) {
+  const id = String(b.deviceId || '');
+  if (!/^p\w{6,20}$/.test(id)) return { ok: false, error: 'unpaired' };
+  const pr = req_('get', FS + '/shopPhones/' + id);
+  const p = pr.code === 200 ? fields_(pr.json) : null;
+  if (!p || p.token !== String(b.token || '')) return { ok: false, error: 'unpaired' };
+  const all = keysWhere_([eqF_('shopId', p.shopId), eqF_('holder', 'shop')]).map(function (k) { return k.k; });
+  const pick = (b.keys || []).map(String).filter(function (k) { return all.indexOf(k) >= 0; });
+  const r = req_('patch', FS + '/shopPhones/' + id + '?updateMask.fieldPaths=keys&updateMask.fieldPaths=seen&updateMask.fieldPaths=pending',
+    { fields: { keys: strArr_(pick), seen: strArr_(all), pending: { booleanValue: false } } });
+  return r.code === 200 ? { ok: true } : { ok: false, error: 'save' };
+}
+// موبايل اتربط بالـQR: المحافظ اللي المدير علّم عليها، ولو اتضافت محفظة جديدة للدرج ده بعد الربط بتيجي لوحدها
+function phoneKeys_(deviceId, token) {
+  if (!/^p\w{6,20}$/.test(deviceId)) return { ok: false, error: 'unpaired' };
+  const pr = req_('get', FS + '/shopPhones/' + deviceId);
+  const p = pr.code === 200 ? fields_(pr.json) : null;
+  if (!p || !token || p.token !== String(token)) return { ok: false, error: 'unpaired' };
+  const dr = req_('get', FS + '/shopDevices/' + p.shopId);
+  const d = dr.code === 200 ? fields_(dr.json) : {};
+  if (!d.token || d.token !== p.shopToken) return { ok: false, error: 'unpaired' };
+  const shop = getShop_(p.shopId) || {};
+  const sug = regWallets_(shop, p.register);
+  const sel = p.keys || [], seen = p.seen || [];
+  const keys = keysWhere_([eqF_('shopId', p.shopId), eqF_('holder', 'shop')]).filter(function (k) {
+    return sel.indexOf(k.k) >= 0 || (seen.indexOf(k.k) < 0 && sug.indexOf(k.wallet) >= 0);
+  });
+  return { ok: true, shopName: shop.name || p.shopName || '', register: p.register || 'main', registerName: regName_(shop, p.register) || p.registerName || MAIN_REG_NAME_, keys: keys };
 }
 // ───────── المشتريات لصاحب المحل ─────────
 // من شيت «فواتير المشتريات» بتاع لوحة الدعم (متشارك مع الحساب ده مشاهدة بس) — من غير ما نلمس مشروع «دليل الموظفين».
