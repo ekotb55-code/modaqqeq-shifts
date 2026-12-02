@@ -18,16 +18,17 @@ object ShiftHistory {
     // آخر نتيجة (بتظهر على طول لحد ما الجديدة توصل) · لازم تكون لنفس عدد الأيام
     fun cached(c: Context): JSONObject? = prefs(c).getString("last", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
         ?.takeIf { it.optInt("days") == days(c) }
+    // نسخة الرسوم البيانية (📈) متحفوظة لوحدها بعدد أيامها
+    fun cachedAs(c: Context, key: String, n: Int): JSONObject? = prefs(c).getString(key, null)?.let { runCatching { JSONObject(it) }.getOrNull() }?.takeIf { it.optInt("days") == n }
 
     private fun inDays(keys: List<String>) = JSONObject().put("fieldFilter", JSONObject().put("field", JSONObject().put("fieldPath", "day")).put("op", "IN")
         .put("value", JSONObject().put("arrayValue", JSONObject().put("values", JSONArray(keys.map { JSONObject().put("stringValue", it) })))))
 
     // بيرجّع null لو تمام، أو سبب المشكلة
-    fun load(c: Context): String? {
+    fun load(c: Context, n: Int = days(c), key: String = "last"): String? {
         val token = try { Account.idToken(c) } catch (e: Exception) { return "مفيش نت" } ?: return "ادخل بأكونتك تاني"
         if (Home.cached(c) == null) Home.load(c)?.let { return it }
         val shops = (Home.cached(c)?.optJSONArray("shops") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-        val n = days(c)
         val now = System.currentTimeMillis()
         val keys = (0 until n).map { Home.dayKey(now - it * 86_400_000L) }.distinct().take(30)
         return try {
@@ -55,7 +56,7 @@ object ShiftHistory {
                         .put("acked", lg?.optBoolean("acknowledged") ?: false))
                 }
             }
-            prefs(c).edit().putString("last", JSONObject().put("at", now).put("days", n).put("list", out).toString()).apply()
+            prefs(c).edit().putString(key, JSONObject().put("at", now).put("days", n).put("list", out).toString()).apply()
             null
         } catch (e: Exception) { "مقدرناش نجيب السجل · جرّب تاني" }
     }
