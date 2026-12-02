@@ -1368,9 +1368,18 @@ function selfUpdate() {
     });
     call('put', API + '/content', { files: files });
     const v = call('post', API + '/versions', { description: 'GitHub ' + Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm') });
-    // النشر اللي السكريبت ده شغال عليه (نفس اللينك)، علشان نفس الكود يشتغل في أي مشروع اتلزق فيه
+    // النشر اللي السكريبت ده شغال عليه (نفس اللينك)، علشان نفس الكود يشتغل في أي مشروع اتلزق فيه:
+    // اللينك بتاع السكريبت أو DEPLOY_ID لو موجودين في المشروع ده، غير كده كل نشر «تطبيق ويب» متنشر بإصدار
     const own = (String(ScriptApp.getService().getUrl() || '').match(/\/s\/([\w-]{20,})\/exec/) || [])[1];
-    call('put', API + '/deployments/' + (own || DEPLOY_ID), { deploymentConfig: { versionNumber: v.versionNumber, manifestFileName: 'appsscript', description: 'تحديث تلقائي من GitHub' } });
+    const deps = (call('get', API + '/deployments?pageSize=50').deployments || []).filter(function (d) {
+      return d.deploymentConfig && d.deploymentConfig.versionNumber && (d.entryPoints || []).some(function (e) { return e.entryPointType === 'WEB_APP'; });
+    });
+    let targets = deps.filter(function (d) { return d.deploymentId === own || d.deploymentId === DEPLOY_ID; });
+    if (!targets.length) targets = deps;
+    if (!targets.length) return selfLog_(false, 'مفيش نشر «تطبيق ويب» في المشروع ده');
+    targets.forEach(function (d) {
+      call('put', API + '/deployments/' + d.deploymentId, { deploymentConfig: { versionNumber: v.versionNumber, manifestFileName: 'appsscript', description: 'تحديث تلقائي من GitHub' } });
+    });
     props.setProperty('SELF_HASH', hash);
     return selfLog_(true, 'اتحدّث للنسخة ' + v.versionNumber);
   } catch (e) {
