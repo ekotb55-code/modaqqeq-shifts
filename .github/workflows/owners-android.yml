@@ -40,6 +40,9 @@ jobs:
           cp owners-android/app/build/outputs/apk/release/app-release.apk modaqqeq-owners.apk
           gh release view owners-latest >/dev/null 2>&1 || gh release create owners-latest --title "مدقق Owners" --notes "آخر نسخة من تطبيق مدقق Owners (أندرويد)"
           gh release upload owners-latest modaqqeq-owners.apk --clobber
+          # رقم النسخة (نفس اللي في build.gradle.kts) · التطبيق بيقراه علشان يعرف إن فيه تحديث. بيترفع بعد الـAPK.
+          echo "{\"code\":$GITHUB_RUN_NUMBER,\"name\":\"1.0.$GITHUB_RUN_NUMBER\"}" > owners-version.json
+          gh release upload owners-latest owners-version.json --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: modaqqeq-owners

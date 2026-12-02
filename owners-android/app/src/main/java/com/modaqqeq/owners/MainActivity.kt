@@ -126,6 +126,7 @@ class MainActivity : Activity() {
         // أرقام الصفحة الرئيسية: لو آخر تحديث أقدم من دقيقتين
         if (Account.mode(this) == "user" && System.currentTimeMillis() - (Home.cached(this)?.optLong("at") ?: 0) > 2 * 60_000) refreshHome(false)
         if (Account.mode(this) == "user" && page == "transfers" && System.currentTimeMillis() - (Transfers.cached(this)?.optLong("at") ?: 0) > 60_000) refreshTransfers(false)
+        Updater.onResume(this)
     }
 
     private var loadingHome = false
@@ -202,6 +203,8 @@ class MainActivity : Activity() {
         swipe?.setColorSchemeColors(Color.parseColor(T.main), Color.parseColor(T.pink), Color.parseColor(T.green))
         bar.removeAllViews()
         renderInner(); applyFont(root); applyFont(bar)
+        // فيه تحديث جديد؟ (بعد ما يفتح القفل)
+        if (Account.mode(this) != "user" || unlocked) Updater.prompt(this)
     }
 
     private fun renderInner() {
@@ -327,6 +330,9 @@ class MainActivity : Activity() {
             setOnClickListener { shareApp() }
         })
         root.addView(text("مدقق Owners · نسخة ${packageManager.getPackageInfo(packageName, 0).versionName}", 11f, FAINT).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) })
+        // 🔄 دوّر على تحديث بإيدك
+        root.addView(text(if (Updater.available(this)) "📲 فيه تحديث جديد · دوس هنا" else "🔄 دوّر على تحديث", 13f, BLUE, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { Updater.check(this@MainActivity, true) } })
     }
 
     // المشاركة: الرابط (واتساب والكلام) أو ملف التطبيق نفسه (بلوتوث والمشاركة القريبة، من غير نت)
