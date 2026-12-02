@@ -59,4 +59,24 @@ object ShiftHistory {
             null
         } catch (e: Exception) { "مقدرناش نجيب السجل · جرّب تاني" }
     }
+
+    // 📋 تقارير التقفيل: كل وردية المحاسب راجعها/قفلها في يوم معيّن (نفس اللي في تقرير الإشعار)
+    fun reports(c: Context, day: String): Pair<List<JSONObject>?, String?> {
+        val token = try { Account.idToken(c) } catch (e: Exception) { return null to "مفيش نت" } ?: return null to "ادخل بأكونتك تاني"
+        if (Home.cached(c) == null) Home.load(c)?.let { return null to it }
+        val shops = (Home.cached(c)?.optJSONArray("shops") ?: JSONArray()).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        return try {
+            shops.flatMap { s ->
+                Home.query(token, "reviews", Home.eq("shopId", s.optString("id")), Home.eq("day", day)).map { r ->
+                    val t = r.optJSONObject("totals") ?: JSONObject()
+                    fun n(o: JSONObject, k: String) = o.optDouble(k, Double.NaN).takeIf { !it.isNaN() } ?: JSONObject.NULL
+                    JSONObject().put("id", r.optString("_id")).put("_shopId", s.optString("id")).put("_shop", s.optString("name"))
+                        .put("cashier", r.optString("cashierName")).put("by", r.optString("accountantName"))
+                        .put("closed", !r.isNull("closedAt") && r.has("closedAt")).put("closedAt", r.optDouble("closedAt", 0.0)).put("startedAt", r.optDouble("startedAt", 0.0))
+                        .put("sales", n(r, "sales")).put("diff", n(r, "diff")).put("expenses", t.optDouble("expenses", 0.0))
+                        .put("cash", n(t, "cash")).put("insta", n(t, "insta")).put("vf", n(t, "vf"))
+                }
+            }.sortedByDescending { it.optDouble("closedAt").takeIf { v -> v > 0 } ?: it.optDouble("startedAt") } to null
+        } catch (e: Exception) { null to "مقدرناش نجيب التقارير · جرّب تاني" }
+    }
 }
