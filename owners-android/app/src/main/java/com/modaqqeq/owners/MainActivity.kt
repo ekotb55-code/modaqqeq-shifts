@@ -131,7 +131,7 @@ class MainActivity : Activity() {
     private fun refreshHome(say: Boolean) {
         if (loadingHome) return
         loadingHome = true; render()
-        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) }; if ("mine" in Home.cards(this)) runCatching { if (MyAccounts.shopsCached(this) == null) MyAccounts.loadShops(this); if (MyAccounts.hasAny(this)) MyAccounts.load(this) }; if ("abo" in Home.cards(this) && AboReport.linked(this)) runCatching { AboReport.load(this) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
+        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) }; if ("mine" in Home.cards(this)) runCatching { if (MyAccounts.shopsCached(this) == null) MyAccounts.loadShops(this); if (MyAccounts.hasAny(this)) MyAccounts.load(this) }; if ("abo" in Home.cards(this)) runCatching { AboReport.load(this) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
     }
 
     private fun bg(work: () -> String?, done: (String?) -> Unit) {
@@ -289,7 +289,7 @@ class MainActivity : Activity() {
             Triple("set_link", "🔗 الربط", "الصلاحيات، المحافظ، موبايل المحل، والسجل"),
             if (mode == "user") Triple("set_screen", "🎨 الشاشة", "الشكل والألوان، الكروت، والتنبيهات") else null,
             if (mode == "user") Triple("set_mine", "💼 حسابي في المحلات", "اسمك في عملاء كل محل، وكل اللي بيتسجّل عليه يبانلك") else null,
-            if (mode == "user") Triple("abo", "📊 تقرير أبو سمرة اليومي", "مبيعات كل فرع والمفروض يتحصّل واتحصّل كام") else null,
+            if (mode == "user" && AboReport.has(this)) Triple("abo", "📊 تقرير أبو سمرة اليومي", "مبيعات كل فرع والمفروض يتحصّل واتحصّل كام") else null,
             if (mode == "user" && Account.role(this) in listOf("owner", "manager")) Triple("set_users", "👥 الأكونتات", "اعمل أكونت مدير لفرع من فروعك") else null,
         )
         val tints = listOf(T.main, T.violet, T.orange, T.green)
@@ -680,6 +680,7 @@ class MainActivity : Activity() {
         hero(at, shops)
         if (data == null) return
         if (all.isEmpty()) { root.addView(text("مفيش محلات على الأكونت ده", 13f, MUTED)); return }
+        if ("abo" in Home.cards(this)) aboHome()
 
         // نفس التحويل ممكن يكون له نسخة في كل فرع على نفس الحساب: نعدّه مرة واحدة
         val seen = HashSet<String>()
@@ -794,16 +795,6 @@ class MainActivity : Activity() {
         } else if ("mine" in chosen && Account.role(this) == "owner") {
             tiles += tile("💼 حسابي في المحلات", "اربطه", "ليك حساب عميل في البدر بتاع محلاتك؟ اربطه وأي عملية عليه هتبانلك", "#A07CFF", "")
                 .apply { setOnClickListener { go("set_mine") } }
-        }
-        if ("abo" in chosen && AboReport.linked(this)) {
-            val ad = AboReport.cached(this)
-            val sm = aboFilter(AboReport.sums(ad)).filter { it.saved > 0 }
-            val exp = sm.sumOf { it.exp }; val paid = sm.sumOf { it.paid }; val diff = paid - exp
-            tiles += tile("📊 تقرير أبو سمرة", if (ad == null) "—" else money.format(sm.sumOf { it.net }) + " ج",
-                if (ad == null) "دوس ↻ علشان يتجاب" else if (sm.isEmpty()) "لسه مفيش تقرير محفوظ (${AboReport.rangeName(ad.optString("range"))})"
-                else "صافي مبيعات ${AboReport.rangeName(ad.optString("range"))} · ${sm.size} فرع\nالمفروض ${money.format(exp)} · اتحصّل ${money.format(paid)}\n" +
-                    (if (Math.abs(diff) < 1) "تمام ✓" else if (diff < 0) "عجز ${money.format(-diff)} ج" else "زيادة ${money.format(diff)} ج"),
-                "#FF7A1A", "").apply { setOnClickListener { go("abo") } }
         }
         tiles.chunked(2).forEach { pair ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(10), 0, 0) }
@@ -1286,42 +1277,52 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         return when (d) { Home.dayKey(now) -> "النهارده"; Home.dayKey(now - 86_400_000) -> "امبارح"; else -> Regex("^\\d{4}-(\\d{2})-(\\d{2})$").find(d)?.let { "${it.groupValues[2].toInt()}/${it.groupValues[1].toInt()}" } ?: d }
     }
-    // ── 📊 تقرير أبو سمرة اليومي (التحصيل اليومي من «إدارة أبو سمرة») ──
+    // ── 📊 تقرير أبو سمرة اليومي (التحصيل اليومي) · محلاتك بس ومن غير دخول ──
     private var loadingAbo = false
     private var aboErr: String? = null
-    private var aboEmail = ""; private var aboPass = ""
     private var aboOpen = HashSet<String>()
     private fun refreshAbo(say: Boolean) {
-        if (loadingAbo || !AboReport.linked(this)) { swipe?.isRefreshing = false; return }
+        if (loadingAbo) { swipe?.isRefreshing = false; return }
         loadingAbo = true; if (page == "abo") render()
         bg({ AboReport.load(this) }) { e -> loadingAbo = false; aboErr = e; if (say && e == null) toast("اتحدّث ✓"); render() }
     }
-    // فلتر الفرع اللي فوق: لو اسم الفرع المختار شبه اسم فرع في التقرير نعرضه لوحده
-    private fun aboKey(s: String) = s.replace(Regex("[أإآ]"), "ا").replace("ة", "ه").replace("ى", "ي").replace(Regex("\\s+"), "").removePrefix("فرع")
+    // فلتر الفرع اللي فوق
     private fun aboFilter(list: List<AboReport.Sum>): List<AboReport.Sum> {
-        val sel = Home.shop(this); if (sel.isEmpty()) return list
-        val shop = objs(j(Home.cached(this), "shops")).firstOrNull { it.optString("id") == sel } ?: return list
-        val keys = listOf(shop.optString("name"), shop.optString("purchasesName"), shop.optString("posName")).filter { it.isNotBlank() }.map { aboKey(it) }.filter { it.length > 1 }
-        val hit = list.filter { s -> val k = aboKey(s.name); k.length > 1 && keys.any { it == k || it.contains(k) || k.contains(it) } }
-        return hit.ifEmpty { list }
+        val sel = Home.shop(this)
+        return if (sel.isEmpty() || list.none { it.shopId == sel }) list else list.filter { it.shopId == sel }
     }
-    private fun aboPage() {
-        if (!AboReport.linked(this)) {
-            root.addView(card().apply {
-                addView(text("📊 تقرير أبو سمرة اليومي", 17f, INK, true))
-                addView(text("ده نفس تقرير «التحصيل اليومي» اللي في تطبيق إدارة أبو سمرة: كل فرع مبيعاته كام، والمفروض يتحصّل منه كام، واتحصّل فعلي كام، والعجز أو الزيادة.\n\nادخل مرة واحدة بنفس الاسم (أو الإيميل) والباسورد بتوع «إدارة أبو سمرة».", 13f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
-                addView(field("الاسم أو الإيميل", aboEmail, false) { aboEmail = it })
-                addView(field("الباسورد", aboPass, true) { aboPass = it })
-                aboErr?.let { addView(text("⚠️ $it", 13f, "#B3261E", true).apply { setPadding(0, dp(8), 0, 0) }) }
-                addView(button(if (loadingAbo) "بيدخل…" else "ادخل") {
-                    if (loadingAbo) return@button
-                    if (aboEmail.isBlank() || aboPass.isBlank()) { toast("اكتب الاسم والباسورد"); return@button }
-                    loadingAbo = true; aboErr = null; render()
-                    bg({ AboReport.login(this@MainActivity, aboEmail, aboPass) ?: AboReport.load(this@MainActivity) }) { e -> loadingAbo = false; aboErr = e; if (e == null) { aboPass = ""; toast("اتربط ✓") }; render() }
-                }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) } })
-            })
-            return
+    private fun aboState(d: Double) = if (Math.abs(d) < 1) "تمام ✓" else if (d < 0) "عجز" else "زيادة"
+    private fun aboColor(d: Double) = if (Math.abs(d) < 1) INK else if (d < 0) "#C62828" else "#1B7F3B"
+
+    // على الوش في الرئيسية: امبارح، لكل محل من محلاتك اللي في التقرير
+    private fun aboHome() {
+        val yd = AboReport.yesterday(this) ?: return
+        val list = aboFilter(AboReport.sums(yd))
+        if (list.isEmpty()) return
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.parseColor(T.hero[0]), Color.parseColor(T.hero[1]))).apply { cornerRadius = dp(24).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+            setOnClickListener { go("abo") }
         }
+        box.addView(text("📊 تقرير أبو سمرة · ${luDay(yd.optString("to"))}", 14f, "#FFFFFF", true))
+        list.forEach { s ->
+            if (list.size > 1) box.addView(text("📍 " + s.name, 13f, "#E6FFFFFF", true).apply { setPadding(0, dp(10), 0, 0) })
+            if (s.saved == 0) { box.addView(text("لسه التقرير ما اتقفلش", 13f, "#E6FFFFFF").apply { setPadding(0, dp(4), 0, 0) }); return@forEach }
+            val nums = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
+            listOf("المبيعات" to money.format(s.net), "المفروض" to money.format(s.exp), "اتحصّل" to money.format(s.paid)).forEachIndexed { i, (l, v) ->
+                nums.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)); background = round("#26FFFFFF", 14)
+                    addView(text(l, 11f, "#E6FFFFFF")); addView(text(v, 16f, "#FFFFFF", true)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = dp(6) })
+            }
+            box.addView(nums)
+            val d = s.diff
+            box.addView(text(if (Math.abs(d) < 1) "✓ تمام · اتحصّل كله" else if (d < 0) "🔴 عجز ${money.format(-d)} ج" else "🟢 زيادة ${money.format(d)} ج", 17f, "#FFFFFF", true).apply { setPadding(0, dp(8), 0, 0) })
+        }
+        box.addView(text("دوس للتفاصيل والأيام اللي فاتت ‹", 11.5f, "#E6FFFFFF").apply { setPadding(0, dp(8), 0, 0) })
+        root.addView(box)
+    }
+
+    private fun aboPage() {
         val data = AboReport.cached(this)
         filterRow(listOf(
             dropChip(listOf("y" to "امبارح", "7" to "آخر 7 أيام", "m" to "الشهر ده", "30" to "آخر 30 يوم"), AboReport.range(this)) { AboReport.setRange(this, it); refreshAbo(false) },
@@ -1331,49 +1332,35 @@ class MainActivity : Activity() {
             emptyCard(aboErr?.let { "⚠️ $it" } ?: "بنجيب التقرير…")
             if (!loadingAbo && aboErr == null) refreshAbo(false)
             if (aboErr != null) root.addView(button("جرّب تاني", false) { aboErr = null; refreshAbo(true) })
-            aboFooter(); return
+            return
         }
+        val all = aboFilter(AboReport.sums(data))
+        if (all.isEmpty()) { emptyCard("محلاتك مش من فروع تقرير أبو سمرة"); return }
         val from = data.optString("from"); val to = data.optString("to")
         root.addView(text((if (from == to) "يوم ${luDay(from)}" else "من ${luDay(from)} لحد ${luDay(to)}") + " · آخر تحديث " +
             SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG-u-nu-latn")).format(Date(data.optLong("at"))) + (aboErr?.let { " · ⚠️ $it" } ?: ""), 11.5f, MUTED).apply { setPadding(dp(4), dp(10), dp(4), 0) })
-        val all = aboFilter(AboReport.sums(data))
-        val got = all.filter { it.saved > 0 }
         val nDays = AboReport.dayCount(data)
-        // الإجمالي
-        val exp = got.sumOf { it.exp }; val paid = got.sumOf { it.paid }; val diff = paid - exp
-        root.addView(card().apply {
-            addView(text("الإجمالي" + if (got.size > 1) " · ${got.size} فرع" else "", 14f, INK, true))
-            fun line(k: String, v: String, color: String = INK, big: Boolean = false) = addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(6), 0, 0)
-                addView(text(k, 13.5f, MUTED), LinearLayout.LayoutParams(0, -2, 1f)); addView(text(v, if (big) 17f else 14.5f, color, true)) })
-            line("المبيعات", money.format(got.sumOf { it.sales }) + " ج")
-            line("مرتجع المبيعات", money.format(got.sumOf { it.ret }) + " ج")
-            line("صافي المبيعات", money.format(got.sumOf { it.net }) + " ج")
-            line("المفروض يتحصّل", money.format(exp) + " ج", INK, true)
-            line("اتحصّل فعلي", money.format(paid) + " ج", INK, true)
-            line(aboState(diff), money.format(diff) + " ج", aboColor(diff), true)
-        })
-        if (got.isEmpty()) emptyCard("لسه مفيش تقرير محفوظ للفترة دي · التقرير بيتقفل كل ليلة الساعة 1:30")
-        // كل فرع: الأكبر عجز فوق
-        all.sortedWith(compareBy({ it.saved == 0 }, { it.diff })).forEach { s ->
-            val box = card().apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) } }
-            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL }
-            head.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                addView(text("📍 " + s.name, 15.5f, INK, true))
-                addView(text(if (s.saved == 0) "لسه ما اتسحبش" else "صافي ${money.format(s.net)} × ${money.format(s.pct)}%" + if (nDays > 1 && s.saved < nDays) " · ${s.saved} من $nDays يوم" else "", 12f, MUTED)) })
-            if (s.saved > 0) head.addView(pill(aboState(s.diff), if (Math.abs(s.diff) < 1 || s.diff > 0) "#E3F4E7" else "#FDE7E6", aboColor(s.diff), 12f).apply { setPadding(dp(10), dp(3), dp(10), dp(3)) })
-            box.addView(head)
+        all.forEach { s ->
+            val box = card()
+            box.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
+                addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    addView(text("📍 " + s.name, 16f, INK, true))
+                    addView(text(if (s.saved == 0) "لسه التقرير ما اتقفلش للفترة دي" else "نسبة الفرع ${money.format(s.pct)}%" + if (nDays > 1 && s.saved < nDays) " · ${s.saved} من $nDays يوم" else "", 12f, MUTED)) })
+                if (s.saved > 0) addView(pill(aboState(s.diff), if (Math.abs(s.diff) < 1 || s.diff > 0) "#E3F4E7" else "#FDE7E6", aboColor(s.diff), 12f).apply { setPadding(dp(10), dp(3), dp(10), dp(3)) })
+            })
             if (s.saved > 0) {
-                val nums = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(10), 0, 0) }
-                listOf(Triple("المفروض", money.format(s.exp), INK), Triple("اتحصّل", money.format(s.paid), INK), Triple("الفرق", money.format(s.diff), aboColor(s.diff))).forEachIndexed { i, (l, v, c) ->
-                    nums.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)); background = round(SOFT, 14)
-                        addView(text(l, 11f, MUTED)); addView(text(v, 14f, c, true)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = dp(6) })
-                }
-                box.addView(nums)
-                // الأيام: دوسة تفتحها
+                fun line(k: String, v: String, color: String = INK, big: Boolean = false) = box.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(7), 0, 0)
+                    addView(text(k, 13.5f, MUTED), LinearLayout.LayoutParams(0, -2, 1f)); addView(text(v, if (big) 17f else 14.5f, color, true)) })
+                line("المبيعات", money.format(s.sales) + " ج")
+                line("مرتجع المبيعات", money.format(s.ret) + " ج")
+                line("صافي المبيعات", money.format(s.net) + " ج")
+                line("المفروض يتحصّل", money.format(s.exp) + " ج", INK, true)
+                line("اتحصّل فعلي", money.format(s.paid) + " ج", INK, true)
+                line(aboState(s.diff), money.format(s.diff) + " ج", aboColor(s.diff), true)
                 if (s.days.size > 1) {
-                    val open = s.name in aboOpen
-                    box.addView(text(if (open) "▴ اقفل الأيام" else "▾ يوم بيوم (${s.days.size})", 12.5f, BLUE, true).apply { setPadding(0, dp(10), 0, 0) })
+                    val open = s.shopId in aboOpen
+                    box.addView(text(if (open) "▴ اقفل الأيام" else "▾ يوم بيوم (${s.days.size})", 12.5f, BLUE, true).apply { setPadding(0, dp(12), 0, 0) })
                     if (open) s.days.forEach { x ->
                         val e = x.optDouble("net", 0.0) * s.pct / 100; val d = x.optDouble("paid", 0.0) - e
                         box.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(6), 0, 0)
@@ -1381,19 +1368,12 @@ class MainActivity : Activity() {
                             addView(text("${money.format(e)} / ${money.format(x.optDouble("paid", 0.0))}  ", 12f, MUTED))
                             addView(text(money.format(d), 12.5f, aboColor(d), true)) })
                     }
-                    box.setOnClickListener { if (!aboOpen.add(s.name)) aboOpen.remove(s.name); render() }
+                    box.setOnClickListener { if (!aboOpen.add(s.shopId)) aboOpen.remove(s.shopId); render() }
                 }
             }
             root.addView(box)
         }
-        aboFooter()
-    }
-    private fun aboState(d: Double) = if (Math.abs(d) < 1) "تمام ✓" else if (d < 0) "عجز" else "زيادة"
-    private fun aboColor(d: Double) = if (Math.abs(d) < 1) INK else if (d < 0) "#C62828" else "#1B7F3B"
-    private fun aboFooter() {
-        root.addView(text("المفروض يتحصّل = صافي المبيعات (المبيعات − المرتجع) × نسبة الفرع · اتحصّل فعلي = «دفع للمورد» في حساب مورد أبو سمرة في برنامج الفرع. التقرير بيتقفل كل ليلة 1:30 لليوم اللي فات.", 11f, FAINT).apply { setPadding(dp(4), dp(16), dp(4), 0) })
-        root.addView(text("داخل بأكونت إدارة أبو سمرة: ${AboReport.who(this)} · اخرج منه", 12f, BLUE, true).apply { setPadding(dp(4), dp(10), dp(4), dp(10))
-            setOnClickListener { AboReport.forget(this@MainActivity); aboErr = null; render() } })
+        root.addView(text("المفروض يتحصّل = صافي المبيعات (المبيعات − المرتجع) × نسبة الفرع · اتحصّل فعلي = اللي اتدفع لأبو سمرة من برنامج الفرع. التقرير بيتقفل كل ليلة 1:30 لليوم اللي فات.", 11f, FAINT).apply { setPadding(dp(4), dp(16), dp(4), dp(10)) })
     }
 
     // ── 💼 حسابي في المحلات ──
