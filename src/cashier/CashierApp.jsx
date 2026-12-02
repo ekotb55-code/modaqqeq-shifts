@@ -8,6 +8,7 @@ import { usePendingTransfers } from './Transfers.jsx';
 import { AttentionBar, AttentionModal, useAttention } from './Attention.jsx';
 import { NetStrip, ThemePicker, useTheme } from '../theme.jsx';
 import { TourHost } from '../Tour.jsx';
+import RecvNotice from './RecvNotice.jsx';
 import MyPhoto from '../MyPhoto.jsx';
 import { Topbar } from './parts.jsx';
 import Receive from './Receive.jsx';
@@ -187,6 +188,7 @@ export default function CashierApp({ profile }) {
   return (
     <div>
       <NetStrip />
+      <RecvNotice profile={profile} />
       <TourHost />
       <PhoneShotListener uid={profile.id} />
       <PhoneJardListener uid={profile.id} />
