@@ -254,6 +254,7 @@ function doPost(e) {
     if (body.action === 'posLink') return json_(posLink_(body));
     if (body.action === 'posPick') return json_(posPick_(body));
     if (body.action === 'posSheet') return json_(posSheet_(body));
+    if (body.action === 'aboCol') return json_(aboCol_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -1025,6 +1026,86 @@ function posSheet_(d) {
   return { ok: true, from: from, to: to, shops: out };
 }
 
+// ───────── تقرير أبو سمرة اليومي (التحصيل اليومي) لصاحب كل محل ─────────
+// التقرير بيتعمل ويتحفظ في «إدارة أبو سمرة» (سكريبت «دليل الموظفين»، السحب الليلي 1:30 بيقفل امبارح لكل الفروع).
+// السيرفر هنا بيدخل هناك بأكونت الداش بورد (من غير ما صاحب المحل يسجّل دخول)، بيقرا المحفوظ بس (colInit + colSaved)،
+// وبيدّي كل أونر/مدير أرقام محلاته هو بس. الأكونت: خصائص السكريبت ABO_USER / ABO_PASS لو موجودين،
+// غير كده أول أكونت نشط «الكل» في تاب «الموظفين» بشيت «دليل الموظفين» (قراية بس، والباسورد مبينزلش على أي موبايل).
+const ABO_API = 'https://script.google.com/macros/s/AKfycbxUjxuVtROKO7MrxHtmBfzOxsjgwgfvWMVodCHxUdxuFszmgTyWMQFavjt82iJ8U0s/exec';
+function aboFetch_(action, data) {
+  const r = UrlFetchApp.fetch(ABO_API + '?action=' + action + '&data=' + encodeURIComponent(JSON.stringify(data || {})), { muteHttpExceptions: true, followRedirects: true });
+  let j = null; try { j = JSON.parse(r.getContentText()); } catch (e) { throw new Error('abo'); }
+  if (!j || j.ok !== true) { const e = new Error(String((j && j.error) || 'abo')); e.abo = true; throw e; }
+  return j;
+}
+function aboCreds_() {
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('ABO_USER') && p.getProperty('ABO_PASS')) return { email: p.getProperty('ABO_USER'), password: p.getProperty('ABO_PASS') };
+  const sh = posSS_().getSheetByName('الموظفين');
+  if (!sh || sh.getLastRow() < 2) throw new Error('abouser');
+  const v = sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), 6)).getValues();
+  const m = {}; v[0].forEach(function (h, i) { m[String(h).trim()] = i; });
+  if (!('الإيميل' in m) || !('كلمة السر' in m) || !('المحلات' in m)) throw new Error('abouser');
+  const row = v.slice(1).filter(function (r) {
+    const on = !('نشط' in m) || r[m['نشط']] === true || String(r[m['نشط']]).toUpperCase() === 'TRUE';
+    return on && String(r[m['المحلات']]).trim() === 'الكل' && String(r[m['الإيميل']]).trim() && String(r[m['كلمة السر']]).trim();
+  })[0];
+  if (!row) throw new Error('abouser');
+  return { email: String(row[m['الإيميل']]).trim(), password: String(row[m['كلمة السر']]).trim() };
+}
+// طلب بتوكن الداش بورد (متخزن 5 ساعات، والجلسة هناك 6)، ولو خلصت ندخل تاني
+function aboCall_(action, data) {
+  const cache = CacheService.getScriptCache();
+  const login = function () { const t = aboFetch_('retDLogin', aboCreds_()).token; cache.put('aboTok', t, 18000); return t; };
+  let tok = cache.get('aboTok') || login();
+  try { return aboFetch_(action, Object.assign({ token: tok }, data || {})); } catch (e) {
+    if (!/انتهت الجلسة/.test(String(e.message))) throw e;
+    tok = login();
+    return aboFetch_(action, Object.assign({ token: tok }, data || {}));
+  }
+}
+// فرع التقرير اللي هو المحل ده: اسم البدر المختار، صف «ربط برامج البيع»، اسم المشتريات، اسم المحل
+function aboStoreFor_(shop, stores) {
+  let c = null; try { c = posConnFor_(shop); } catch (e) {}
+  const keys = [shop.posName, c && c.name, shop.purchasesName, shop.name].filter(Boolean).map(posKey_).filter(function (k) { return k.length > 1; });
+  for (let i = 0; i < keys.length; i++) { const hit = stores.filter(function (s) { return posKey_(s) === keys[i]; })[0]; if (hit) return hit; }
+  for (let i = 0; i < keys.length; i++) {
+    const near = stores.filter(function (s) { const n = posKey_(s); return n.length > 2 && (n.indexOf(keys[i]) >= 0 || keys[i].indexOf(n) >= 0); });
+    if (near.length === 1) return near[0];
+  }
+  return '';
+}
+// d: { idToken, from, to } ← لكل محل من محلاتك اللي في التقرير: النسبة وأيام الفترة المحفوظة
+function aboCol_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  const ok = function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')); };
+  const yest = Utilities.formatDate(new Date(Date.now() - 86400000), 'Africa/Cairo', 'yyyy-MM-dd');
+  const to = ok(d.to) ? String(d.to) : yest, from = ok(d.from) && d.from <= to ? String(d.from) : to;
+  if ((new Date(to) - new Date(from)) / 86400000 > 62) return { ok: false, error: 'range' };
+  const cache = CacheService.getScriptCache();
+  let init, saved;
+  try {
+    init = JSON.parse(cache.get('aboInit') || 'null');
+    if (!init) { const j = aboCall_('colInit', {}); init = { stores: j.stores || [], pcts: j.pcts || {}, def: j.def || 90 }; cache.put('aboInit', JSON.stringify(init), 1800); }
+    const key = 'aboSaved_' + from + '_' + to;
+    saved = JSON.parse(cache.get(key) || 'null');
+    if (!saved) { const j = aboCall_('colSaved', { from: from, to: to }); saved = { days: j.days || [], rows: j.rows || {} }; const s = JSON.stringify(saved); if (s.length < 95000) cache.put(key, s, 600); }
+  } catch (e) {
+    const m = String(e.message || e);
+    return { ok: false, error: m === 'nosheet' ? 'nosheet' : m === 'abouser' ? 'abouser' : /الاسم \(أو الإيميل\)|كلمة السر/.test(m) ? 'abologin' : /action غير معروف|مفتاح غلط/.test(m) ? 'abooff' : 'abo' };
+  }
+  const shops = [];
+  a.shops.forEach(function (s) {
+    const store = aboStoreFor_(posShop_(a, s.id) || { name: s.name }, init.stores);
+    if (!store) return;
+    const pct = Number(init.pcts[store]) || Number(init.def) || 90;
+    const rows = (saved.rows[store] || []).map(function (x) { return { date: x.date, sales: +x.sales || 0, ret: +x.ret || 0, net: +x.net || 0, paid: +x.paid || 0, final: !!x.final }; });
+    shops.push({ shopId: s.id, shopName: s.name, store: store, pct: pct, rows: rows });
+  });
+  return { ok: true, from: from, to: to, days: saved.days, shops: shops };
+}
+
 // ───────── أدوات ─────────
 function headers_() {
   return { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Goog-User-Project': PROJECT };
@@ -1111,7 +1192,9 @@ function selfUpdate() {
     });
     call('put', API + '/content', { files: files });
     const v = call('post', API + '/versions', { description: 'GitHub ' + Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd HH:mm') });
-    call('put', API + '/deployments/' + DEPLOY_ID, { deploymentConfig: { versionNumber: v.versionNumber, manifestFileName: 'appsscript', description: 'تحديث تلقائي من GitHub' } });
+    // النشر اللي السكريبت ده شغال عليه (نفس اللينك)، علشان نفس الكود يشتغل في أي مشروع اتلزق فيه
+    const own = (String(ScriptApp.getService().getUrl() || '').match(/\/s\/([\w-]{20,})\/exec/) || [])[1];
+    call('put', API + '/deployments/' + (own || DEPLOY_ID), { deploymentConfig: { versionNumber: v.versionNumber, manifestFileName: 'appsscript', description: 'تحديث تلقائي من GitHub' } });
     props.setProperty('SELF_HASH', hash);
     return selfLog_(true, 'اتحدّث للنسخة ' + v.versionNumber);
   } catch (e) {
