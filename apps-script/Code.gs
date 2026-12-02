@@ -630,7 +630,8 @@ function regName_(shop, reg) {
 }
 // محافظ الدرج: الأساسي = محافظ المحل من غير «فرعي»، والفرعي = المحافظ اللي متعلّم عليها في «الأدراج في المحل»
 function regWallets_(shop, reg) {
-  if (!reg || reg === 'main') return (shop.wallets || []).filter(function (w) { return SUB_WALLETS_.indexOf(w) < 0; });
+  // نفس الافتراضي اللي في الإعدادات: محل مالوش اختيار = انستاباي وفودافون كاش
+  if (!reg || reg === 'main') return (shop.wallets || ['insta', 'vf']).filter(function (w) { return SUB_WALLETS_.indexOf(w) < 0; });
   const r = regsOf_(shop).filter(function (x) { return x.id === reg; })[0];
   return r ? r.wallets : [];
 }
