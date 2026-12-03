@@ -149,7 +149,7 @@ export function ReceiveGapsCard({ shops, profile }) {
             <strong>{g.toCashier} استلم من {g.fromCashier} {shops.length > 1 ? <span className="tiny muted">· {shopOf(g.shopId)?.name}</span> : null}</strong>
             {(g.items || []).map((x, i) => (
               <span key={i} className="spread small">
-                <span>{x.label}: اتسلّم <b>{fmt(x.from)}</b> · اتعدّ <b>{fmt(x.to)}</b> {x.unit === 'قطعة' ? 'قطعة' : ''}</span>
+                <span>{x.label}: اتسلّم <b>{fmt(x.from)}</b> · اتعدّ <b>{fmt(x.to)}</b> {x.unit === 'قطعة' ? 'قطعة' : ''}{x.explained ? <span className="tiny muted"> · بعد شحنة المندوب {fmt(x.explained)} ج</span> : null}</span>
                 <b style={{ color: x.money >= 0 ? '#1B7F3B' : '#B3261E' }}>{x.money >= 0 ? '+' : ''}{fmt(x.money)} ج</b>
               </span>
             ))}

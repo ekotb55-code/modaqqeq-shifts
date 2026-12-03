@@ -86,6 +86,7 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
   const fee = type !== 'liquidate' || !srcMachine ? 0 : feeTxt === null ? autoFee : num(feeTxt);
   const [photo, setPhoto] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [inOpen, setInOpen] = useState(false); // شحن آجل وصل قبل ما يستلم (جوه رصيد الاستلام)
 
   const kd = kinds.find((k) => k.id === kind) || { id: '', label: '', q: '', subs: [] };
   const reasons = shop.incomeReasons || [];
@@ -162,7 +163,7 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
       }
     }
     if (type === 'transfer') Object.assign(entry, { wallet, src: wallet });
-    if (type === 'topup') { const mm = repSafes.find((x) => x.key === machine); Object.assign(entry, { src, machineKey: machine, machine: mm?.m?.machine || '', account: mm?.m?.account || '', ...(src === 'credit' ? { credit: true } : {}) }); }
+    if (type === 'topup') { const mm = repSafes.find((x) => x.key === machine); Object.assign(entry, { src, machineKey: machine, machine: mm?.m?.machine || '', account: mm?.m?.account || '', ...(src === 'credit' ? { credit: true, ...(inOpen ? { inOpen: true } : {}) } : {}) }); }
     if (type === 'repPay') Object.assign(entry, { src, machine: repMachine, note: note.trim() });
     if (type === 'liquidate') Object.assign(entry, { src, to: liqTo, note: note.trim(), fromLabel: safeLabel(src, shop), toLabel: safeLabel(liqTo, shop), fee: fee > 0 ? fee : 0, net: Math.round((num(amount) - fee) * 100) / 100 });
     if (type === 'move') Object.assign(entry, { src: moveTo === 'side' ? 'drawer' : 'side', to: moveTo });
@@ -214,6 +215,12 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
           <span className="small muted">{type === 'income' ? 'الفلوس داخلة فين؟' : type === 'repPay' ? 'دفعت للمندوب من أنهي درج؟' : 'الفلوس طالعة منين؟'}</span>
           <SafePick safes={type === 'topup' ? topupSafes : cashSafes} value={src} onPick={setSrc} balances={balances} />
           {type === 'topup' && src === 'credit' && <span className="small" style={{ background: '#FFF6C9', borderRadius: 14, padding: '8px 12px', lineHeight: 1.7 }}>رصيد المكنة هيزيد والدرج <b>مش هيتأثر</b>. المبلغ هيتسجل <b>دين على المحل للمندوب</b>، ولما ييجي ياخده دوس «سداد لمندوب مكنة».</span>}
+          {type === 'topup' && src === 'credit' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, background: '#EAF3FF', borderRadius: 14, padding: '10px 12px', fontWeight: 700, lineHeight: 1.6, cursor: 'pointer' }}>
+              <input type="checkbox" checked={inOpen} onChange={(ev) => setInOpen(ev.target.checked)} style={{ width: 20, height: 20, flex: 'none' }} />
+              <span>الشحنة دي كانت في الرصيد وقت ما استلمت<span className="tiny muted" style={{ display: 'block', fontWeight: 500 }}>علّم هنا لو المندوب شحن قبل ما تستلم الوردية، علشان ماتتحسبش مرتين</span></span>
+            </label>
+          )}
         </div>
       )}
 

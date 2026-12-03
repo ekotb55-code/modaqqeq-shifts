@@ -409,6 +409,9 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
     return list.filter((m) => `${m.machine} · ${m.account}` === p.label || m.machine === p.label).map((m) => ({ label: m.account, value: m.value }));
   };
 
+  const setInOpen = (e) => updateDoc(doc(db, 'shifts', shift.id, 'entries', e.id), { inOpen: !e.inOpen, inOpenBy: profile.name })
+    .then(() => logAct('entry_inopen', `${e.inOpen ? 'شال' : 'علّم'} «الشحنة كانت في رصيد الاستلام» · شحن آجل ${fmt(e.amount)} ج ${e.machine || ''}`, { shopId: shift.shopId, shiftId: shift.id }))
+    .catch(() => toast('مقدرناش نحفظ · جرّب تاني', 'err'));
   const togglePosted = (e) => updateDoc(doc(db, 'shifts', shift.id, 'entries', e.id), { posted: !e.posted, postedBy: profile.name })
     .then(() => logAct('post', `${e.posted ? 'شال العلامة من' : 'علّم ✓ على'} «${entryTitle(e)}» ${fmt(e.amount)} ج · وردية ${shift.cashierName}`, { shopId: shift.shopId, shiftId: shift.id }))
     .catch(() => toast('مش قادرين نحفظ', 'err'));
@@ -462,6 +465,11 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
             {dir && <span style={{ alignSelf: 'flex-start', marginTop: 3, padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 800, ...DIR_STYLE[dir.kind] }}>{dir.text}</span>}
           </span>
         </label>
+        {e.type === 'topup' && e.credit && (canReview && !closed
+          ? <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, background: e.inOpen ? '#EAF3FF' : 'transparent', borderRadius: 10, padding: '4px 8px', cursor: 'pointer' }} title="المندوب شحن قبل ما الكاشير يستلم، فالشحنة جوه رصيد الاستلام">
+            <input type="checkbox" checked={!!e.inOpen} onChange={() => setInOpen(e)} style={{ width: 18, height: 18 }} />كانت في رصيد الاستلام
+          </label>
+          : e.inOpen ? <span className="badge" style={{ background: '#EAF3FF' }}>كانت في رصيد الاستلام</span> : null)}
         {ph && <Img className="thumb" style={{ width: 44, height: 44 }} src={ph.src} alt="صورة" onClick={() => setView(ph.src)} />}
         {name && <span className="small" style={{ display: 'flex', alignItems: 'center' }}>{name}<CopyBtn value={name} label="نسخ الاسم" /></span>}
         <span style={{ display: 'flex', alignItems: 'center', fontWeight: 700, fontSize: 16, minWidth: 90, justifyContent: 'flex-end', gap: 4 }}>

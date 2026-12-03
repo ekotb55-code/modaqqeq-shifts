@@ -514,6 +514,11 @@ export function computeShift(shift, allEntries, shop, sales = null) {
     }
     safes[k] = { key: k, label: safeLabel(k, shop), open, lines: [], inn: 0, out: 0 };
   });
+  // «شحن آجل» وصل المكنة قبل الاستلام: رصيد الاستلام فيه الشحنة دي، فأول المدة يرجع للي قبلها علشان ماتتحسبش مرتين
+  entries.filter((e) => e.type === 'topup' && e.credit && e.inOpen).forEach((e) => {
+    const k = e.machineKey;
+    if (safes[k]) safes[k].open = r2(safes[k].open - num(e.amount));
+  });
   const add = (k, label, amount, t) => {
     if (!safes[k]) return;
     safes[k].lines.push({ label, amount: r2(amount), t });
@@ -646,7 +651,7 @@ function opLabel(e) {
   if (e.type === 'expense') return [e.kindLabel || 'مصروف', e.sub, e.note].filter(Boolean).join(' · ');
   if (e.type === 'income') return ['إيراد', e.reason].filter(Boolean).join(' · ');
   if (e.type === 'transfer') return 'تحويل من عميل';
-  if (e.type === 'topup') return e.credit ? 'شحن آجل' : 'شحن رصيد';
+  if (e.type === 'topup') return e.credit ? (e.inOpen ? 'شحن آجل (كان في رصيد الاستلام)' : 'شحن آجل') : 'شحن رصيد';
   if (e.type === 'repPay') return 'سداد مندوب';
   if (e.type === 'move') return 'نقل';
   if (e.type === 'withdraw') return 'سحب';

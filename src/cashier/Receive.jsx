@@ -7,13 +7,14 @@ import * as RF from 'firebase/firestore';
 import { ensureShiftNo } from '../shiftNo.js';
 import { Icon, useToast, WalletField, WALLET_LOOK, ZoomImage, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
-import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, num, openKey, regName, timeStr, todayKey } from '../lib';
+import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, machineKey, num, openKey, regName, timeStr, todayKey } from '../lib';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
 import { logAct } from '../activity.js';
 import { receiveGapItems, gapCash } from '../staff/ReceiveGaps.jsx';
 import { pushEvent } from '../cloud.js';
 import { takePhoto } from '../phoneShot.jsx';
 import { photoSrc, setPhoto as addPhotoDoc } from '../cloud.js';
+import { addDebtChange } from '../repDebt.js';
 
 export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, editShift, onCancel }) {
   useTour('c-receive', CASHIER_RECEIVE, { uid: profile.id, enabled: !editShift });
@@ -175,6 +176,12 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
     setMvals((old) => { const n = [...old]; g.items.forEach((i) => { n[i] = ''; }); return n; });
     setOks((o) => ({ ...o, [`m:${g.items[0]}`]: 'edit' }));
   };
+  // مكنة رصيدها زايد عن اللي اتسلّم: «المندوب شحنها آجل» قبل الاستلام؟ → شحن آجل بيتسجل لوحده بعلامة «كان في رصيد الاستلام»
+  const [pre, setPre] = useDraft(dkey, 'preTopup', {});
+  const rising = !last || editShift ? [] : (carry ? gridVis : vis).filter((i) => String(mvals[i] ?? '').trim() !== '' && num(mvals[i]) - num(prevMachines[i]) > 1);
+  const preAmt = (i) => (pre[i]?.on && rising.includes(i) ? num(pre[i].amt) : 0);
+  const preMissing = rising.filter((i) => pre[i]?.on && !(num(pre[i].amt) > 0)).map((i) => `اكتب مبلغ شحنة المندوب على ${machines[i].machine}`);
+  missing.push(...preMissing);
   const approvedOut = () => (carry ? {
     by: profile.name, byUid: profile.id, atMs: Date.now(),
     bills: billsOk, side: sideOk,
@@ -302,7 +309,10 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
       // عدّ غير اللي اتسلّم؟ طلب «فرق استلام» للمحاسب: لو اعتمده، تسليم الوردية اللي قبل يتعدّل ونتيجتها تتحسب من جديد
       const gap = receiveGapItems({ last, bills, prevBills, side, prevSide, machines, vis, mvals, prevMachines, walletKeys, wallets: walletTotals(), prevWallets })
         .filter((x) => !(x.kind === 'wallet' && !wDiff(x.key)))
-        .map((x) => (x.kind === 'wallet' && linesOf(x.key) ? { ...x, parts: walletPartsOf(wallets, x.key, linesOf(x.key)) } : x));
+        .map((x) => (x.kind === 'wallet' && linesOf(x.key) ? { ...x, parts: walletPartsOf(wallets, x.key, linesOf(x.key)) } : x))
+        // الجزء اللي اتفسّر بشحنة المندوب مش فرق على اللي قبله
+        .map((x) => { if (x.kind !== 'machine') return x; const i = machines.findIndex((m) => machineKey(m) === x.key); const t = i >= 0 ? preAmt(i) : 0; return t ? { ...x, to: Math.round((num(x.to) - t) * 1000) / 1000, money: Math.round((num(x.money) - t) * 100) / 100, explained: t } : x; })
+        .filter((x) => !(x.kind === 'machine' && x.explained && Math.abs(num(x.money)) < 0.01));
       if (gap.length) {
         b.set(doc(db, 'receiveGaps', shiftRef.id), {
           shopId: shop.id, status: 'pending', items: gap, fromShiftId: last.shiftId, fromCashier: last.cashierName || '', fromUid: last.cashierUid || '',
@@ -315,6 +325,22 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
         const cash = gapCash(gap);
         p.then(() => pushEvent({ type: 'dispute', shopId: shop.id, shiftId: shiftRef.id, to: 'staff', title: `فرق في استلام ${profile.name} من ${last.cashierName || ''}`,
           body: `${gap.map((x) => `${x.label}: ${fmt(x.from)} ← ${fmt(x.to)}`).join(' · ')}${cash ? ` · ${cash > 0 ? '+' : ''}${fmt(cash)} ج` : ''} · اعتمده أو ارفضه من «المراجعة»` })).catch(() => {});
+      }
+      // شحنات المندوب اللي وصلت قبل الاستلام: بتتسجل «شحن آجل» في الوردية الجديدة (بعد ما الوردية تتحفظ علشان قواعد الأمان)
+      const preList = rising.filter((i) => preAmt(i) > 0);
+      if (preList.length) {
+        p.then(() => {
+          const eb = writeBatch(db);
+          preList.forEach((i) => {
+            const m = machines[i];
+            const eref = doc(collection(db, 'shifts', shiftRef.id, 'entries'));
+            const amount = preAmt(i);
+            eb.set(eref, { type: 'topup', amount, by: profile.id, byName: profile.name, createdAt: serverTimestamp(), createdAtLocal: now.toISOString(), posted: false,
+              src: 'credit', credit: true, inOpen: true, fromReceive: true, machineKey: machineKey(m), machine: m.machine || '', account: m.account || '' });
+            addDebtChange(eb, { shopId: shop.id, machine: m.machine, delta: amount, shiftId: shiftRef.id, entryId: eref.id, by: profile.id, byName: profile.name, note: 'شحن آجل · وصل قبل الاستلام' });
+          });
+          return eb.commit();
+        }).catch(() => {});
       }
       // Photos go after the shift so the security rules can see who owns it.
       p.then(() => Promise.all([...Object.entries(photos).map(([i, data]) => {
@@ -433,6 +459,26 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
               photos={Object.fromEntries(gridVis.map((i, j) => [j, shownPhotos[i]]))} onPhoto={(j, src) => addPhoto(gridVis[j], src)}
               prev={last ? gridVis.map((i) => prevMachines[i]) : null} prevName={last?.cashierName} />}
           </div>
+          {rising.map((i) => {
+            const m = machines[i];
+            const up = Math.round((num(mvals[i]) - num(prevMachines[i])) * 100) / 100;
+            const on = !!pre[i]?.on;
+            return (
+              <div key={i} className="stack" style={{ gap: 8, background: '#FFF6D6', borderRadius: 16, padding: 12 }}>
+                <span className="small" style={{ fontWeight: 800, lineHeight: 1.7 }}>{m.machine}{m.account && m.account !== 'الرصيد' ? ` · ${m.account}` : ''} زايدة {fmt(up)} ج عن تسليم {last.cashierName}. ليه؟</span>
+                <div className="chips">
+                  <button type="button" className={'chip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => setPre((o) => ({ ...o, [i]: { on: true, amt: o[i]?.amt || String(Math.round(up)) } }))}>🚚 المندوب شحنها آجل</button>
+                  <button type="button" className={'chip' + (pre[i] && !on ? ' on' : '')} aria-pressed={!!pre[i] && !on} onClick={() => setPre((o) => ({ ...o, [i]: { on: false, amt: '' } }))}>مش عارف</button>
+                </div>
+                {on && (
+                  <label className="stack" style={{ gap: 4 }}>
+                    <span className="tiny muted">مبلغ الشحنة (هتتسجل «شحن آجل» دين للمندوب، والفرق الباقي بس يروح للمحاسب)</span>
+                    <input className="input" inputMode="decimal" value={pre[i]?.amt || ''} onChange={(ev) => setPre((o) => ({ ...o, [i]: { on: true, amt: ev.target.value } }))} aria-label="مبلغ شحنة المندوب" style={{ maxWidth: 220 }} />
+                  </label>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
       <div className="recv-done">
