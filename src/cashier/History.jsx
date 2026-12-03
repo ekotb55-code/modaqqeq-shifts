@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { collection, onSnapshot, query, where } from '../fs.js';
 import { db } from '../firebase';
-import { dateStr, diffText, durationStr, fmt, num, timeStr, todayKey } from '../lib';
+import { dateStr, cashierDiffText, durationStr, fmt, num, timeStr, todayKey } from '../lib';
 import { statusOf } from './Follow.jsx';
 
 function shiftMonth(m, delta) {
@@ -54,7 +54,7 @@ export default function History({ profile, onBack, onOpen }) {
   const resultBadge = (s) => {
     if (s.status !== 'closed' || typeof s.diff !== 'number' || statusOf(s).key === 'shortage') return null;
     const st = s.diff < 0 ? { background: 'var(--red-soft)', color: '#9B1C1C' } : s.diff > 0 ? { background: 'var(--lime-soft)', color: 'var(--lime-ink)' } : { background: 'var(--blue-soft)', color: '#144F86' };
-    return <span style={{ ...st, borderRadius: 999, padding: '3px 12px', fontSize: 13, fontWeight: 700 }}>{diffText(s.diff)}</span>;
+    return <span style={{ ...st, borderRadius: 999, padding: '3px 12px', fontSize: 13, fontWeight: 700 }}>{cashierDiffText(s.diff)}</span>;
   };
 
   return (

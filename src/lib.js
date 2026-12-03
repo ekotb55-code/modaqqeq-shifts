@@ -673,3 +673,5 @@ export function liveBalances(shift, entries, shop) {
 }
 
 export const diffText = (d) => (d === null ? '—' : d < 0 ? `عجز ${fmt(-d)} ج` : d > 0 ? `زيادة ${fmt(d)} ج` : 'مضبوط');
+// للكاشير: الزيادة بتتقال من غير رقمها
+export const cashierDiffText = (d) => (d !== null && d > 0 ? 'عندك زيادة' : diffText(d));

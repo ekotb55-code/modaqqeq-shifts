@@ -3,7 +3,7 @@ import { collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, 
 import { db } from '../firebase';
 import { Icon, Img, Modal, PhotoView, useToast } from '../ui.jsx';
 import ShiftChat from '../ShiftChat.jsx';
-import { dateStr, diffText, durationStr, firstName, fmt, num, timeStr, entrySign } from '../lib';
+import { dateStr, cashierDiffText, durationStr, firstName, fmt, num, timeStr, entrySign } from '../lib';
 import { logAct } from '../activity.js';
 import { photoSrc, pushEvent } from '../cloud.js';
 import { ENTRY_TYPES, SRC_LABEL, WALLETS, machineKey } from '../lib';
@@ -159,7 +159,7 @@ async function shareShift(shift, toast) {
   L.push(`📋 وردية${shift.no ? ` رقم ${shift.no}` : ''} ${dateStr(shift.openedAt || shift.openedAtLocal)}${shopName ? ` · ${shopName}` : ''}${shift.registerName && shift.register !== 'main' ? ` · ${shift.registerName}` : ''}`);
   L.push(`الكاشير: ${shift.cashierName || ''} · ${timeStr(shift.openedAt || shift.openedAtLocal)} ← ${shift.submittedAt ? timeStr(shift.submittedAt) : '—'}`);
   const st = statusOf(shift);
-  L.push(`الحالة: ${st.label}${shift.status === 'closed' && typeof shift.diff === 'number' ? ` · النتيجة: ${diffText(shift.diff)}` : ''}`);
+  L.push(`الحالة: ${st.label}${shift.status === 'closed' && typeof shift.diff === 'number' ? ` · النتيجة: ${cashierDiffText(shift.diff)}` : ''}`);
   L.push('', '💵 الفلوس والخزن (استلمت ← سلّمت)');
   rows.forEach((x) => L.push(`• ${x.label}: ${c(x.a)} ← ${h ? c(x.b) : 'لسه'}${x.note ? ` (${x.note})` : ''}`));
   if (mrows.length) { L.push('', '🏧 المكن (استلمت ← سلّمت)'); mrows.forEach((x) => L.push(`• ${x.label}: ${c(x.a)} ← ${h ? c(x.b) : 'لسه'}`)); }
@@ -358,7 +358,7 @@ export default function Follow({ shift, shop, profile, onNew, onEdit, newLabel =
         {closed && resultStyle && !needsReply && (
           <div style={{ ...resultStyle, borderRadius: 18, padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <span className="small" style={{ fontWeight: 600 }}>نتيجة الوردية</span>
-            <span style={{ fontSize: 26, fontWeight: 800 }}>{diffText(diff)}</span>
+            <span style={{ fontSize: 26, fontWeight: 800 }}>{cashierDiffText(diff)}</span>
           </div>
         )}
 
