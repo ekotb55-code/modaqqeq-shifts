@@ -1,3 +1,4 @@
+import OnceNotice, { MOMKN_STAFF } from '../OnceNotice.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import { collection, deleteField, doc, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from '../fs.js';
@@ -161,6 +162,7 @@ export default function StaffApp({ profile }) {
     <div>
       <NetStrip />
       <TourHost />
+      {canReview && <OnceNotice {...MOMKN_STAFF} uid={profile.id} />}
       <EarlyAsks profile={profile} isAdmin={isAdmin} shops={shops} />
       {photoOpen && (
         <MyPhoto profile={profile} photo={myPhoto} onClose={() => setPhotoOpen(false)}
