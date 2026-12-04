@@ -260,6 +260,7 @@ function doPost(e) {
     if (body.action === 'posPick') return json_(posPick_(body));
     if (body.action === 'posSheet') return json_(posSheet_(body));
     if (body.action === 'aboCol') return json_(aboCol_(body));
+    if (body.action === 'finPos') return json_(finPos_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -1280,6 +1281,197 @@ function aboCol_(d) {
     shops.push({ shopId: s.id, shopName: s.name, store: store, pct: pct, rows: rows });
   });
   return { ok: true, from: from, to: to, days: saved.days, shops: shops };
+}
+
+// ───────── 💰 الموقف المالي: الصافي زاد أو قل ليه (لمدير المحل وصاحبه، محله هو بس) ─────────
+// البدر بياخد صورة «الموقف المالي» كل يوم الساعة 4 الفجر (بعد ما المحلات تقفل). فالفرق بين صف يوم D وصف يوم D+1
+// هو شغل يوم D من 4 الفجر لـ 4 الفجر. السيرفر بيدخل بدر المحل بأكونت «ربط برامج البيع» (قراية بس) وبيجيب:
+// صورتين الموقف المالي، صافي الربح (report7)، المبيعات (report9)، المصروفات بالوقت، سندات الموردين والعملاء،
+// المشتريات ومرتجعاتها، التعديل المباشر على الكميات، وفواتير البيع بالوقت علشان بيع ما بعد نص الليل يتحسب في يومه الصح.
+// d: { idToken, shopId, day: 'yyyy-MM-dd' (فاضي = آخر يوم اتقفل) }
+function posPost_(c, path, form) {
+  const base = posBase_(c);
+  const ck = CacheService.getScriptCache().get('posJar:' + md5_(base + c.user));
+  let jar = ck ? JSON.parse(ck) : posLogin_(c);
+  let r = posFetch_(jar, base + path, form);
+  // الصفحات القديمة بترجع فاضي (أو صفحة الدخول) لما الجلسة تخلص
+  if (!String(r.text).trim() || /\/login(\.php)?(\?|$)/.test(r.url) || /id="loginform"/.test(r.text)) { jar = posLogin_(c); r = posFetch_(jar, base + path, form); }
+  return r.text;
+}
+// كل التقارير مرة واحدة على التوازي (UrlFetchApp.fetchAll) بكوكيز الجلسة؛ لو الجلسة خلصت ندخل تاني ونعيد مرة
+// reqs: { key: [path, form|null] } ← { key: text }
+function posBatch_(c, reqs) {
+  const base = posBase_(c), keys = Object.keys(reqs);
+  const cache = CacheService.getScriptCache();
+  let jar = JSON.parse(cache.get('posJar:' + md5_(base + c.user)) || 'null') || posLogin_(c);
+  const go = function () {
+    const ck = Object.keys(jar).map(function (k) { return k + '=' + jar[k]; }).join('; ');
+    return UrlFetchApp.fetchAll(keys.map(function (k) {
+      const o = { url: base + reqs[k][0], method: reqs[k][1] ? 'post' : 'get', followRedirects: false, muteHttpExceptions: true, headers: { Cookie: ck } };
+      if (reqs[k][1]) o.payload = reqs[k][1];
+      return o;
+    }));
+  };
+  let res = go();
+  const bad = function (r) { const code = r.getResponseCode(); return (code >= 300 && code < 400) || code === 401 || code === 419 || !String(r.getContentText()).trim() || /id="loginform"/.test(r.getContentText()); };
+  // صفحة واحدة فاضية ممكن تكون طبيعي (يوم مفيهوش بيع)؛ نعيد الدخول بس لو أي صفحة اتحولت للدخول، أو أغلبها فاضي
+  const redirected = res.some(function (r) { const code = r.getResponseCode(); return code >= 300 && code < 400; });
+  if (redirected || res.filter(bad).length > keys.length / 2) { jar = posLogin_(c); res = go(); }
+  const out = {};
+  keys.forEach(function (k, i) { out[k] = res[i].getResponseCode() < 300 ? res[i].getContentText() : ''; });
+  return out;
+}
+function finRows_(h) {
+  return (String(h).match(/<tr[\s\S]*?<\/tr>/gi) || []).map(function (tr) {
+    return (tr.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/gi) || []).map(posText_);
+  }).filter(function (r) { return r.length; });
+}
+function finNum_(x) { const v = Number(String(x == null ? '' : x).replace(/[,\s]/g, '').replace(/ج.*$/, '')); return isNaN(v) ? 0 : v; }
+function finDay_(ms) { return Utilities.formatDate(new Date(ms), 'Africa/Cairo', 'yyyy-MM-dd'); }
+function finNext_(day) { const p = day.split('-').map(Number); return finDay_(Date.UTC(p[0], p[1] - 1, p[2], 12) + 86400000); }
+function finSlash_(day) { return day.replace(/-/g, '/'); }
+// الموقف المالي: صف لكل يوم
+function finSnaps_(h) {
+  const out = {};
+  finRows_(h).forEach(function (r) {
+    const i = r.findIndex(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x); });
+    if (i < 0 || r.length < i + 7) return;
+    out[r[i]] = { khazn: finNum_(r[i + 1]), clients: finNum_(r[i + 2]), stock: finNum_(r[i + 3]), total: finNum_(r[i + 4]), sup: finNum_(r[i + 5]), net: finNum_(r[i + 6]) };
+  });
+  return out;
+}
+// صافي الربح لليوم (report7): كل رقم في خلية ليها class و data-value
+function finProfit_(h) {
+  const g = function (cls) { const m = String(h).match(new RegExp("class=['\"]" + cls + "['\"][^>]*data-value=['\"]([-\\d.]+)")); return m ? Number(m[1]) : 0; };
+  return { gross: g('earn'), income: g('import'), purDisc: g('purchase_discount'), supDisc: g('supplierDisc'), expenses: g('spend'), perish: g('depreciation'), cliDisc: g('clientDisc'), net: g('total_net') };
+}
+// المبيعات والمرتجع (report9)
+function finSales_(h) {
+  const isD = function (y) { return /^\d{4}\/\d{2}\/\d{2}$/.test(y); };
+  const r = finRows_(h).filter(function (x) { return x.some(isD); })[0];
+  if (!r) return { sales: 0, ret: 0 };
+  const i = r.findIndex(isD);
+  return { sales: finNum_(r[i + 1]), ret: finNum_(r[i + 3]) };
+}
+// المصروفات بوقت تسجيلها
+function finSpends_(h) {
+  return finRows_(h).filter(function (r) { return /^\d+$/.test(r[0]) && /^\d{4}-\d{2}-\d{2}$/.test(r[1] || ''); }).map(function (r) {
+    return { date: r[1], at: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(r[2]) ? r[2].slice(0, 16) : '', item: r[3], amount: finNum_(r[4]), safe: r[6] || '', note: r.length > 9 ? r[r.length - 1] : (r[8] || '') };
+  });
+}
+function finSpendForm_(day) { return { type: 'Period', spend_item: '0', date_start: finSlash_(day), date_end: finSlash_(day), mony_info: '0', user_id: '' }; }
+// سندات القبض والصرف (users: 0 موردين · 1 عملاء)
+function finVPath_(users, day) { return 'tools/collection/clients-safe?type=2&users=' + users + '&' + (users ? 'client%5B%5D=0' : 'supplier%5B%5D=0') + '&safe_point=0&from=' + day + '&to=' + day; }
+function finVouchers_(h) {
+  return finRows_(h).filter(function (r) { return /^\d+$/.test(r[0]) && r.length >= 8; }).map(function (r) {
+    return { name: r[1], inn: finNum_(r[2]), out: finNum_(r[3]), kind: r[4], note: r[5].replace(/\s*تعديل$/, ''), safe: r[6] };
+  });
+}
+// فواتير المشتريات / المرتجعات بتاريخ اليوم. صفحة المشتريات فيها عمود مخفي (رقم داخلي) قبل رقم الفاتورة
+function finBills_(h, day, seen, out) {
+  const rows = finRows_(h).filter(function (r) { return /^\d{4}-\d{2}-\d{2}$/.test(r[0]); });
+  rows.forEach(function (r) {
+    const o = /^-?[\d.,]+$/.test(r[3] || '') ? 0 : 1;
+    if (r[0] === day && !seen[r[1 + o]]) { seen[r[1 + o]] = 1; out.push({ no: r[1 + o], supplier: r[2 + o], total: finNum_(r[3 + o]) }); }
+  });
+  return rows.length ? rows[rows.length - 1][0] : '';
+}
+// تعديل مباشر على كميات الأصناف (بيغيّر قيمة المخزون من غير فاتورة)
+function finEdits_(h) {
+  return finRows_(h).filter(function (r) { return /^\d+$/.test(r[0]) && r.length >= 6; }).map(function (r) {
+    return { item: r[1], before: finNum_(r[2]), change: finNum_(r[3]), after: finNum_(r[4]), by: r[5] };
+  });
+}
+// فواتير البيع قبل 4 الفجر في يوم (بتاريخ اليوم بس هي تبع الليلة اللي قبله): الصافي وسعر الشراء
+function finEarly_(h) {
+  const parts = posText_(h).split(/فاتورة\s*:/);
+  const out = { n: 0, net: 0, cost: 0 };
+  for (let i = 0; i < parts.length - 1; i++) {
+    const times = parts[i].match(/\d{4}-\d{2}-\d{2} (\d{2}):\d{2}:\d{2}/g);
+    if (!times) continue;
+    if (Number(times[times.length - 1].slice(11, 13)) >= 4) continue;
+    const net = parts[i + 1].match(/الصافى\s*:\s*(-?[\d.,]+)/), cost = parts[i + 1].match(/سعر الشراء\s*:\s*(-?[\d.,]+)/);
+    if (!net) continue;
+    out.n++; out.net += finNum_(net[1]); out.cost += cost ? finNum_(cost[1]) : 0;
+  }
+  return out;
+}
+function finSum_(list, k) { return list.reduce(function (s, x) { return s + (Number(x[k]) || 0); }, 0); }
+function finR_(x) { return Math.round(x * 100) / 100; }
+function finPos_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  const shop = posShop_(a, d.shopId);
+  if (!shop) return { ok: false, error: 'shop' };
+  let c = null;
+  try { c = posConnFor_(shop); } catch (e) { return { ok: false, error: String(e.message || e) === 'nosheet' ? 'nosheet' : 'pos' }; }
+  if (!c) return { ok: false, error: 'noconn' };
+  const now = Date.now();
+  // آخر يوم اتقفل: قبل 5 الصبح = أول امبارح، بعدها = امبارح
+  const def = finDay_(now - (Number(Utilities.formatDate(new Date(now), 'Africa/Cairo', 'H')) < 5 ? 2 : 1) * 86400000);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(d.day || '')) ? String(d.day) : def;
+  if (day > finDay_(now)) return { ok: false, error: 'future' };
+  const next = finNext_(day);
+  const ck = 'fin2_' + d.shopId + '_' + day;
+  const cache = CacheService.getScriptCache();
+  if (!d.fresh) { const hit = cache.get(ck); if (hit) return JSON.parse(hit); }
+  try {
+    const h = posBatch_(c, {
+      fp: ['tools/reports/financial-position-report?from=' + day + '&to=' + next, null],
+      r7: ['reports/report7.php', { date_start: day, date_end: day, store_id: '-1', mony_info: '0', user_id: '0' }],
+      r9: ['reports/report9.php', { date_start: day, date_end: day, store_id: '-1' }],
+      sp0: ['spend/spend_report.php', finSpendForm_(day)], sp1: ['spend/spend_report.php', finSpendForm_(next)],
+      sv: [finVPath_(0, day), null], cv: [finVPath_(1, day), null],
+      pur: ['tools/purchase?from=' + day + '&to=' + day, null], back: ['tools/backpurchase', null],
+      r8: ['reports/report8.php', { date_start: day, date_end: day }],
+      d0: ['sales/day_report.php', { day: finSlash_(day) }], d1: ['sales/day_report.php', { day: finSlash_(next) }]
+    });
+    const snaps = finSnaps_(h.fp);
+    if (!snaps[day]) return { ok: false, error: 'nosnap', day: day };
+    if (!snaps[next]) return { ok: false, error: 'notyet', day: day };
+    const p = finProfit_(h.r7), s = finSales_(h.r9);
+    const spends = finSpends_(h.sp0).concat(finSpends_(h.sp1));
+    // المصروف تبع اليوم ده لو اتسجّل من 4 الفجر لـ 4 الفجر (ولو مفيهوش وقت: بتاريخه)
+    const inWin = function (x) { return x.at ? (x.at >= day + ' 04:00' && x.at < next + ' 04:00') : x.date === day; };
+    const exp = spends.filter(inWin).map(function (x) { return { item: x.item, amount: x.amount, at: x.at, safe: x.safe, note: x.note }; });
+    const supV = finVouchers_(h.sv), cliV = finVouchers_(h.cv);
+    const pur = [], back = [], seenP = {}, seenB = {};
+    finBills_(h.pur, day, seenP, pur);
+    // المرتجعات مفيهاش فلتر بالتاريخ: نكمّل صفحات لحد ما نعدّي اليوم
+    let last = finBills_(h.back, day, seenB, back);
+    for (let pg = 2; pg <= 4 && last && last >= day; pg++) last = finBills_(posGet_(c, 'tools/backpurchase?page=' + pg), day, seenB, back);
+    const edits = finEdits_(h.r8);
+    const e0 = finEarly_(h.d0), e1 = finEarly_(h.d1);
+    // ── الحساب ──
+    const gross = p.gross - (e0.net - e0.cost) + (e1.net - e1.cost);
+    const netSales = s.sales - s.ret - e0.net + e1.net;
+    const cogs = netSales - gross;
+    const expT = finSum_(exp, 'amount');
+    const purT = finSum_(pur, 'total'), backT = finSum_(back, 'total');
+    const supOut = finSum_(supV, 'out'), supIn = finSum_(supV, 'inn'), cliOut = finSum_(cliV, 'out'), cliIn = finSum_(cliV, 'inn');
+    const A = snaps[day], B = snaps[next];
+    const chg = { khazn: B.khazn - A.khazn, clients: B.clients - A.clients, stock: B.stock - A.stock, sup: B.sup - A.sup, net: B.net - A.net };
+    const should = gross + p.income + p.purDisc + p.supDisc - expT - p.perish - p.cliDisc;   // المفروض الصافي يزيد كام
+    const exStock = purT - backT - cogs - p.perish;
+    const exSup = purT - backT - supOut + supIn - p.purDisc - p.supDisc;
+    const exCash = netSales + p.income - expT - supOut + supIn - p.cliDisc;   // الخزن + العملاء مع بعض (سندات العملاء بتلغي بعض)
+    const res = {
+      ok: true, shopId: d.shopId, shopName: shop.name || '', pos: c.name, day: day, next: next, at: now,
+      snap: { from: A, to: B }, change: Object.keys(chg).reduce(function (o, k) { o[k] = finR_(chg[k]); return o; }, {}),
+      profit: { gross: finR_(gross), income: p.income, purDisc: p.purDisc, supDisc: p.supDisc, expenses: finR_(expT), perish: p.perish, cliDisc: p.cliDisc, should: finR_(should), report: p.net, reportGross: p.gross, reportExp: p.expenses },
+      sales: { sales: s.sales, ret: s.ret, net: finR_(netSales), cogs: finR_(cogs) },
+      night: { before: { n: e0.n, net: finR_(e0.net), gp: finR_(e0.net - e0.cost) }, after: { n: e1.n, net: finR_(e1.net), gp: finR_(e1.net - e1.cost) } },
+      expenses: exp, supV: supV, cliV: cliV, purchases: pur, backs: back, edits: edits,
+      expected: { stock: finR_(exStock), sup: finR_(exSup), cash: finR_(exCash), cliVouchers: finR_(cliOut - cliIn) },
+      residual: { stock: finR_(chg.stock - exStock), sup: finR_(chg.sup - exSup), cash: finR_(chg.khazn + chg.clients - exCash), net: finR_(chg.net - should) }
+    };
+    const js = JSON.stringify(res);
+    if (js.length < 95000) cache.put(ck, js, 6 * 3600);
+    return res;
+  } catch (e) {
+    const m = String(e.message || e);
+    return { ok: false, error: m === 'poslogin' ? 'poslogin' : 'pos', detail: m.slice(0, 200) };
+  }
 }
 
 // ───────── أدوات ─────────
