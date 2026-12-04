@@ -1525,8 +1525,18 @@ class MainActivity : Activity() {
         box.addView(text("💡 $story", 13.5f, INK).apply { setPadding(dp(12), dp(10), dp(12), dp(10)); background = round(SOFT, 16)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) } })
         val diff = res.optDouble("net", 0.0)
+        // الفرق أغلبه فين؟ (المخزون / الموردين / الخزن والعملاء)
+        val rStock = res.optDouble("stock", 0.0); val rSup = -res.optDouble("sup", 0.0); val rCash = res.optDouble("cash", 0.0)
+        val purL = objs(j(d, "purchases")); val editL = objs(j(d, "edits"))
+        val hint = when (listOf("s" to rStock, "v" to rSup, "k" to rCash).maxByOrNull { Math.abs(it.second) }?.first) {
+            "s" -> if (purL.isNotEmpty()) "أغلبه في قيمة المخزون: غالبًا أسعار الشراء في فاتورة " + purL.joinToString(" و") { "${it.optString("no")} من ${it.optString("supplier")}" } + " مختلفة عن الأسعار القديمة، فقيمة البضاعة اللي كانت عندك اتغيرت معاها."
+                else if (editL.isNotEmpty()) "أغلبه في المخزون: فيه تعديل مباشر على كميات ${editL.size} صنف من غير فاتورة."
+                else "أغلبه في قيمة المخزون: غالبًا تعديل سعر شراء صنف، أو تسوية جرد، أو مرتجع بسعر غير سعر الصنف."
+            "v" -> "أغلبه في حساب الموردين: غالبًا فاتورة أو مرتجع اتسجّل قبل 4 الفجر بتاريخ يوم تاني، أو فاتورة قديمة اتعدّلت."
+            else -> "أغلبه في الخزن والعملاء: غالبًا عجز أو زيادة في درج، أو فلوس اتحركت من غير سند."
+        }
         box.addView(if (Math.abs(diff) >= 1)
-            text("⚠️ فرق محتاج مراجعة: الصافي " + (if (diff > 0) "زاد" else "قلّ") + " ${money.format(Math.abs(diff))} ج " + (if (diff > 0) "أكتر" else "أقل") + " من المفروض، ومفيش حركة في السيستم تفسّره. شوف «فين الفرق» تحت.", 13f, "#8A5A00", true)
+            text("⚠️ فرق محتاج مراجعة: الصافي " + (if (diff > 0) "زاد" else "قلّ") + " ${money.format(Math.abs(diff))} ج " + (if (diff > 0) "أكتر" else "أقل") + " من المفروض، ومفيش حركة في السيستم تفسّره.\n$hint", 13f, "#8A5A00", true)
                 .apply { setPadding(dp(12), dp(10), dp(12), dp(10)); background = round("#FFF4E0", 16); layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
         else text("✓ كل الفرق متفسّر بحركات السيستم", 13f, GREEN, true).apply { setPadding(0, dp(10), 0, 0) })
         root.addView(box)
