@@ -70,6 +70,7 @@ class MainActivity : Activity() {
                     page == "mine" -> refreshMine(true)
                     page == "abo" -> refreshAbo(true)
                     page == "charts" -> refreshCharts(true)
+                    page == "fin" -> refreshFin(true)
                     else -> refreshHome(true)
                 }
             }
@@ -134,7 +135,7 @@ class MainActivity : Activity() {
     private fun refreshHome(say: Boolean) {
         if (loadingHome) return
         loadingHome = true; render()
-        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) }; if ("mine" in Home.cards(this)) runCatching { if (MyAccounts.shopsCached(this) == null) MyAccounts.loadShops(this); if (MyAccounts.hasAny(this)) MyAccounts.load(this) }; if ("abo" in Home.cards(this)) runCatching { AboReport.load(this) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
+        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) }; if ("mine" in Home.cards(this)) runCatching { if (MyAccounts.shopsCached(this) == null) MyAccounts.loadShops(this); if (MyAccounts.hasAny(this)) MyAccounts.load(this) }; if ("abo" in Home.cards(this)) runCatching { AboReport.load(this) }; if ("fin" in Home.cards(this)) runCatching { val sid = finShopId(); if (sid.isNotEmpty() && FinPos.latest(this, sid) == null) FinPos.load(this, sid, FinPos.lastDay(), false) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
     }
 
     private fun bg(work: () -> String?, done: (String?) -> Unit) {
@@ -168,7 +169,7 @@ class MainActivity : Activity() {
     }
     @Deprecated("back")
     private val SUB = mapOf("menu" to "home", "purchase" to "purchases", "loads" to "home", "load" to "loads", "shift" to "shifts", "shifts" to "home", "history" to "shifts", "expenses" to "home", "diffs" to "home", "reviews" to "home", "wallets" to "home",
-        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home", "charts" to "home")
+        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home", "charts" to "home", "fin" to "home")
     private var shiftBack = "shifts"
     private val SUB_TITLE = mapOf("menu" to ("الإعدادات" to "اختار القسم"), "shoplink" to ("📱 ربط موبايل المحل" to "مرة واحدة · المدير أو الأونر بس"), "purchase" to ("فاتورة مشتريات" to "كل اللي متسجّل عليها"),
         "loads" to ("🚚 التحميل والتفريغ" to "طلبات المناديب وحالتها"), "load" to ("طلب تحميل / تفريغ" to "الشيت وصورة السيستم جنب بعض"),
@@ -176,7 +177,7 @@ class MainActivity : Activity() {
         "diffs" to ("العجز والزيادة" to "ورديات الشهر ده"), "reviews" to ("📋 تقارير التقفيل" to "تقرير كل وردية المحاسب قفلها، يوم بيوم"), "wallets" to ("رصيد المحافظ" to "رسايل كل محفظة النهارده"),
         "set_account" to ("👤 الأكونت" to "الصورة والقفل والخروج"), "set_link" to ("🔗 الربط" to "الصلاحيات والمحافظ والسجل"), "set_screen" to ("🎨 الشاشة" to "الشكل والكروت والتنبيهات"), "set_users" to ("👥 الأكونتات" to "مديرين لفروعك"),
         "mine" to ("💼 حسابي في المحلات" to "كل اللي اتسجّل على حسابك في الورديات"), "set_mine" to ("💼 اربط حسابك" to "اسمك في عملاء كل محل"),
-        "abo" to ("📊 تقرير أبو سمرة اليومي" to "المبيعات والمفروض يتحصّل لكل فرع"), "charts" to ("📈 الرسوم البيانية" to "المبيعات والعجز والمصروفات بالرسم"))
+        "abo" to ("📊 تقرير أبو سمرة اليومي" to "المبيعات والمفروض يتحصّل لكل فرع"), "charts" to ("📈 الرسوم البيانية" to "المبيعات والعجز والمصروفات بالرسم"), "fin" to ("💰 الموقف المالي" to "الصافي زاد أو قل ليه، يوم بيوم"))
     override fun onBackPressed() { if (Account.mode(this).isEmpty() && page == "set_link") { go("home"); return }; (if (page == "shift") shiftBack else SUB[page])?.let { go(it) } ?: if (page != "home") go("home") else super.onBackPressed() }
 
     // الموبايل ده محتاج صلاحيات القراية؟ لأ لو «مش بيقرا محافظ» أو مفيش ولا محفظة شغالة عليه (أونر أو مدير مش موصّل)
@@ -208,7 +209,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderInner() {
-        swipe?.isRefreshing = loadingHome || loadingTr || loadingPur || loadingLu || loadingMine || loadingHist || loadingAbo || loadingCharts
+        swipe?.isRefreshing = loadingHome || loadingTr || loadingPur || loadingLu || loadingMine || loadingHist || loadingAbo || loadingCharts || loadingFin
         root.removeAllViews()
         val mode0 = Account.mode(this)
         swipe?.isEnabled = mode0 != "user" || (unlocked && Lock.has(this))
@@ -252,7 +253,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         if (SUB_TITLE[page] == null) root.addView(tabs)
-        when (page) { "transfers" -> transfers(); "purchases" -> purchasesPage(); "purchase" -> purchaseDetail(); "loads" -> loadsPage(); "load" -> loadDetail(); "mine" -> minePage(); "abo" -> aboPage(); "charts" -> chartsPage(); "shifts" -> shiftsPage(); "history" -> historyPage(); "shift" -> shiftDetail(); "expenses" -> expensesPage(); "diffs" -> diffsPage(); "reviews" -> reviewsPage(); "wallets" -> walletsPage(); else -> home() }
+        when (page) { "transfers" -> transfers(); "purchases" -> purchasesPage(); "purchase" -> purchaseDetail(); "loads" -> loadsPage(); "load" -> loadDetail(); "mine" -> minePage(); "abo" -> aboPage(); "charts" -> chartsPage(); "fin" -> finPage(); "shifts" -> shiftsPage(); "history" -> historyPage(); "shift" -> shiftDetail(); "expenses" -> expensesPage(); "diffs" -> diffsPage(); "reviews" -> reviewsPage(); "wallets" -> walletsPage(); else -> home() }
     }
 
     // ── الهيدر الثابت فوق: بلون الثيم، العلامة واسم التطبيق، وفلتر الفروع ──
@@ -298,6 +299,7 @@ class MainActivity : Activity() {
             if (mode == "user") Triple("set_screen", "🎨 الشاشة", "الشكل والألوان، الكروت، والتنبيهات") else null,
             if (mode == "user") Triple("set_mine", "💼 حسابي في المحلات", "اسمك في عملاء كل محل، وكل اللي بيتسجّل عليه يبانلك") else null,
             if (mode == "user") Triple("charts", "📈 الرسوم البيانية", "المبيعات طالعة ولا نازلة، عجوزات الكاشيرية، المصروفات، والفروع") else null,
+            if (mode == "user") Triple("fin", "💰 الموقف المالي", "الصافي زاد أو قل ليه: المفروض كان يزيد كام، والمصروفات خدت كام") else null,
             if (mode == "user" && AboReport.has(this)) Triple("abo", "📊 تقرير أبو سمرة اليومي", "مبيعات كل فرع والمفروض يتحصّل واتحصّل كام") else null,
             if (mode == "user" && Account.role(this) in listOf("owner", "manager")) Triple("set_users", "👥 الأكونتات", "اعمل أكونت مدير لفرع من فروعك") else null,
         )
@@ -694,6 +696,7 @@ class MainActivity : Activity() {
         if (data == null) return
         if (all.isEmpty()) { root.addView(text("مفيش محلات على الأكونت ده", 13f, MUTED)); return }
         if ("abo" in Home.cards(this)) aboHome()
+        if ("fin" in Home.cards(this)) finHome()
         chartsHome()
 
         // نفس التحويل ممكن يكون له نسخة في كل فرع على نفس الحساب: نعدّه مرة واحدة
@@ -1388,6 +1391,226 @@ class MainActivity : Activity() {
             root.addView(box)
         }
         root.addView(text("المفروض يتحصّل = صافي المبيعات (المبيعات − المرتجع) × نسبة الفرع · اتحصّل فعلي = اللي اتدفع لأبو سمرة من برنامج الفرع. التقرير بيتقفل كل ليلة 1:30 لليوم اللي فات.", 11f, FAINT).apply { setPadding(dp(4), dp(16), dp(4), dp(10)) })
+    }
+
+    // ── 💰 الموقف المالي: الصافي زاد أو قل ليه · محلك بس (FinPos.kt + finPos على السيرفر) ──
+    private var loadingFin = false
+    private var finErr: String? = null
+    private val finOpen = HashSet<String>()
+    private fun finShops(): List<JSONObject> = objs(j(Home.cached(this), "shops"))
+    private fun finShopId(): String {
+        val ids = finShops().map { it.optString("id") }
+        return listOf(Home.shop(this), FinPos.shop(this)).firstOrNull { it.isNotEmpty() && it in ids } ?: ids.firstOrNull().orEmpty()
+    }
+    private fun finDayKey(): String = FinPos.day(this).takeIf { it.isNotEmpty() && it <= FinPos.lastDay() } ?: FinPos.lastDay()
+    private fun refreshFin(fresh: Boolean) {
+        val sid = finShopId()
+        if (sid.isEmpty() || loadingFin) { swipe?.isRefreshing = false; return }
+        loadingFin = true; finErr = null; if (page == "fin") render()
+        val day = finDayKey()
+        bg({ FinPos.load(this, sid, day, fresh) }) { e -> loadingFin = false; finErr = e; if (fresh && e == null) toast("اتحدّث ✓"); render() }
+    }
+    private fun finDayName(d: String): String {
+        val now = System.currentTimeMillis()
+        val tz = java.util.TimeZone.getTimeZone("Africa/Cairo")
+        val dn = runCatching {
+            SimpleDateFormat("EEEE d/M", Locale.forLanguageTag("ar-EG-u-nu-latn")).apply { timeZone = tz }
+                .format(SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }.parse(d)!!)
+        }.getOrDefault(d)
+        return when (d) { Home.dayKey(now - 86_400_000L) -> "امبارح · $dn"; Home.dayKey(now - 2 * 86_400_000L) -> "أول امبارح · $dn"; else -> dn }
+    }
+    private fun finSigned(v: Double) = (if (v > 0.004) "+" else if (v < -0.004) "−" else "") + money.format(Math.abs(v)) + " ج"
+
+    // كارت في الرئيسية: آخر يوم اتقفل
+    private fun finHome() {
+        val sid = finShopId(); if (sid.isEmpty()) return
+        val d = FinPos.latest(this, sid)
+        val net = d?.optJSONObject("change")?.optDouble("net", 0.0) ?: 0.0
+        val should = d?.optJSONObject("profit")?.optDouble("should", 0.0) ?: 0.0
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12)); background = round(CARD, 22)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+            addView(TextView(this@MainActivity).apply { text = "💰"; textSize = 22f; gravity = Gravity.CENTER
+                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.parseColor(T.green)); alpha = 60 }
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) } })
+            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                addView(text("الموقف المالي" + (d?.let { " · " + finDayName(it.optString("day")).substringBefore(" ·") } ?: ""), 15.5f, INK, true))
+                if (d == null) addView(text("الصافي زاد أو قل ليه، يوم بيوم", 11.5f, MUTED))
+                else {
+                    addView(text((if (net >= 0) "الصافي زاد " else "الصافي قلّ ") + money.format(Math.abs(net)) + " ج", 14f, if (net >= 0) "#1B7F3B" else "#C62828", true))
+                    addView(text("المفروض كان " + (if (should >= 0) "يزيد " else "يقل ") + money.format(Math.abs(should)) + " ج · دوس تعرف ليه", 11.5f, MUTED))
+                } })
+            addView(text("‹", 24f, FAINT, true))
+            setOnClickListener { go("fin"); if (FinPos.cached(this@MainActivity, finShopId(), finDayKey()) == null) refreshFin(false) }
+        })
+    }
+
+    private fun finPage() {
+        val shops = finShops()
+        if (shops.isEmpty()) { emptyCard("مفيش محلات على الأكونت ده"); return }
+        val sid = finShopId(); val day = finDayKey()
+        filterRow(listOfNotNull(
+            if (shops.size > 1) dropChip(shops.map { it.optString("id") to "📍 " + it.optString("name") }, sid) { FinPos.setShop(this, it); Home.setShop(this, it); finErr = null; refreshFin(false) } else null,
+            dropChip(FinPos.days().map { it to finDayName(it) }, day) { FinPos.setDay(this, if (it == FinPos.lastDay()) "" else it); finErr = null; refreshFin(false) },
+            iconBtn(if (loadingFin) "⏳" else "↻") { refreshFin(true) },
+        ))
+        val d = FinPos.cached(this, sid, day)
+        if (d == null) {
+            emptyCard(if (loadingFin) "بنحسب الموقف المالي من السيستم… (ممكن ياخد نص دقيقة)" else finErr?.let { "⚠️ $it" } ?: "بنحسب الموقف المالي…")
+            if (!loadingFin && finErr == null) refreshFin(false)
+            else if (!loadingFin) root.addView(button("جرّب تاني", false) { finErr = null; refreshFin(false) }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(12) } })
+            return
+        }
+        if (finErr != null) root.addView(text("⚠️ $finErr", 12f, "#8A5A00").apply { setPadding(dp(4), dp(8), dp(4), 0) })
+        val ch = d.optJSONObject("change") ?: JSONObject()
+        val pr = d.optJSONObject("profit") ?: JSONObject()
+        val sales = d.optJSONObject("sales") ?: JSONObject()
+        val res = d.optJSONObject("residual") ?: JSONObject()
+        val snap = d.optJSONObject("snap") ?: JSONObject()
+        val a = snap.optJSONObject("from") ?: JSONObject(); val b = snap.optJSONObject("to") ?: JSONObject()
+        val net = ch.optDouble("net", 0.0)
+        val GREEN = "#1B7F3B"; val RED = "#C62828"
+
+        // ── الخلاصة فوق ──
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(16), dp(14), dp(16), dp(16))
+            background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.parseColor(T.hero[0]), Color.parseColor(T.hero[1]))).apply { cornerRadius = dp(24).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+            addView(text("💰 ${d.optString("shopName")} · شغل ${finDayName(d.optString("day"))}", 13f, "#E6FFFFFF", true))
+            addView(text((if (net >= 0) "الصافي زاد " else "الصافي قلّ ") + money.format(Math.abs(net)) + " ج", 25f, "#FFFFFF", true).apply { setPadding(0, dp(6), 0, 0) })
+            addView(text("من ${money.format(a.optDouble("net", 0.0))} لـ ${money.format(b.optDouble("net", 0.0))} ج · من 4 الفجر لـ 4 الفجر", 11.5f, "#E6FFFFFF"))
+        })
+
+        // ── ليه؟ ──
+        val gross = pr.optDouble("gross", 0.0); val income = pr.optDouble("income", 0.0)
+        val disc = pr.optDouble("purDisc", 0.0) + pr.optDouble("supDisc", 0.0)
+        val exp = pr.optDouble("expenses", 0.0); val perish = pr.optDouble("perish", 0.0); val cliDisc = pr.optDouble("cliDisc", 0.0)
+        val should = pr.optDouble("should", 0.0)
+        val earned = gross + income + disc
+        val minus = exp + perish + cliDisc
+        val box = card()
+        fun row(k: String, v: String, color: String = INK, size: Float = 14.5f, sub: String = "") = box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, 0)
+            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL
+                addView(text(k, 13.5f, INK)); if (sub.isNotBlank()) addView(text(sub, 11.5f, MUTED)) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(text(v, size, color, true))
+        })
+        fun head(t: String, color: String) = box.addView(text(t, 14.5f, color, true).apply { setPadding(0, dp(12), 0, 0) })
+        box.addView(text("ليه؟", 18f, INK, true))
+        head("✅ كسبت من البيع", GREEN)
+        row("مجمل الربح", "+" + money.format(gross) + " ج", GREEN, sub = "بعت بـ ${money.format(sales.optDouble("net", 0.0))} ج، وتمنها عليك ${money.format(sales.optDouble("cogs", 0.0))} ج")
+        if (income > 0.004) row("إيرادات", "+" + money.format(income) + " ج", GREEN)
+        if (disc > 0.004) row("خصم من الموردين", "+" + money.format(disc) + " ج", GREEN)
+        val groups = objs(j(d, "expenses")).groupBy { it.optString("item").ifBlank { "مصروف" } }
+            .map { (k, v) -> Triple(k, v.sumOf { it.optDouble("amount", 0.0) }, v) }.sortedByDescending { it.second }
+        if (minus > 0.004) {
+            head("❌ واتخصم منه", RED)
+            groups.forEachIndexed { i, (k, sum, list) ->
+                row("${i + 1}. $k", "−" + money.format(sum) + " ج", RED, sub = if (list.size > 1) "${list.size} مرات" else list[0].optString("note").take(50))
+            }
+            if (perish > 0.004) row("${groups.size + 1}. توالف", "−" + money.format(perish) + " ج", RED)
+            if (cliDisc > 0.004) row("رصيد عميل معدوم", "−" + money.format(cliDisc) + " ج", RED)
+        }
+        box.addView(View(this).apply { setBackgroundColor(col(LINE)); layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12) } })
+        row("كان المفروض الصافي " + (if (should >= 0) "يزيد" else "يقل"), money.format(Math.abs(should)) + " ج", INK, 16.5f)
+        row((if (net >= 0) "زاد" else "قلّ") + " فعلًا", money.format(Math.abs(net)) + " ج", if (net >= 0) GREEN else RED, 16.5f)
+        val top = groups.take(3).joinToString("، ") { it.first }
+        val story = buildString {
+            append("كسبت ${money.format(earned)} ج من البيع")
+            if (minus > 0.004) append("، بس المصروفات" + (if (top.isNotEmpty()) " ($top)" else "") + " خدت منهم ${money.format(minus)} ج")
+            append("، فالمفروض الصافي " + (if (should >= 0) "يزيد" else "يقل") + " ${money.format(Math.abs(should))} ج")
+            append(" · و" + (if (net >= 0) "زاد" else "قلّ") + " فعلًا ${money.format(Math.abs(net))} ج.")
+        }
+        box.addView(text("💡 $story", 13.5f, INK).apply { setPadding(dp(12), dp(10), dp(12), dp(10)); background = round(SOFT, 16)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) } })
+        val diff = res.optDouble("net", 0.0)
+        box.addView(if (Math.abs(diff) >= 1)
+            text("⚠️ فرق محتاج مراجعة: الصافي " + (if (diff > 0) "زاد" else "قلّ") + " ${money.format(Math.abs(diff))} ج " + (if (diff > 0) "أكتر" else "أقل") + " من المفروض، ومفيش حركة في السيستم تفسّره. شوف «فين الفرق» تحت.", 13f, "#8A5A00", true)
+                .apply { setPadding(dp(12), dp(10), dp(12), dp(10)); background = round("#FFF4E0", 16); layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) } }
+        else text("✓ كل الفرق متفسّر بحركات السيستم", 13f, GREEN, true).apply { setPadding(0, dp(10), 0, 0) })
+        root.addView(box)
+
+        // ── حركات ما أثّرتش على الصافي (فلوس اتنقلت من مكان لمكان) ──
+        val supV = objs(j(d, "supV")); val cliV = objs(j(d, "cliV"))
+        val pur = objs(j(d, "purchases")); val backs = objs(j(d, "backs"))
+        val moves = mutableListOf<Triple<String, String, String>>()
+        supV.groupBy { it.optString("name") }.forEach { (n, l) ->
+            val v = l.sumOf { it.optDouble("out", 0.0) - it.optDouble("inn", 0.0) }
+            if (v >= 1) moves.add(Triple("💸 دفعت للمورد $n", money.format(v) + " ج", "الخزنة نقصت، واللي عليك للمورد نقص بنفس المبلغ"))
+            else if (v <= -1) moves.add(Triple("💵 قبضت من المورد $n", money.format(-v) + " ج", "الخزنة زادت، واللي عليك للمورد زاد بنفس المبلغ"))
+        }
+        pur.forEach { moves.add(Triple("🛒 مشتريات من ${it.optString("supplier")} · فاتورة ${it.optString("no")}", money.format(it.optDouble("total", 0.0)) + " ج", "البضاعة زادت، واللي عليك للمورد زاد بنفس المبلغ")) }
+        backs.forEach { moves.add(Triple("↩️ مرتجع لـ${it.optString("supplier")} · فاتورة ${it.optString("no")}", money.format(it.optDouble("total", 0.0)) + " ج", "البضاعة نقصت، واللي عليك للمورد نقص بنفس المبلغ")) }
+        cliV.groupBy { it.optString("name") }.forEach { (n, l) ->
+            val v = l.sumOf { it.optDouble("out", 0.0) - it.optDouble("inn", 0.0) }
+            if (v >= 1) moves.add(Triple("🤝 صرفت لحساب $n", money.format(v) + " ج", "الخزنة نقصت، وحسابه عندك اتحرك بنفس المبلغ (${l.size} سند)"))
+            else if (v <= -1) moves.add(Triple("🤝 قبضت من $n", money.format(-v) + " ج", "الخزنة زادت، وحسابه عندك اتحرك بنفس المبلغ (${l.size} سند)"))
+        }
+        if (moves.isNotEmpty()) {
+            val mv = card()
+            mv.addView(text("🔁 حركات ما أثّرتش على الصافي", 16f, INK, true))
+            mv.addView(text("فلوس اتنقلت من مكان لمكان: حاجة زادت وحاجة نقصت بنفس المبلغ", 11.5f, MUTED))
+            moves.forEach { (k, v, s) -> mv.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(9), 0, 0)
+                addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; addView(text(k, 13.5f, INK)); addView(text(s, 11f, MUTED)) }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(text(v, 14f, INK, true)) }) }
+            root.addView(mv)
+        }
+
+        // ── فين الفرق بالظبط؟ البنود الأربعة، وكل بند بيتفتح على اللي عمله ──
+        val supOut = supV.sumOf { it.optDouble("out", 0.0) }; val supIn = supV.sumOf { it.optDouble("inn", 0.0) }
+        val cliOut = cliV.sumOf { it.optDouble("out", 0.0) }; val cliIn = cliV.sumOf { it.optDouble("inn", 0.0) }
+        val purT = pur.sumOf { it.optDouble("total", 0.0) }; val backT = backs.sumOf { it.optDouble("total", 0.0) }
+        val netSales = sales.optDouble("net", 0.0); val cogs = sales.optDouble("cogs", 0.0)
+        val bx = card()
+        bx.addView(text("🔎 فين الفرق بالظبط؟", 16f, INK, true))
+        bx.addView(text("دوس على أي بند يفتحلك اللي عمله", 11.5f, MUTED))
+        fun bucket(key: String, name: String, change: Double, lines: List<Pair<String, Double>>, restName: String, note: String = "") {
+            val open = key in finOpen
+            val known = lines.sumOf { it.second }
+            val rest = change - known
+            bx.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, dp(4))
+                addView(text((if (open) "▴ " else "▾ ") + name, 14.5f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(text(finSigned(change), 15f, if (change >= 0) GREEN else RED, true))
+                setOnClickListener { if (!finOpen.add(key)) finOpen.remove(key); render() }
+            })
+            if (!open) return
+            lines.filter { Math.abs(it.second) >= 0.01 }.forEach { (k, v) -> bx.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(14), dp(4), 0, 0)
+                addView(text(k, 12.5f, MUTED), LinearLayout.LayoutParams(0, -2, 1f)); addView(text(finSigned(v), 12.5f, INK, true)) }) }
+            bx.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(14), dp(4), 0, 0)
+                addView(text(restName, 12.5f, if (Math.abs(rest) >= 1) "#8A5A00" else MUTED, Math.abs(rest) >= 1), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(text(if (Math.abs(rest) < 1) "✓ 0" else finSigned(rest), 12.5f, if (Math.abs(rest) >= 1) "#8A5A00" else GREEN, true)) })
+            if (note.isNotBlank()) bx.addView(text(note, 11f, FAINT).apply { setPadding(dp(14), dp(2), 0, 0) })
+        }
+        bucket("k", "🏦 الخزن", ch.optDouble("khazn", 0.0), listOf("صافي البيع" to netSales, "إيرادات" to income, "مصروفات" to -exp, "دفع للموردين" to -supOut, "قبض من موردين" to supIn, "صرف لحسابات عملاء" to -cliOut, "قبض من عملاء" to cliIn),
+            "الباقي (غالبًا بيع آجل أو فروق)", "البيع الآجل بيروح على حساب العميل مش الخزنة، فبيبان هنا ناقص وعند العملاء زايد بنفس المبلغ.")
+        bucket("c", "👥 أرصدة العملاء", ch.optDouble("clients", 0.0), listOf("صرف لحساباتهم" to cliOut, "قبض منهم" to -cliIn, "رصيد معدوم" to -cliDisc),
+            "الباقي (غالبًا بيع آجل)")
+        bucket("s", "📦 المخزون بسعر الشراء", ch.optDouble("stock", 0.0), listOf("مشتريات" to purT, "مرتجع للموردين" to -backT, "تمن البضاعة اللي اتباعت" to -cogs, "توالف" to -perish),
+            "الباقي (فرق مش متفسّر)", "لو فيه باقي: غالبًا مرتجع أو مشتريات بسعر غير سعر الصنف المتسجّل، أو تعديل سعر شراء، أو تعديل كميات.")
+        bucket("v", "🧾 اللي عليك للموردين", ch.optDouble("sup", 0.0), listOf("مشتريات" to purT, "مرتجع" to -backT, "دفعت" to -supOut, "قبضت" to supIn, "خصم" to -disc),
+            "الباقي (فرق مش متفسّر)", "الرقم ده عليك: لو زاد، الصافي بيقل.")
+        val cash = res.optDouble("cash", 0.0)
+        if (Math.abs(cash) >= 1) bx.addView(text("الخزن والعملاء مع بعض: فرق ${finSigned(cash)} مش متفسّر (البيع الآجل بيلغي بعضه بين الاتنين).", 11.5f, "#8A5A00").apply { setPadding(0, dp(10), 0, 0) })
+        val edits = objs(j(d, "edits"))
+        if (edits.isNotEmpty()) {
+            bx.addView(text("✏️ تعديل مباشر على كميات (${edits.size}) · بيغيّر قيمة المخزون من غير فاتورة", 12.5f, INK, true).apply { setPadding(0, dp(12), 0, 0) })
+            edits.take(15).forEach { e -> bx.addView(text("• ${e.optString("item")}: ${money.format(e.optDouble("before", 0.0))} ← ${money.format(e.optDouble("after", 0.0))} · ${e.optString("by")}", 11.5f, MUTED)) }
+        }
+        root.addView(bx)
+
+        // بيع بعد نص الليل: اتحسب في يومه
+        val nb = d.optJSONObject("night")?.optJSONObject("before"); val na = d.optJSONObject("night")?.optJSONObject("after")
+        val nNotes = listOfNotNull(
+            na?.takeIf { it.optInt("n") > 0 }?.let { "${it.optInt("n")} فاتورة بيع بعد 12 بالليل (${money.format(it.optDouble("net", 0.0))} ج) اتحسبوا في اليوم ده" },
+            nb?.takeIf { it.optInt("n") > 0 }?.let { "${it.optInt("n")} فاتورة قبل 4 الفجر (${money.format(it.optDouble("net", 0.0))} ج) اتشالوا لأنهم تبع الليلة اللي قبله" })
+        val note = "🕓 الموقف المالي بيتصوّر كل يوم 4 الفجر، فشغل اليوم = من 4 الفجر لـ 4 الفجر اللي بعده." + (if (nNotes.isNotEmpty()) "\n" + nNotes.joinToString("\n") else "") +
+            "\nالأرقام من سيستم المحل نفسه (${d.optString("pos")}) · آخر حساب " + SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG-u-nu-latn")).format(Date(d.optLong("at")))
+        root.addView(text(note, 11f, FAINT).apply { setPadding(dp(4), dp(16), dp(4), dp(10)) })
     }
 
     // ── 📈 الرسوم البيانية ──
