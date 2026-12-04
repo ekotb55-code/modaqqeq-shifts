@@ -1324,7 +1324,7 @@ class MainActivity : Activity() {
             if (list.size > 1) box.addView(text("📍 " + s.name, 13f, "#E6FFFFFF", true).apply { setPadding(0, dp(10), 0, 0) })
             if (s.saved == 0) { box.addView(text("لسه التقرير ما اتقفلش", 13f, "#E6FFFFFF").apply { setPadding(0, dp(4), 0, 0) }); return@forEach }
             val nums = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
-            listOf("المبيعات" to money.format(s.net), "المفروض" to money.format(s.exp), "اتحصّل" to money.format(s.paid)).forEachIndexed { i, (l, v) ->
+            listOf("المبيعات" to money.format(s.sales), "المفروض" to money.format(s.exp), "اتحصّل" to money.format(s.paid)).forEachIndexed { i, (l, v) ->
                 nums.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8)); background = round("#26FFFFFF", 14)
                     addView(text(l, 11f, "#E6FFFFFF")); addView(text(v, 16f, "#FFFFFF", true)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) marginStart = dp(6) })
             }
