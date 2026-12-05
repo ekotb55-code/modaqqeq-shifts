@@ -1487,8 +1487,11 @@ class MainActivity : Activity() {
         val disc = pr.optDouble("purDisc", 0.0) + pr.optDouble("supDisc", 0.0)
         val exp = pr.optDouble("expenses", 0.0); val perish = pr.optDouble("perish", 0.0); val cliDisc = pr.optDouble("cliDisc", 0.0)
         val should = pr.optDouble("should", 0.0)
-        val earned = gross + income + disc
-        val minus = exp + perish + cliDisc
+        val edV = pr.optDouble("edits", 0.0); val edUnknown = pr.optInt("editUnknown", 0)
+        val edL = objs(j(d, "edits"))
+        val edSub = "${edL.size} تعديل، بسعر الشراء" + (if (edUnknown > 0) " · $edUnknown صنف سعره مش ظاهر ومتحسبش" else "")
+        val earned = gross + income + disc + Math.max(edV, 0.0)
+        val minus = exp + perish + cliDisc + Math.max(-edV, 0.0)
         val box = card()
         fun row(k: String, v: String, color: String = INK, size: Float = 14.5f, sub: String = "") = box.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, 0)
@@ -1502,6 +1505,7 @@ class MainActivity : Activity() {
         row("مجمل الربح", "+" + money.format(gross) + " ج", GREEN, sub = "بعت بـ ${money.format(sales.optDouble("net", 0.0))} ج، وتمنها عليك ${money.format(sales.optDouble("cogs", 0.0))} ج")
         if (income > 0.004) row("إيرادات", "+" + money.format(income) + " ج", GREEN)
         if (disc > 0.004) row("خصم من الموردين", "+" + money.format(disc) + " ج", GREEN)
+        if (edV > 0.004) row("تعديل مباشر زوّد كميات", "+" + money.format(edV) + " ج", GREEN, sub = edSub)
         val groups = objs(j(d, "expenses")).groupBy { it.optString("item").ifBlank { "مصروف" } }
             .map { (k, v) -> Triple(k, v.sumOf { it.optDouble("amount", 0.0) }, v) }.sortedByDescending { it.second }
         if (minus > 0.004) {
@@ -1511,6 +1515,7 @@ class MainActivity : Activity() {
             }
             if (perish > 0.004) row("${groups.size + 1}. توالف", "−" + money.format(perish) + " ج", RED)
             if (cliDisc > 0.004) row("رصيد عميل معدوم", "−" + money.format(cliDisc) + " ج", RED)
+            if (edV < -0.004) row("تعديل مباشر نقّص كميات", "−" + money.format(-edV) + " ج", RED, sub = edSub)
         }
         box.addView(View(this).apply { setBackgroundColor(col(LINE)); layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12) } })
         row("كان المفروض الصافي " + (if (should >= 0) "يزيد" else "يقل"), money.format(Math.abs(should)) + " ج", INK, 16.5f)
@@ -1527,10 +1532,10 @@ class MainActivity : Activity() {
         val diff = res.optDouble("net", 0.0)
         // الفرق أغلبه فين؟ (المخزون / الموردين / الخزن والعملاء)
         val rStock = res.optDouble("stock", 0.0); val rSup = -res.optDouble("sup", 0.0); val rCash = res.optDouble("cash", 0.0)
-        val purL = objs(j(d, "purchases")); val editL = objs(j(d, "edits"))
+        val purL = objs(j(d, "purchases"))
         val hint = when (listOf("s" to rStock, "v" to rSup, "k" to rCash).maxByOrNull { Math.abs(it.second) }?.first) {
             "s" -> if (purL.isNotEmpty()) "أغلبه في قيمة المخزون: غالبًا أسعار الشراء في فاتورة " + purL.joinToString(" و") { "${it.optString("no")} من ${it.optString("supplier")}" } + " مختلفة عن الأسعار القديمة، فقيمة البضاعة اللي كانت عندك اتغيرت معاها."
-                else if (editL.isNotEmpty()) "أغلبه في المخزون: فيه تعديل مباشر على كميات ${editL.size} صنف من غير فاتورة."
+                else if (edUnknown > 0) "أغلبه في المخزون: فيه $edUnknown صنف اتعدّلت كميته مباشرة وسعر شرائه مش ظاهر، فمتحسبش."
                 else "أغلبه في قيمة المخزون: غالبًا تعديل سعر شراء صنف، أو تسوية جرد، أو مرتجع بسعر غير سعر الصنف."
             "v" -> "أغلبه في حساب الموردين: غالبًا فاتورة أو مرتجع اتسجّل قبل 4 الفجر بتاريخ يوم تاني، أو فاتورة قديمة اتعدّلت."
             else -> "أغلبه في الخزن والعملاء: غالبًا عجز أو زيادة في درج، أو فلوس اتحركت من غير سند."
@@ -1600,16 +1605,20 @@ class MainActivity : Activity() {
             "الباقي (غالبًا بيع آجل أو فروق)", "البيع الآجل بيروح على حساب العميل مش الخزنة، فبيبان هنا ناقص وعند العملاء زايد بنفس المبلغ.")
         bucket("c", "👥 أرصدة العملاء", ch.optDouble("clients", 0.0), listOf("صرف لحساباتهم" to cliOut, "قبض منهم" to -cliIn, "رصيد معدوم" to -cliDisc),
             "الباقي (غالبًا بيع آجل)")
-        bucket("s", "📦 المخزون بسعر الشراء", ch.optDouble("stock", 0.0), listOf("مشتريات" to purT, "مرتجع للموردين" to -backT, "تمن البضاعة اللي اتباعت" to -cogs, "توالف" to -perish),
+        bucket("s", "📦 المخزون بسعر الشراء", ch.optDouble("stock", 0.0), listOf("مشتريات" to purT, "مرتجع للموردين" to -backT, "تمن البضاعة اللي اتباعت" to -cogs, "توالف" to -perish, "تعديل مباشر على الكميات" to edV),
             "الباقي (فرق مش متفسّر)", "لو فيه باقي: غالبًا مرتجع أو مشتريات بسعر غير سعر الصنف المتسجّل، أو تعديل سعر شراء، أو تعديل كميات.")
         bucket("v", "🧾 اللي عليك للموردين", ch.optDouble("sup", 0.0), listOf("مشتريات" to purT, "مرتجع" to -backT, "دفعت" to -supOut, "قبضت" to supIn, "خصم" to -disc),
             "الباقي (فرق مش متفسّر)", "الرقم ده عليك: لو زاد، الصافي بيقل.")
         val cash = res.optDouble("cash", 0.0)
         if (Math.abs(cash) >= 1) bx.addView(text("الخزن والعملاء مع بعض: فرق ${finSigned(cash)} مش متفسّر (البيع الآجل بيلغي بعضه بين الاتنين).", 11.5f, "#8A5A00").apply { setPadding(0, dp(10), 0, 0) })
-        val edits = objs(j(d, "edits"))
-        if (edits.isNotEmpty()) {
-            bx.addView(text("✏️ تعديل مباشر على كميات (${edits.size}) · بيغيّر قيمة المخزون من غير فاتورة", 12.5f, INK, true).apply { setPadding(0, dp(12), 0, 0) })
-            edits.take(15).forEach { e -> bx.addView(text("• ${e.optString("item")}: ${money.format(e.optDouble("before", 0.0))} ← ${money.format(e.optDouble("after", 0.0))} · ${e.optString("by")}", 11.5f, MUTED)) }
+        if (edL.isNotEmpty()) {
+            bx.addView(text("✏️ تعديل مباشر على الكميات (${edL.size}) · ${finSigned(edV)} · اتحسب في المفروض", 12.5f, INK, true).apply { setPadding(0, dp(12), 0, 0) })
+            edL.take(30).forEach { e ->
+                val dl = e.optDouble("delta", 0.0)
+                val v = if (e.isNull("value")) "سعره مش ظاهر" else "${if (dl > 0) "+" else "−"}${money.format(Math.abs(dl))} × ${money.format(e.optDouble("price", 0.0))} = ${finSigned(e.optDouble("value", 0.0))}"
+                bx.addView(text("• ${e.optString("item")}: ${money.format(e.optDouble("before", 0.0))} ← ${money.format(e.optDouble("after", 0.0))} ($v) · ${e.optString("by")} ${e.optString("at").takeLast(5)}", 11.5f, MUTED))
+            }
+            if (edL.size > 30) bx.addView(text("… و${edL.size - 30} تعديل كمان", 11.5f, FAINT))
         }
         root.addView(bx)
 
