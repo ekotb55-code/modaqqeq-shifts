@@ -1376,12 +1376,26 @@ function finBills_(h, day, seen, out) {
   });
   return rows.length ? rows[rows.length - 1][0] : '';
 }
-// تعديل مباشر على كميات الأصناف (بيغيّر قيمة المخزون من غير فاتورة)
+// تعديل مباشر على كميات الأصناف (بيغيّر قيمة المخزون من غير فاتورة): الصنف، قبل، بعد، مين، إمتى
+// «مقدار التغير» في التقرير من غير إشارة، فالفرق الحقيقي = بعد − قبل
 function finEdits_(h) {
   return finRows_(h).filter(function (r) { return /^\d+$/.test(r[0]) && r.length >= 6; }).map(function (r) {
-    return { item: r[1], before: finNum_(r[2]), change: finNum_(r[3]), after: finNum_(r[4]), by: r[5] };
+    const at = (r.length > 6 && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(r[6])) ? r[6].slice(0, 16) : '';
+    return { item: r[1], before: finNum_(r[2]), after: finNum_(r[4]), delta: finR_(finNum_(r[4]) - finNum_(r[2])), by: r[5], at: at };
   });
 }
+// سعر شراء صنف بالاسم من صفحة الأصناف (toggle-pay-price)؛ null لو مش لاقيه أو السعر مش ظاهر للأكونت
+function finPayPrice_(h, name) {
+  const norm = function (x) { return String(x).replace(/\s+/g, ' ').trim(); };
+  const rows = [];
+  (String(h).match(/<tr[\s\S]*?<\/tr>/gi) || []).forEach(function (tr) {
+    const n = tr.match(/class=["']toggle-name["'][^>]*>([\s\S]*?)<\/td>/), pp = tr.match(/class=["']toggle-pay-price["'][^>]*>([\s\S]*?)<\/td>/);
+    if (n && pp && posText_(pp[1]) !== '') rows.push({ name: norm(posText_(n[1])), price: finNum_(posText_(pp[1])) });
+  });
+  const hit = rows.filter(function (r) { return r.name === norm(name); })[0] || (rows.length === 1 ? rows[0] : null);
+  return hit ? hit.price : null;
+}
+function finItemForm_(name) { return { current: '1', searchval: name, store: '', select_cat: '', comp_id: '', barcode_only: '0', factory_id: '' }; }
 // فواتير البيع قبل 4 الفجر في يوم (بتاريخ اليوم بس هي تبع الليلة اللي قبله): الصافي وسعر الشراء
 function finEarly_(h) {
   const parts = posText_(h).split(/فاتورة\s*:/);
@@ -1412,7 +1426,7 @@ function finPos_(d) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(d.day || '')) ? String(d.day) : def;
   if (day > finDay_(now)) return { ok: false, error: 'future' };
   const next = finNext_(day);
-  const ck = 'fin2_' + d.shopId + '_' + day;
+  const ck = 'fin3_' + d.shopId + '_' + day;
   const cache = CacheService.getScriptCache();
   if (!d.fresh) { const hit = cache.get(ck); if (hit) return JSON.parse(hit); }
   try {
@@ -1423,7 +1437,7 @@ function finPos_(d) {
       sp0: ['spend/spend_report.php', finSpendForm_(day)], sp1: ['spend/spend_report.php', finSpendForm_(next)],
       sv: [finVPath_(0, day), null], cv: [finVPath_(1, day), null],
       pur: ['tools/purchase?from=' + day + '&to=' + day, null], back: ['tools/backpurchase', null],
-      r8: ['reports/report8.php', { date_start: day, date_end: day }],
+      r8: ['reports/report8.php', { date_start: day, date_end: next }],
       d0: ['sales/day_report.php', { day: finSlash_(day) }], d1: ['sales/day_report.php', { day: finSlash_(next) }]
     });
     const snaps = finSnaps_(h.fp);
@@ -1440,7 +1454,22 @@ function finPos_(d) {
     // المرتجعات مفيهاش فلتر بالتاريخ: نكمّل صفحات لحد ما نعدّي اليوم
     let last = finBills_(h.back, day, seenB, back);
     for (let pg = 2; pg <= 4 && last && last >= day; pg++) last = finBills_(posGet_(c, 'tools/backpurchase?page=' + pg), day, seenB, back);
-    const edits = finEdits_(h.r8);
+    // التعديل المباشر على الكميات في نفس الشباك (4 الفجر لـ 4 الفجر)، وقيمته بسعر شراء كل صنف
+    const edits = finEdits_(h.r8).filter(function (x) { return x.delta && inWin({ at: x.at, date: x.at.slice(0, 10) }); });
+    const names = [];
+    edits.forEach(function (x) { if (names.indexOf(x.item) < 0) names.push(x.item); });
+    const MAXLOOK = 80;   // يوم جرد ممكن يبقى فيه آلاف التعديلات: نسعّر أول 80 صنف بس
+    const look = {};
+    names.slice(0, MAXLOOK).forEach(function (n, i) { look['i' + i] = ['items/show_items.php', finItemForm_(n)]; });
+    const ph = names.length ? posBatch_(c, look) : {};
+    const price = {};
+    names.slice(0, MAXLOOK).forEach(function (n, i) { price[n] = finPayPrice_(ph['i' + i], n); });
+    let editValue = 0, editUnknown = 0;
+    edits.forEach(function (x) {
+      const p0 = price[x.item];
+      if (p0 === null || p0 === undefined) { x.price = null; x.value = null; editUnknown++; return; }
+      x.price = p0; x.value = finR_(x.delta * p0); editValue += x.value;
+    });
     const e0 = finEarly_(h.d0), e1 = finEarly_(h.d1);
     // ── الحساب ──
     const gross = p.gross - (e0.net - e0.cost) + (e1.net - e1.cost);
@@ -1451,14 +1480,14 @@ function finPos_(d) {
     const supOut = finSum_(supV, 'out'), supIn = finSum_(supV, 'inn'), cliOut = finSum_(cliV, 'out'), cliIn = finSum_(cliV, 'inn');
     const A = snaps[day], B = snaps[next];
     const chg = { khazn: B.khazn - A.khazn, clients: B.clients - A.clients, stock: B.stock - A.stock, sup: B.sup - A.sup, net: B.net - A.net };
-    const should = gross + p.income + p.purDisc + p.supDisc - expT - p.perish - p.cliDisc;   // المفروض الصافي يزيد كام
-    const exStock = purT - backT - cogs - p.perish;
+    const should = gross + p.income + p.purDisc + p.supDisc - expT - p.perish - p.cliDisc + editValue;   // المفروض الصافي يزيد كام (والتعديل المباشر على الكميات)
+    const exStock = purT - backT - cogs - p.perish + editValue;
     const exSup = purT - backT - supOut + supIn - p.purDisc - p.supDisc;
     const exCash = netSales + p.income - expT - supOut + supIn - p.cliDisc;   // الخزن + العملاء مع بعض (سندات العملاء بتلغي بعض)
     const res = {
       ok: true, shopId: d.shopId, shopName: shop.name || '', pos: c.name, day: day, next: next, at: now,
       snap: { from: A, to: B }, change: Object.keys(chg).reduce(function (o, k) { o[k] = finR_(chg[k]); return o; }, {}),
-      profit: { gross: finR_(gross), income: p.income, purDisc: p.purDisc, supDisc: p.supDisc, expenses: finR_(expT), perish: p.perish, cliDisc: p.cliDisc, should: finR_(should), report: p.net, reportGross: p.gross, reportExp: p.expenses },
+      profit: { gross: finR_(gross), income: p.income, edits: finR_(editValue), editUnknown: editUnknown, editCount: edits.length, purDisc: p.purDisc, supDisc: p.supDisc, expenses: finR_(expT), perish: p.perish, cliDisc: p.cliDisc, should: finR_(should), report: p.net, reportGross: p.gross, reportExp: p.expenses },
       sales: { sales: s.sales, ret: s.ret, net: finR_(netSales), cogs: finR_(cogs) },
       night: { before: { n: e0.n, net: finR_(e0.net), gp: finR_(e0.net - e0.cost) }, after: { n: e1.n, net: finR_(e1.net), gp: finR_(e1.net - e1.cost) } },
       expenses: exp, supV: supV, cliV: cliV, purchases: pur, backs: back, edits: edits,
