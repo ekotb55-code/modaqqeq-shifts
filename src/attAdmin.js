@@ -58,6 +58,11 @@ export async function setExtra(profile, { shopId, day, person, d, minutes }) {
   await setDoc(dayRef(shopId, day), { shopId, day, extra: { [person.uid]: d ? { d, minutes, ...me(profile), atMs: Date.now() } : deleteField() } }, { merge: true });
   await log(profile, shopId, 'extra', d ? `قرار الساعات الزيادة لـ ${person.name}: ${d}` : `رجّع قرار الساعات الزيادة لـ ${person.name}`, { uid: person.uid, day, d: d || null, minutes });
 }
+// تأكيد التواجد اللي اتفوّت: المدير يقرر «معذور» (ok) أو «يتخصم» (ded)، أو يرجّعه «مستني قرار» (null)
+export async function setCheck(profile, { shopId, day, person, i, d, dueMs }) {
+  await setDoc(dayRef(shopId, day), { shopId, day, chk: { [`${person.uid}_${i}`]: d ? { d, ...me(profile), atMs: Date.now() } : deleteField() } }, { merge: true });
+  await log(profile, shopId, 'check', d ? `قرار تأكيد التواجد لـ ${person.name}: ${d === 'ded' ? 'يتخصم' : 'معذور'}` : `رجّع قرار تأكيد التواجد لـ ${person.name}`, { uid: person.uid, day, d: d || null, toMs: dueMs || null });
+}
 // تغيير ميعاد ليوم واحد (أو إجازة النهارده). null = يرجع لميعاده العادي.
 export async function setOneDay(profile, { shopId, day, person, s, reason }) {
   await setDoc(dayRef(shopId, day), { shopId, day, sched: { [person.uid]: s || deleteField() } }, { merge: true });

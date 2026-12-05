@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, Icon, Modal } from './ui.jsx';
-import { CONSENT_TEXT, FALLBACK, KIND_LABEL, approvedHere, hasSession, lastPunch, myFace, nextKind, punch, punchFace, saveFace, snapPhoto } from './attendance.js';
+import { CONSENT_TEXT, FALLBACK, KIND_LABEL, approvedHere, hasSession, lastPunch, myFace, nextKind, punch, punchCheck, punchFace, saveFace, snapPhoto } from './attendance.js';
+import { CHECK_WIN, doneHere, markDoneHere, openChecks } from './attCheck.js';
+import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, where } from './fs.js';
+import { db } from './firebase';
+import { feed } from './notify.jsx';
 import { ACTIONS, MATCH, bestDist, distance, detectFaces, detectLite, eyesOf, spareAction, speak, flatten, loadFace, pickActions, unflatten, yawOf } from './face.js';
 import { verifyCashierPin } from './sessions.js';
 import { FORGOT_MIN, schedFor } from './attDay.js';
@@ -11,6 +15,16 @@ import { todayKey } from './lib';
 // device = بيانات الفرع المحفوظة على الجهاز (mdq-device-shop): shopId, name, cashiers, workers.
 
 const devId = () => { try { let d = localStorage.getItem('mdq-dev'); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem('mdq-dev', d); } return d; } catch { return ''; } };
+
+// تنبيه صوت قصير (التفقّد)
+function beepOnce() {
+  try {
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+    const ctx = new C(); const t0 = ctx.currentTime;
+    [0, 0.35, 0.7].forEach((d) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.4, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.25); o.connect(g).connect(ctx.destination); o.start(t0 + d); o.stop(t0 + d + 0.27); });
+    setTimeout(() => ctx.close().catch(() => {}), 1500);
+  } catch { /* ignore */ }
+}
 
 const ERR = {
   'auth/invalid-credential': 'الرقم السري غلط، جرّب تاني',
@@ -90,12 +104,25 @@ export default function AttendanceModal({ device, onClose, kiosk }) {
   const [shake, setShake] = useState(false);
   const [done, setDone] = useState(null);
   const [video, cam, cams, camId, setCamId, attachVideo] = useCamera(!!(who && kind) && !done);
+  // التفقّد: مين مطلوب منه يأكد تواجده دلوقتي (بنبص كل 20 ثانية)
+  const [, tick] = useState(0);
+  useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 20000); return () => clearInterval(i); }, []);
+  const checks = openChecks(device, people).filter((c) => !doneHere()[c.id]);
+  const chkOf = (uid) => checks.find((c) => c.p.uid === uid) || null;
+  const [chk, setChk] = useState(null); // التفقّد اللي بيأكده دلوقتي
+  const said = useRef(new Set());
+  useEffect(() => {
+    const fresh = checks.filter((c) => !said.current.has(c.id));
+    if (!fresh.length) return;
+    fresh.forEach((c) => said.current.add(c.id));
+    if (!who) { beepOnce(); speak(`${fresh.map((c) => c.p.name.split(' ')[0]).join(' و ')}، أكّد تواجدك على التليفون ده`); }
+  });
 
   const [other, setOther] = useState(false); // يظهر الاختيار التاني (لو الجهاز غلط)
   const whoRef = useRef(null);
   const pick = (p) => {
     whoRef.current = p.uid;
-    setWho(p); setMsg(''); setPin(''); setKind(null); setDone(null); setOther(false); setAsk(null); setClaim(null);
+    setWho(p); setMsg(''); setPin(''); setKind(null); setDone(null); setOther(false); setAsk(null); setClaim(null); setChk(chkOf(p.uid));
     const l = lastPunch(p.uid); setSuggest(l?.kind === 'in' ? 'out' : 'in');
     nextKind(p, device?.shopId).then((k) => { if (whoRef.current === p.uid) setSuggest(k); }).catch(() => {});
   };
@@ -106,7 +133,7 @@ export default function AttendanceModal({ device, onClose, kiosk }) {
   const [claim, setClaim] = useState(null); // الوقت اللي قال إنه جه فيه (ms)
   const [claimHM, setClaimHM] = useState('');
   const back = () => { setEnroll(null); setUsePin(null); setAsk(null); setClaim(null); if (kind) { setKind(null); setPin(''); setMsg(''); } else { setWho(null); } };
-  const reset = () => { setDone(null); setWho(null); setKind(null); setPin(''); setEnroll(null); setUsePin(null); setAsk(null); setClaim(null); };
+  const reset = () => { setDone(null); setWho(null); setKind(null); setPin(''); setEnroll(null); setUsePin(null); setAsk(null); setClaim(null); setChk(null); };
   // تسجيل الوش: نبدأ نحمّل الموديلات من بدري علشان ميستناش
   useEffect(() => { if (kind) loadFace().catch(() => {}); }, [kind]);
 
@@ -130,6 +157,12 @@ export default function AttendanceModal({ device, onClose, kiosk }) {
     const photo = cam === 'ok' ? snapPhoto(video.current) : null;
     try {
       if (kind === 'enroll') { await verifyCashierPin(who, p); setPin(''); setEnroll('consent'); setBusy(false); return; }
+      if (kind === 'chk') {
+        const r = await punchCheck({ person: who, chk, shop: device, photo, deviceId: devId(), method: 'pin', pin: p, fallback: usePin });
+        markDoneHere(chk.id);
+        setDone({ ...r, photo, kind, name: who.name, method: 'pin' });
+        setBusy(false); return;
+      }
       const r = await punch({ person: who, pin: p, kind, shop: device, photo, deviceId: devId(), fallback: usePin, claimAtMs: kind === 'in' ? claim : null });
       setDone({ ...r, photo, kind, name: who.name, method: 'pin' });
     } catch (e) {
@@ -222,7 +255,7 @@ export default function AttendanceModal({ device, onClose, kiosk }) {
       <div className="stack" style={{ alignItems: 'center', gap: 12, textAlign: 'center', padding: '10px 0' }}>
         {done.photo ? <img src={done.photo} alt="" style={{ width: 160, borderRadius: 20 }} /> : <Avatar name={done.name} color={who?.color} size={110} />}
         <span style={{ fontSize: 46 }}>✅</span>
-        <h2 className="h2">اتسجّل {KIND_LABEL[done.kind]} {done.name.split(' ')[0]} الساعة <bdi>{t(done.atMs)}</bdi></h2>
+        <h2 className="h2">{done.kind === 'chk' ? `${done.name.split(' ')[0]} أكّد تواجده` : `اتسجّل ${KIND_LABEL[done.kind]} ${done.name.split(' ')[0]}`} الساعة <bdi>{t(done.atMs)}</bdi></h2>
         {claim && done.kind === 'in' && <span className="badge warn" style={{ whiteSpace: 'normal' }}>⏳ قلت إنك جيت الساعة <bdi>{t(claim)}</bdi> · مستني موافقة صاحب الشغل</span>}
         {done.method === 'face' ? <span className="badge">✓ الجهاز اتعرّف على وشّك</span>
           : usePin && usePin !== 'chose-pin' && <span className="badge warn" style={{ whiteSpace: 'normal' }}>اتسجّل بالرقم السري ({FALLBACK[usePin]}) ⚠️ والمدير هيراجعه</span>}
@@ -234,10 +267,16 @@ export default function AttendanceModal({ device, onClose, kiosk }) {
   } else if (!who) {
     body = (
       <div className="stack" style={{ gap: 12 }}>
+        {checks.length > 0 && (
+          <div className="stack" style={{ gap: 6, background: '#FFE3E3', color: '#8A1C1C', borderRadius: 18, padding: 12, textAlign: 'center' }}>
+            <strong style={{ fontSize: 20 }}>✋ تأكيد تواجد</strong>
+            {checks.map((c) => <span key={c.id} style={{ fontSize: 18 }}><strong>{c.p.name}</strong> · دوس على اسمك وصوّر وشّك قبل <bdi>{t(c.endMs)}</bdi> (فاضل {Math.max(1, Math.ceil((c.endMs - Date.now()) / 60000))} دقيقة)</span>)}
+          </div>
+        )}
         <span className="muted">اختار اسمك</span>
         <div className="wl-grid">
           {people.map((p) => (
-            <button key={p.uid} type="button" className="wl-card" onClick={() => pick(p)}>
+            <button key={p.uid} type="button" className="wl-card" onClick={() => pick(p)} style={chkOf(p.uid) ? { outline: '4px solid #E5484D', outlineOffset: 2 } : undefined}>
               <Avatar name={p.name} photo={p.photo} color={p.color || '#B39DFF'} size={80} />
               <strong>{p.name}</strong>
             </button>
@@ -271,7 +310,10 @@ export default function AttendanceModal({ device, onClose, kiosk }) {
       <div className="stack" style={{ alignItems: 'center', gap: 16 }}>
         <Avatar name={who.name} photo={who.photo} color={who.color || '#B39DFF'} size={96} />
         <h2 className="h2">أهلًا يا {who.name.split(' ')[0]}</h2>
-        <button type="button" className="btn" style={{ minWidth: 220, height: 72, fontSize: 26 }} onClick={() => chooseKind(suggest)}>
+        {chk && (
+          <button type="button" className="btn" style={{ minWidth: 220, height: 72, fontSize: 26, background: '#E5484D', color: '#fff' }} onClick={() => setKind('chk')}>✋ أكّد تواجدك</button>
+        )}
+        <button type="button" className={'btn' + (chk ? ' soft' : '')} style={chk ? { minWidth: 150, height: 52 } : { minWidth: 220, height: 72, fontSize: 26 }} onClick={() => chooseKind(suggest)}>
           {suggest === 'in' ? '👋 ' : '🏠 '}{KIND_LABEL[suggest]}
         </button>
         {other ? (
@@ -290,6 +332,12 @@ export default function AttendanceModal({ device, onClose, kiosk }) {
         <FaceCheck key={who.uid + kind} who={who} kind={kind} video={video} cam={cam} onBack={back}
           onFallback={(why) => { setUsePin(why); setPin(''); setMsg(''); }}
           onMatch={async ({ dist, live, photo }) => {
+            if (kind === 'chk') {
+              const r = await punchCheck({ person: who, chk, shop: device, photo, deviceId: devId(), method: 'face', faceDist: dist, live });
+              markDoneHere(chk.id);
+              setDone({ ...r, photo, kind, name: who.name, method: 'face' });
+              return;
+            }
             const r = await punchFace({ person: who, kind, shop: device, photo, deviceId: devId(), faceDist: dist, live, claimAtMs: kind === 'in' ? claim : null });
             setDone({ ...r, photo, kind, name: who.name, method: 'face' });
           }} />
@@ -532,3 +580,44 @@ export function ForgotStrip({ onOpen }) {
     </div>
   );
 }
+
+// شريط التفقّد على شاشة الكاشير اللي فاتح الوردية: مين مطلوب منه دلوقتي يروح لتليفون الحضور ويصوّر وشّه.
+// كمان بيبعت «نداء» (attCalls) يوصل لتليفون الشخص نفسه لو فاتح التطبيق، من غير ما تليفونه يعرف المواعيد قبلها.
+const CALLED = 'mdq-chk-called';
+export function CheckStrip({ profile, shopId }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 20000); return () => clearInterval(i); }, []);
+  const [done, setDone] = useState({});
+  const day = todayKey();
+  useEffect(() => {
+    if (!shopId) return undefined;
+    const y = todayKey(new Date(Date.now() - 864e5));
+    return onSnapshot(query(collection(db, 'attChecks'), where('shopId', '==', shopId), where('day', 'in', [y, day])),
+      (q) => setDone(Object.fromEntries(q.docs.map((d) => [d.id, true]))), () => {});
+  }, [shopId, day]);
+  useEffect(() => { feed(profile.id, 'chk', []); }, [profile.id]); // أول مرة على الجهاز: من غير ما يفتكر القديم
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem('mdq-device-shop') || 'null'); } catch { /* ignore */ }
+  const open = d?.attendance && d.shopId === shopId ? openChecks(d, peopleOf(d)).filter((c) => !done[c.id]) : [];
+  const key = open.map((c) => c.id).join(',');
+  useEffect(() => {
+    if (!open.length) return;
+    feed(profile.id, 'chk', open.map((c) => ({ key: `chk:${c.id}`, local: true, emoji: '✋', color: '#E5484D', title: `تأكيد تواجد: ${c.p.name}`, body: `يروح لتليفون الحضور ويصوّر وشّه قبل ${hmOf(c.endMs)}` })));
+    let called = {};
+    try { called = JSON.parse(localStorage.getItem(CALLED) || '{}'); } catch { /* ignore */ }
+    open.filter((c) => !called[c.id]).forEach((c) => {
+      called[c.id] = Date.now();
+      setDoc(doc(db, 'attCalls', c.id), { shopId, day: c.day, uid: c.p.uid, name: c.p.name || '', i: c.i, dueMs: c.dueMs, byName: profile.name || '', at: serverTimestamp() }).catch(() => {});
+    });
+    Object.keys(called).forEach((k) => { if (Date.now() - called[k] > 2 * 864e5) delete called[k]; });
+    try { localStorage.setItem(CALLED, JSON.stringify(called)); } catch { /* ignore */ }
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!open.length) return null;
+  return (
+    <div className="spread" style={{ background: '#FFE3E3', color: '#8A1C1C', padding: '10px 16px', gap: 10, flexWrap: 'wrap' }}>
+      <span>✋ <strong>تأكيد تواجد:</strong> {open.map((c) => <span key={c.id}><strong>{c.p.name}</strong> يصوّر وشّه على تليفون الحضور قبل <bdi>{hmOf(c.endMs)}</bdi> · </span>)}
+        <span className="tiny">معاه {CHECK_WIN} دقايق، وبعدها يتسجل «مش موجود» والمدير يقرر.</span></span>
+    </div>
+  );
+}
+const hmOf = (ms) => new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Cairo' });

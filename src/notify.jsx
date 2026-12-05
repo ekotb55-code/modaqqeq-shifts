@@ -99,7 +99,7 @@ function beep() {
 async function systemNotify(note) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   // with push on, the script already sends a system notification for this: don't show it twice
-  if (pushOn()) return;
+  if (pushOn() && !note.local) return; // local = تنبيه بيتعمل على الجهاز بس (زي التفقّد)، السكريبت مبيبعتوش
   const opts = { body: note.body, icon: './icon-192.png', badge: './badge-96.png', tag: note.key, data: { note }, dir: 'rtl', lang: 'ar' };
   try {
     const reg = await navigator.serviceWorker?.getRegistration();

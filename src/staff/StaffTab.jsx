@@ -8,6 +8,7 @@ import { todayKey } from '../lib';
 import { approveDevice, logPlan, removeDevice, saveJoker, saveSched, setAttLock } from '../attAdmin.js';
 import { devKey, markApproved } from '../attendance.js';
 import AttendanceView from './AttendanceView.jsx';
+import { CHECK_WIN, newSalt } from '../attCheck.js';
 import WeekPlan, { canPlan } from './WeekPlan.jsx';
 
 // تاب «الموظفين»: كل حاجة تخص الناس في مكان واحد — جدول المواعيد، الحضور، بيانات كل واحد (ميعاده، إجازته، مرتبه)، وبورد القواعد.
@@ -358,10 +359,13 @@ function RulesBoard({ shop, profile }) {
       lateTiers: r.lateTiers.filter((t) => Number(t.min) > 0 && Number(t.v) > 0).map((t) => ({ min: Number(t.min), v: Number(t.v), unit: t.unit === 'day' ? 'day' : 'h' })).sort((a, b) => a.min - b.min),
       absentDays: Number(r.absentDays) || 0,
       otMode: r.otMode === 'firstNormal' ? 'firstNormal' : 'double',
+      checks: Math.max(0, Math.min(3, Number(r.checks) || 0)),
+      checkDed: { v: Number(r.checkDed?.v) || 0, unit: r.checkDed?.unit === 'day' ? 'day' : 'h' },
+      salt: r.salt || newSalt(),
     };
     try {
       await setDoc(doc(db, 'attRules', shop.id), out);
-      await logPlan(profile, shop.id, `غيّر قواعد الخصم والأوفر تايم: ${out.lateTiers.map((t) => `${t.min} د ← ${deductStr(t)}`).join('، ')} · الغياب ${out.absentDays} يوم · الأوفر تايم ${out.otMode === 'double' ? 'كل ساعة بساعتين' : 'أول ساعة عادي والباقي بساعتين'}`, '');
+      await logPlan(profile, shop.id, `غيّر قواعد الخصم والأوفر تايم: ${out.lateTiers.map((t) => `${t.min} د ← ${deductStr(t)}`).join('، ')} · الغياب ${out.absentDays} يوم · الأوفر تايم ${out.otMode === 'double' ? 'كل ساعة بساعتين' : 'أول ساعة عادي والباقي بساعتين'} · تأكيد التواجد ${out.checks ? `${out.checks} مرة في الوردية` : 'مقفول'}`, '');
       setDirty(false); toast('اتحفظ');
     } catch (e) { console.error(e); toast('مش قادرين نحفظ، اتأكد من النت', 'err'); }
   };
@@ -397,9 +401,24 @@ function RulesBoard({ shop, profile }) {
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" checked={r.otMode === 'double'} onChange={() => set({ ...r, otMode: 'double' })} /> كل ساعة زيادة بساعتين</label>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="radio" checked={r.otMode === 'firstNormal'} onChange={() => set({ ...r, otMode: 'firstNormal' })} /> أول ساعة بساعة عادية، والباقي كل ساعة بساعتين</label>
       </div>
+      <div className="stack" style={{ gap: 6, background: 'rgba(255,255,255,.75)', borderRadius: 14, padding: 12 }}>
+        <strong>✋ تأكيد التواجد أثناء الوردية</strong>
+        <span className="tiny muted">في أوقات عشوائية (مختلفة لكل واحد، مش في أول ساعة ولا آخر نص ساعة) بيوصل تنبيه على شاشة الكاشير وتليفون الحضور وتليفون الشخص. معاه {CHECK_WIN} دقايق يصوّر وشّه على تليفون الحضور، وإلا يتسجل «مش موجود» والمدير يقرر.</span>
+        <div className="chips" style={{ gap: 6, alignItems: 'center' }}>
+          <span className="small">كام مرة في الوردية؟</span>
+          {[0, 1, 2, 3].map((n) => <button key={n} type="button" className={'btn sm ' + (Number(r.checks) === n ? '' : 'soft')} onClick={() => set({ ...r, checks: n })}>{n === 0 ? 'مقفول' : n}</button>)}
+        </div>
+        {Number(r.checks) > 0 && (
+          <div className="chips" style={{ gap: 6, alignItems: 'center' }}>
+            <span className="small">لو مأكدش والمدير قرر يتخصم ← خصم</span>
+            <input type="number" step="0.5" className="input" dir="ltr" style={{ width: 58, padding: '0 8px' }} value={r.checkDed?.v ?? 1} onChange={(e) => set({ ...r, checkDed: { ...(r.checkDed || {}), v: e.target.value } })} />
+            <select className="input" style={{ width: 78, padding: '0 6px' }} value={r.checkDed?.unit || 'h'} onChange={(e) => set({ ...r, checkDed: { ...(r.checkDed || {}), unit: e.target.value } })}><option value="h">ساعة</option><option value="day">يوم</option></select>
+          </div>
+        )}
+      </div>
       <div className="chips" style={{ gap: 8 }}>
         <button type="button" className="btn" disabled={!dirty} onClick={save}>حفظ القواعد</button>
-        <button type="button" className="btn soft" onClick={() => set(rulesOf({ ...DEFAULT_RULES }))}>رجّع الافتراضي</button>
+        <button type="button" className="btn soft" onClick={() => set(rulesOf({ ...DEFAULT_RULES, salt: r.salt }))}>رجّع الافتراضي</button>
       </div>
     </section>
   );

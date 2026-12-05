@@ -5,8 +5,9 @@ import { logAct } from '../activity.js';
 import { Avatar, Modal, useToast } from '../ui.jsx';
 import { WEEKDAYS, isAdminRole, todayKey, toDate } from '../lib';
 import { FALLBACK, KIND_LABEL, LATE_SYNC_MIN } from '../attendance.js';
+import { checkStatus } from '../attCheck.js';
 import { EXTRA_LABEL, computeDay, dayAt, deductStr, effMs, freeLabel, isVoid, lateDeduct, minStr, nextDay, otHours, rulesOf } from '../attDay.js';
-import { addManual, decideClaim, fixRecord, setExtra, setOneDay, voidRecord, deletePhoto, deleteRecord, deleteFace } from '../attAdmin.js';
+import { addManual, decideClaim, fixRecord, setCheck, setExtra, setOneDay, voidRecord, deletePhoto, deleteRecord, deleteFace } from '../attAdmin.js';
 
 // الحضور والانصراف: مين حضر ومين انصرف في يوم معيّن، بالصورة ووقت السيرفر، والحساب على حسب الميعاد.
 // ⚠️ = محتاج مراجعة. ⏳ = محتاج قرار (الساعات الزيادة، أو «جيت الساعة كام»).
@@ -220,6 +221,9 @@ function ShopDay({ shop, day, profile }) {
   useEffect(() => onSnapshot(doc(db, 'attDays', `${shop.id}_${day}`), (s) => setDayDoc(s.data() || {}), () => setDayDoc({})), [shop.id, day]);
   useEffect(() => onSnapshot(query(collection(db, 'attendance'), where('shopId', '==', shop.id), where('day', '==', day)),
     (s) => setRows(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => { console.warn('attendance', e.code); setRows([]); }), [shop.id, day]);
+  const [checks, setChecks] = useState([]);
+  useEffect(() => onSnapshot(query(collection(db, 'attChecks'), where('shopId', '==', shop.id), where('day', '==', day)),
+    (s) => setChecks(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => setChecks([])), [shop.id, day]);
   useEffect(() => onSnapshot(query(collection(db, 'attendance'), where('shopId', '==', shop.id), where('day', '==', nd)),
     (s) => setNext(s.docs.map((d) => ({ id: d.id, ...d.data() }))), () => setNext([])), [shop.id, nd]);
 
@@ -243,6 +247,7 @@ function ShopDay({ shop, day, profile }) {
           const list = rows.filter((r) => r.uid === p.uid).sort((a, b) => effMs(a) - effMs(b));
           const c = computeDay({ uid: p.uid, day, records: mine, sched, dayDoc });
           const s = c.sched;
+          const chks = checkStatus({ uid: p.uid, day, s, rules, pairs: c.pairs, checks });
           return (
             <div key={p.uid} id={'att-' + p.uid} className="stack" style={{ background: 'rgba(255,255,255,.75)', borderRadius: 18, padding: 10, gap: 8 }}>
               <div className="spread" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -261,6 +266,29 @@ function ShopDay({ shop, day, profile }) {
                 {c.late > 0 && <span className="badge warn">اتأخر {minStr(c.late)}{lateDeduct(c.late, rules) ? ` · خصم ${deductStr(lateDeduct(c.late, rules))}` : ''}</span>}
                 {c.earlyLeave > 0 && <span className="badge warn">مشي بدري {minStr(c.earlyLeave)}</span>}
                 {c.noOut && <span className="badge warn">⚠️ حضر ومنصرفش</span>}
+                {chks.map((k) => {
+                  const dec = dayDoc.chk?.[`${p.uid}_${k.i}`];
+                  const bad = k.st === 'miss' || k.st === 'late';
+                  const label = k.st === 'ok' ? <>✋ أكّد تواجده <bdi>{hm(k.atMs)}</bdi>{k.c?.method === 'pin' ? ' (بالرقم السري ⚠️)' : ''}</>
+                    : k.st === 'late' ? <>⚠️ تأكيد التواجد كان لحد <bdi>{hm(k.endMs)}</bdi> وأكّد متأخر <bdi>{hm(k.atMs)}</bdi></>
+                      : k.st === 'miss' ? <>⚠️ مش موجود: مأكدش تواجده <bdi>{hm(k.dueMs)}</bdi>–<bdi>{hm(k.endMs)}</bdi></>
+                        : k.st === 'wait' ? <>✋ مستني يأكد تواجده لحد <bdi>{hm(k.endMs)}</bdi></>
+                          : <>✋ تأكيد <bdi>{hm(k.dueMs)}</bdi>: مكانش حاضر وقتها</>;
+                  return (
+                    <span key={'chk' + k.i} className="chips" style={{ gap: 6, alignItems: 'center' }}>
+                      <span className={'badge' + (bad && !dec ? ' bad' : k.st === 'wait' || (bad && dec) ? ' warn' : '')} style={{ whiteSpace: 'normal' }}>
+                        {label}{k.c?.photo && <> · <button type="button" className="link small" onClick={() => setBig({ ...k.c, kind: 'chk', fixAtMs: k.atMs, fixState: 'ok' })}>الصورة</button></>}
+                        {bad && dec && <> · {dec.d === 'ded' ? `يتخصم ${deductStr(rules.checkDed || { v: 1, unit: 'h' })}` : 'معذور'} ({dec.byName})</>}
+                      </span>
+                      {bad && canBoss && (!dec ? (
+                        <>
+                          <button type="button" className="btn sm soft" onClick={() => run(() => setCheck(profile, { shopId: shop.id, day, person: p, i: k.i, d: 'ok', dueMs: k.dueMs }))}>معذور</button>
+                          <button type="button" className="btn sm" onClick={() => run(() => setCheck(profile, { shopId: shop.id, day, person: p, i: k.i, d: 'ded', dueMs: k.dueMs }))}>يتخصم {deductStr(rules.checkDed || { v: 1, unit: 'h' })}</button>
+                        </>
+                      ) : <button type="button" className="link small" onClick={() => run(() => setCheck(profile, { shopId: shop.id, day, person: p, i: k.i, d: null, dueMs: k.dueMs }))}>غيّر القرار</button>)}
+                    </span>
+                  );
+                })}
                 {c.extra > 0 && (
                   <span className={'badge' + (c.pending ? ' warn' : '')} style={{ whiteSpace: 'normal' }}>
                     {c.pending ? '⏳ ' : '✓ '}زيادة عن الميعاد {minStr(c.extra)}{c.earlyIn ? ` (جه بدري ${minStr(c.earlyIn)})` : ''}{c.stayLate ? ` (مشي متأخر ${minStr(c.stayLate)})` : ''}

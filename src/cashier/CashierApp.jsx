@@ -25,7 +25,7 @@ import { PhoneShotListener } from '../phoneShot.jsx';
 import { PhoneJardListener } from '../phoneJard.jsx';
 import { PhoneLinkQR } from '../phoneLink.jsx';
 import { NotifyBell, feed } from '../notify.jsx';
-import AttendanceModal, { ForgotStrip } from '../Attendance.jsx';
+import AttendanceModal, { CheckStrip, ForgotStrip } from '../Attendance.jsx';
 
 export default function CashierApp({ profile }) {
   const toast = useToast();
@@ -47,7 +47,8 @@ export default function CashierApp({ profile }) {
     const a = onSnapshot(doc(db, 'attSched', shopId), (x) => put('sched', x.data() || {}), () => {});
     const day = todayKey();
     const b = onSnapshot(doc(db, 'attDays', `${shopId}_${day}`), (x) => put('todayDoc', { ...(x.data() || {}), day }), () => {});
-    return () => { a(); b(); };
+    const c = onSnapshot(doc(db, 'attRules', shopId), (x) => put('rules', x.data() || null), () => {}); // التفقّد
+    return () => { a(); b(); c(); };
   }, [shopId, pub?.attendance]);
   const [pickReg, setPickReg] = useState(null);
   const pending = usePendingTransfers(shopId);
@@ -61,7 +62,7 @@ export default function CashierApp({ profile }) {
       const workers = (pub.workers || []).filter((w) => !w.disabled && w.username)
         .map((w) => ({ uid: w.uid, name: w.name, username: w.username, color: w.color || null, photo: pub.photos?.[w.uid] || null }));
       const prev = (() => { try { return JSON.parse(localStorage.getItem('mdq-device-shop') || 'null'); } catch { return null; } })();
-      const keep = prev?.shopId === shop.id ? { sched: prev.sched, todayDoc: prev.todayDoc } : {};
+      const keep = prev?.shopId === shop.id ? { sched: prev.sched, todayDoc: prev.todayDoc, rules: prev.rules } : {};
       localStorage.setItem('mdq-device-shop', JSON.stringify({ ...keep, shopId: shop.id, name: pub.name || shop.name || '', logo: shop.logo || null, cashiers, workers, attendance: !!pub.attendance, attLock: !!pub.attLock, savedAt: Date.now() }));
     } catch { /* storage full: the normal login still works */ }
   }, [shop?.id, shop?.logo, pub]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -204,6 +205,7 @@ export default function CashierApp({ profile }) {
       )}
       {top}
       {pub?.attendance && <ForgotStrip onOpen={() => setAttOpen(true)} />}
+      {pub?.attendance && <CheckStrip profile={profile} shopId={shopId} />}
       {themeOpen && <ThemePicker value={theme} onChange={setTheme} onClose={() => setThemeOpen(false)} />}
       {!done && !(mine && screen === 'handover' && !showFollow && !histOpen) && (
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center', padding: '10px 16px 0' }}>
