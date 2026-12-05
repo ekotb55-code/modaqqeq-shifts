@@ -383,6 +383,29 @@ service cloud.firestore {
       // تصفير المحل من الإعداد
       allow delete: if isAdmin();
     }
+    // تأكيد التواجد أثناء الوردية (التفقّد): الشخص بيأكد لنفسه بس من جهاز الفرع المعتمد، والوقت وقت السيرفر.
+    // رقم المستند ثابت (الفرع_اليوم_الشخص_رقم المرة) علشان ميتكررش. شاشة الكاشير بتقراه علشان التنبيه يختفي.
+    match /attChecks/{id} {
+      allow create: if hasProfile() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.shopId in me().shopIds
+        && request.resource.data.i is int && request.resource.data.day is string
+        && id == request.resource.data.shopId + '_' + request.resource.data.day + '_' + request.auth.uid + '_' + string(request.resource.data.i)
+        && request.resource.data.at == request.time
+        && (request.resource.data.photo == null || (request.resource.data.photo is string && request.resource.data.photo.size() < 150000))
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'shopId', 'day', 'i', 'dueMs', 'at', 'atLocalMs', 'method', 'photo', 'deviceId', 'fallback', 'faceDist', 'live'])
+        && devOk(request.resource.data.shopId, id);
+      allow read: if (signedIn() && resource.data.uid == request.auth.uid) || inShop(resource.data.shopId) || staffOf(resource.data.shopId);
+      allow delete: if ownerOf(resource.data.shopId);
+    }
+    // «نداء» التفقّد: شاشة الكاشير بتكتبه أول ما ميعاد حد ييجي، وتليفون الشخص بيسمعه ويرن (من غير ما يعرف المواعيد قبلها).
+    match /attCalls/{id} {
+      allow create: if inShop(request.resource.data.shopId)
+        && request.resource.data.i is int && request.resource.data.day is string && request.resource.data.uid is string
+        && id == request.resource.data.shopId + '_' + request.resource.data.day + '_' + request.resource.data.uid + '_' + string(request.resource.data.i)
+        && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['shopId', 'day', 'uid', 'name', 'i', 'dueMs', 'byName', 'at']);
+      allow read: if (signedIn() && resource.data.uid == request.auth.uid) || inShop(resource.data.shopId) || staffOf(resource.data.shopId);
+    }
     // سجل تعديلات الحضور: بيتكتب بس، محدش يعدّله ولا يمسحه.
     match /attLog/{id} {
       allow create: if bossOf(request.resource.data.shopId) && request.resource.data.by == request.auth.uid;

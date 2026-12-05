@@ -131,6 +131,8 @@ export const DEFAULT_RULES = {
   ],
   absentDays: 2,
   otMode: 'double',
+  checks: 0, // تأكيد التواجد في الوردية: كام مرة (0 = مقفول، لحد 3)
+  checkDed: { v: 1, unit: 'h' }, // خصم المرة اللي مأكدش فيها (لو المدير قرر يتخصم)
 };
 export const rulesOf = (r) => ({ ...DEFAULT_RULES, ...(r || {}), lateTiers: (r?.lateTiers?.length ? r.lateTiers : DEFAULT_RULES.lateTiers).slice().sort((a, b) => a.min - b.min) });
 // خصم التأخير: { v, unit } أو null

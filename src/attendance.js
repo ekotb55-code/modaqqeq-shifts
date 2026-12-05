@@ -9,7 +9,7 @@ import { markPending, verifyCashierPin } from './sessions.js';
 // الوقت الحقيقي = at (وقت السيرفر). atLocalMs = ساعة الجهاز، ولو بعيدة عن وقت السيرفر يبقى التسجيل
 // اتعمل من غير نت أو ساعة الجهاز غلط ← علامة ⚠️ للمراجعة.
 
-export const KIND_LABEL = { in: 'حضور', out: 'انصراف' };
+export const KIND_LABEL = { in: 'حضور', out: 'انصراف', chk: 'تأكيد تواجد' };
 export const LATE_SYNC_MIN = 3; // فرق أكتر من كده بين ساعة الجهاز والسيرفر = ⚠️
 
 const LAST = 'mdq-att-last';
@@ -106,6 +106,27 @@ const base = (person, kind, shop, photo, deviceId, claimAtMs) => ({
   uid: person.uid, name: person.name || '', shopId: shop.shopId, shopName: shop.name || '',
   kind, at: serverTimestamp(), atLocalMs: Date.now(), day: todayKey(), photo: photo || null, deviceId: deviceId || '',
 });
+
+// تأكيد التواجد أثناء الوردية (التفقّد): سطر في attChecks برقم ثابت (الفرع_اليوم_الشخص_رقم المرة) + مفتاح الجهاز في attProof
+export async function punchCheck({ person, chk, shop, photo, deviceId, method, pin, fallback, faceDist, live }) {
+  if (method === 'pin') await verifyCashierPin(person, pin);
+  const a = await sessionOf(person);
+  if (!a) { const e = new Error('no session'); e.code = 'offline-first'; throw e; }
+  const db = dbOf(a);
+  const id = `${shop.shopId}_${chk.day}_${person.uid}_${chk.i}`;
+  const b = writeBatch(db);
+  b.set(doc(db, 'attChecks', id), {
+    uid: person.uid, name: person.name || '', shopId: shop.shopId, day: chk.day, i: chk.i, dueMs: chk.dueMs,
+    at: serverTimestamp(), atLocalMs: Date.now(), method, photo: photo || null, deviceId: deviceId || '',
+    ...(method === 'pin' ? { fallback: fallback || 'chose-pin' } : { faceDist: Math.round(faceDist * 1000) / 1000, live }),
+  });
+  const key = devKey();
+  if (key) b.set(doc(db, 'attProof', id), { uid: person.uid, shopId: shop.shopId, key });
+  const res = await Promise.race([b.commit().then(() => 'ok', (e) => e), new Promise((r) => setTimeout(() => r('wait'), 2500))]);
+  if (res !== 'ok' && res !== 'wait') { const e = new Error('save'); e.code = res?.code || 'save-failed'; throw e; }
+  if (res === 'wait') markPending(person.uid);
+  return { sent: res === 'ok', atMs: Date.now() };
+}
 
 // بالرقم السري (احتياطي): يتأكد من الرقم من غير ما يغيّر مين فاتح التطبيق، ويسجّل السبب.
 export async function punch({ person, pin, kind, shop, photo, deviceId, fallback, claimAtMs }) {

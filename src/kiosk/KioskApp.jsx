@@ -19,15 +19,16 @@ const BOSS = 'kiosk-boss';
 // بيانات الفرع اللي جهاز الحضور محتاجها: الأسامي والمواعيد وتغييرات النهارده
 async function loadShop(db, shopId) {
   const day = todayKey();
-  const [p, s, t] = await Promise.all([
+  const [p, s, t, r] = await Promise.all([
     getDoc(doc(db, 'shopsPublic', shopId)),
     getDoc(doc(db, 'attSched', shopId)).catch(() => null),
     getDoc(doc(db, 'attDays', `${shopId}_${day}`)).catch(() => null),
+    getDoc(doc(db, 'attRules', shopId)).catch(() => null), // عدد مرات التفقّد في الوردية
   ]);
   const pub = p.data() || {};
   const cashiers = (pub.cashiers || []).filter((c) => !c.disabled && c.username).map((c) => ({ uid: c.uid, name: c.name, username: c.username, color: c.color || null, photo: pub.photos?.[c.uid] || c.photo || null }));
   const workers = (pub.workers || []).filter((w) => !w.disabled && w.username).map((w) => ({ uid: w.uid, name: w.name, username: w.username, color: w.color || null, photo: pub.photos?.[w.uid] || null }));
-  return { shopId, name: pub.name || '', logo: null, cashiers, workers, attendance: true, attLock: !!pub.attLock, sched: s?.data() || {}, todayDoc: { ...(t?.data() || {}), day }, savedAt: Date.now() };
+  return { shopId, name: pub.name || '', logo: null, cashiers, workers, attendance: true, attLock: !!pub.attLock, sched: s?.data() || {}, rules: r?.data() || null, todayDoc: { ...(t?.data() || {}), day }, savedAt: Date.now() };
 }
 
 // تحديث الأسامي والمواعيد من جلسة أي كاشير سجّل قبل كده على التليفون ده (العمال مالهمش يقروا بيانات الفرع)
