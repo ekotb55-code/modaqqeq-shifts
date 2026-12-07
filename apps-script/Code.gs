@@ -1411,6 +1411,17 @@ function finEarly_(h) {
   }
   return out;
 }
+// فاتورة مشتريات: مجموع الأصناف (اللي بيدخل المخزون) من صفحة التفاصيل؛ الصافي (اللي على حسابك للمورد) من القايمة
+function finPurItemsSum_(h) {
+  let t = 0;
+  finRows_(h).forEach(function (r) { if (r.length === 4 && r[0] !== 'اسم الصنف' && /جنيه/.test(r[2]) && /جنيه/.test(r[3])) t += finNum_(r[3].replace(/جنيه/, '')); });
+  return finR_(t);
+}
+// مرتجع مشتريات: صفحة التعديل فيها total_bill (الأصناف) و net_price (الصافي)
+function finBackSums_(h) {
+  const g = function (n) { const m = String(h).match(new RegExp('name=["\']' + n + '["\'][^>]*value=["\']([-\\d.]+)')) || String(h).match(new RegExp('value=["\']([-\\d.]+)["\'][^>]*name=["\']' + n + '["\']')); return m ? Number(m[1]) : null; };
+  return { items: g('total_bill'), net: g('net_price') };
+}
 function finSum_(list, k) { return list.reduce(function (s, x) { return s + (Number(x[k]) || 0); }, 0); }
 function finR_(x) { return Math.round(x * 100) / 100; }
 function finPos_(d) {
@@ -1427,7 +1438,7 @@ function finPos_(d) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(d.day || '')) ? String(d.day) : def;
   if (day > finDay_(now)) return { ok: false, error: 'future' };
   const next = finNext_(day);
-  const ck = 'fin3_' + d.shopId + '_' + day;
+  const ck = 'fin4_' + d.shopId + '_' + day;
   const cache = CacheService.getScriptCache();
   if (!d.fresh) { const hit = cache.get(ck); if (hit) return JSON.parse(hit); }
   try {
@@ -1456,6 +1467,13 @@ function finPos_(d) {
     let last = finBills_(h.back, day, seenB, back);
     for (let pg = 2; pg <= 4 && last && last >= day; pg++) last = finBills_(posGet_(c, 'tools/backpurchase?page=' + pg), day, seenB, back);
     // التعديل المباشر على الكميات في نفس الشباك (4 الفجر لـ 4 الفجر)، وقيمته بسعر شراء كل صنف
+    // إضافة على الفاتورة (فواتير أبو سمرة عليها +4%): الصافي بيتضاف على حسابك للمورد، والأصناف بس اللي بتدخل المخزون
+    const dreq = {};
+    pur.forEach(function (x, i) { dreq['p' + i] = ['tools/purchase/' + encodeURIComponent(x.no), null]; });
+    back.forEach(function (x, i) { dreq['b' + i] = ['tools/backpurchase/edit/' + encodeURIComponent(x.no), null]; });
+    const dh = Object.keys(dreq).length ? posBatch_(c, dreq) : {};
+    pur.forEach(function (x, i) { const it = finPurItemsSum_(dh['p' + i]); x.items = it > 0 ? it : x.total; x.extra = finR_(x.total - x.items); });
+    back.forEach(function (x, i) { const b = finBackSums_(dh['b' + i]); x.items = (b.items !== null && b.items > 0) ? finR_(b.items) : x.total; x.extra = finR_(x.total - x.items); });
     const edits = finEdits_(h.r8).filter(function (x) { return x.delta && inWin({ at: x.at, date: x.at.slice(0, 10) }); });
     const names = [];
     edits.forEach(function (x) { if (names.indexOf(x.item) < 0) names.push(x.item); });
@@ -1478,17 +1496,27 @@ function finPos_(d) {
     const cogs = netSales - gross;
     const expT = finSum_(exp, 'amount');
     const purT = finSum_(pur, 'total'), backT = finSum_(back, 'total');
+    const purI = finSum_(pur, 'items'), backI = finSum_(back, 'items');           // اللي دخل/خرج من المخزون فعلًا
+    const addPur = finR_(purT - purI), addBack = finR_(backT - backI);              // الإضافة (4%) على المشتريات / المرتجعات
     const supOut = finSum_(supV, 'out'), supIn = finSum_(supV, 'inn'), cliOut = finSum_(cliV, 'out'), cliIn = finSum_(cliV, 'inn');
     const A = snaps[day], B = snaps[next];
     const chg = { khazn: B.khazn - A.khazn, clients: B.clients - A.clients, stock: B.stock - A.stock, sup: B.sup - A.sup, net: B.net - A.net };
-    const should = gross + p.income + p.purDisc + p.supDisc - expT - p.perish - p.cliDisc + editValue;   // المفروض الصافي يزيد كام (والتعديل المباشر على الكميات)
-    const exStock = purT - backT - cogs - p.perish + editValue;
+    const should = gross + p.income + p.purDisc + p.supDisc - expT - p.perish - p.cliDisc + editValue - addPur + addBack;   // المفروض الصافي يزيد كام (والتعديل المباشر على الكميات، والإضافة على فواتير المورد)
+    const exStock = purI - backI - cogs - p.perish + editValue;
     const exSup = purT - backT - supOut + supIn - p.purDisc - p.supDisc;
     const exCash = netSales + p.income - expT - supOut + supIn - p.cliDisc;   // الخزن + العملاء مع بعض (سندات العملاء بتلغي بعض)
+    // علشان النسخة القديمة من التطبيق تعرضها من غير تحديث: الإضافة على المشتريات بتتبعت كسطر في المصروفات،
+    // وعلى المرتجعات كإيراد (kind:'add'). النسخة الجديدة بتشيلهم من هنا وتعرضهم في سطر لوحدهم (addInExp)
+    const addLine = function (l) { return l.filter(function (x) { return Math.abs(x.extra) >= 0.01; }).map(function (x) { return 'فاتورة ' + x.no + ': الأصناف ' + x.items + ' والفاتورة ' + x.total; }).join(' · '); };
+    let addExp = 0, addInc = 0;
+    if (addPur > 0.004) { addExp += addPur; exp.push({ item: 'الإضافة على فواتير المورد (بتتضاف على حسابك ومبتدخلش المخزون)', amount: addPur, at: '', safe: '', note: addLine(pur), kind: 'add' }); }
+    else if (addPur < -0.004) addInc += -addPur;
+    if (addBack > 0.004) addInc += addBack;
+    else if (addBack < -0.004) { addExp += -addBack; exp.push({ item: 'الإضافة على المرتجعات للمورد', amount: -addBack, at: '', safe: '', note: addLine(back), kind: 'add' }); }
     const res = {
       ok: true, shopId: d.shopId, shopName: shop.name || '', pos: c.name, day: day, next: next, at: now,
       snap: { from: A, to: B }, change: Object.keys(chg).reduce(function (o, k) { o[k] = finR_(chg[k]); return o; }, {}),
-      profit: { gross: finR_(gross), income: p.income, edits: finR_(editValue), editUnknown: editUnknown, editCount: edits.length, purDisc: p.purDisc, supDisc: p.supDisc, expenses: finR_(expT), perish: p.perish, cliDisc: p.cliDisc, should: finR_(should), report: p.net, reportGross: p.gross, reportExp: p.expenses },
+      profit: { gross: finR_(gross), income: finR_(p.income + addInc), addInExp: true, addExp: finR_(addExp), addInc: finR_(addInc), edits: finR_(editValue), editUnknown: editUnknown, editCount: edits.length, addPur: addPur, addBack: addBack, purDisc: p.purDisc, supDisc: p.supDisc, expenses: finR_(expT + addExp), perish: p.perish, cliDisc: p.cliDisc, should: finR_(should), report: p.net, reportGross: p.gross, reportExp: p.expenses },
       sales: { sales: s.sales, ret: s.ret, net: finR_(netSales), cogs: finR_(cogs) },
       night: { before: { n: e0.n, net: finR_(e0.net), gp: finR_(e0.net - e0.cost) }, after: { n: e1.n, net: finR_(e1.net), gp: finR_(e1.net - e1.cost) } },
       expenses: exp, supV: supV, cliV: cliV, purchases: pur, backs: back, edits: edits,

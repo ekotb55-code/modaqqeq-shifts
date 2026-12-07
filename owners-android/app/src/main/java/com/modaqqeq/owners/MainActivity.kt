@@ -1497,9 +1497,10 @@ class MainActivity : Activity() {
         })
 
         // ── ليه؟ ──
-        val gross = pr.optDouble("gross", 0.0); val income = pr.optDouble("income", 0.0)
+        val addIn = pr.optBoolean("addInExp", false)
+        val gross = pr.optDouble("gross", 0.0); val income = pr.optDouble("income", 0.0) - (if (addIn) pr.optDouble("addInc", 0.0) else 0.0)
         val disc = pr.optDouble("purDisc", 0.0) + pr.optDouble("supDisc", 0.0)
-        val exp = pr.optDouble("expenses", 0.0); val perish = pr.optDouble("perish", 0.0); val cliDisc = pr.optDouble("cliDisc", 0.0)
+        val exp = pr.optDouble("expenses", 0.0) - (if (addIn) pr.optDouble("addExp", 0.0) else 0.0); val perish = pr.optDouble("perish", 0.0); val cliDisc = pr.optDouble("cliDisc", 0.0)
         val should0 = pr.optDouble("should", 0.0)
         val edV = pr.optDouble("edits", 0.0); val edUnknown = pr.optInt("editUnknown", 0)
         val edL = objs(j(d, "edits"))
@@ -1510,9 +1511,14 @@ class MainActivity : Activity() {
         if (purL0.isNotEmpty() && prc == null && !loadingPrices && pricesErr == null) refreshFinPrices(sid, day, false)
         val pv = prc?.optDouble("total", 0.0) ?: 0.0
         val prSub = prc?.let { "${it.optInt("changed")} صنف سعره اتغيّر في فاتورة " + objs(j(it, "invoices")).joinToString(" و") { v -> v.optString("no") } + " · على البضاعة اللي كانت عندك قبلها" } ?: ""
+        // إضافة المورد على الفاتورة (أبو سمرة +4%): على المشتريات بتنقّص الصافي، وعلى المرتجعات بتزوّده
+        val addPur = pr.optDouble("addPur", 0.0); val addBack = pr.optDouble("addBack", 0.0)
+        val purLd = objs(j(d, "purchases")); val backLd = objs(j(d, "backs"))
+        fun addSub(l: List<JSONObject>) = l.filter { Math.abs(it.optDouble("extra", 0.0)) >= 0.01 }.joinToString(" · ") {
+            "فاتورة ${it.optString("no")}: الأصناف ${money.format(it.optDouble("items", 0.0))} والفاتورة ${money.format(it.optDouble("total", 0.0))}" }
         val should = should0 + pv
-        val earned = gross + income + disc + Math.max(edV, 0.0) + Math.max(pv, 0.0)
-        val minus = exp + perish + cliDisc + Math.max(-edV, 0.0) + Math.max(-pv, 0.0)
+        val earned = gross + income + disc + Math.max(edV, 0.0) + Math.max(pv, 0.0) + Math.max(addBack, 0.0)
+        val minus = exp + perish + cliDisc + Math.max(-edV, 0.0) + Math.max(-pv, 0.0) + Math.max(addPur, 0.0)
         val box = card()
         fun row(k: String, v: String, color: String = INK, size: Float = 14.5f, sub: String = "") = box.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(7), 0, 0)
@@ -1528,7 +1534,8 @@ class MainActivity : Activity() {
         if (disc > 0.004) row("خصم من الموردين", "+" + money.format(disc) + " ج", GREEN)
         if (edV > 0.004) row("تعديل مباشر زوّد كميات", "+" + money.format(edV) + " ج", GREEN, sub = edSub)
         if (pv > 0.004) row("أسعار الشراء غليت", "+" + money.format(pv) + " ج", GREEN, sub = prSub)
-        val groups = objs(j(d, "expenses")).groupBy { it.optString("item").ifBlank { "مصروف" } }
+        if (addBack > 0.004) row("الإضافة على المرتجعات للمورد", "+" + money.format(addBack) + " ج", GREEN, sub = addSub(backLd) + " · اتشال من حسابك للمورد أكتر من قيمة البضاعة اللي رجعت")
+        val groups = objs(j(d, "expenses")).filter { it.optString("kind") != "add" }.groupBy { it.optString("item").ifBlank { "مصروف" } }
             .map { (k, v) -> Triple(k, v.sumOf { it.optDouble("amount", 0.0) }, v) }.sortedByDescending { it.second }
         if (minus > 0.004) {
             head("❌ واتخصم منه", RED)
@@ -1539,6 +1546,7 @@ class MainActivity : Activity() {
             if (cliDisc > 0.004) row("رصيد عميل معدوم", "−" + money.format(cliDisc) + " ج", RED)
             if (edV < -0.004) row("تعديل مباشر نقّص كميات", "−" + money.format(-edV) + " ج", RED, sub = edSub)
             if (pv < -0.004) row("أسعار الشراء رخصت", "−" + money.format(-pv) + " ج", RED, sub = prSub)
+            if (addPur > 0.004) row("الإضافة على فواتير المورد", "−" + money.format(addPur) + " ج", RED, sub = addSub(purLd) + " · الفرق اتضاف على حسابك للمورد ومدخلش المخزون")
         }
         box.addView(View(this).apply { setBackgroundColor(col(LINE)); layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12) } })
         row("كان المفروض الصافي " + (if (should >= 0) "يزيد" else "يقل"), money.format(Math.abs(should)) + " ج", INK, 16.5f)
@@ -1550,6 +1558,7 @@ class MainActivity : Activity() {
         if (cliDisc > 0.004) cuts.add("رصيد عميل معدوم ${money.format(cliDisc)} ج")
         if (edV < -0.004) cuts.add("تعديل مباشر نقّص كميات ${money.format(-edV)} ج")
         if (pv < -0.004) cuts.add("أسعار الشراء رخصت ${money.format(-pv)} ج")
+        if (addPur > 0.004) cuts.add("الإضافة على فواتير المورد ${money.format(addPur)} ج")
         val story = buildString {
             append("كسبت ${money.format(earned)} ج")
             if (cuts.isNotEmpty()) append("، واتخصم منهم: " + cuts.joinToString(" + ") + " = ${money.format(minus)} ج")
@@ -1586,8 +1595,10 @@ class MainActivity : Activity() {
             if (v >= 1) moves.add(Triple("💸 دفعت للمورد $n", money.format(v) + " ج", "الخزنة نقصت، واللي عليك للمورد نقص بنفس المبلغ"))
             else if (v <= -1) moves.add(Triple("💵 قبضت من المورد $n", money.format(-v) + " ج", "الخزنة زادت، واللي عليك للمورد زاد بنفس المبلغ"))
         }
-        pur.forEach { moves.add(Triple("🛒 مشتريات من ${it.optString("supplier")} · فاتورة ${it.optString("no")}", money.format(it.optDouble("total", 0.0)) + " ج", "البضاعة زادت، واللي عليك للمورد زاد بنفس المبلغ")) }
-        backs.forEach { moves.add(Triple("↩️ مرتجع لـ${it.optString("supplier")} · فاتورة ${it.optString("no")}", money.format(it.optDouble("total", 0.0)) + " ج", "البضاعة نقصت، واللي عليك للمورد نقص بنفس المبلغ")) }
+        pur.forEach { val ex = it.optDouble("extra", 0.0); moves.add(Triple("🛒 مشتريات من ${it.optString("supplier")} · فاتورة ${it.optString("no")}", money.format(it.optDouble("total", 0.0)) + " ج",
+            if (Math.abs(ex) >= 0.01) "البضاعة زادت ${money.format(it.optDouble("items", 0.0))} ج، واللي عليك للمورد زاد ${money.format(it.optDouble("total", 0.0))} ج (الفرق ${money.format(ex)} ج إضافة على الفاتورة، محسوبة فوق)" else "البضاعة زادت، واللي عليك للمورد زاد بنفس المبلغ")) }
+        backs.forEach { val ex = it.optDouble("extra", 0.0); moves.add(Triple("↩️ مرتجع لـ${it.optString("supplier")} · فاتورة ${it.optString("no")}", money.format(it.optDouble("total", 0.0)) + " ج",
+            if (Math.abs(ex) >= 0.01) "البضاعة نقصت ${money.format(it.optDouble("items", 0.0))} ج، واللي عليك للمورد نقص ${money.format(it.optDouble("total", 0.0))} ج (الفرق ${money.format(ex)} ج إضافة، محسوبة فوق)" else "البضاعة نقصت، واللي عليك للمورد نقص بنفس المبلغ")) }
         cliV.groupBy { it.optString("name") }.forEach { (n, l) ->
             val v = l.sumOf { it.optDouble("out", 0.0) - it.optDouble("inn", 0.0) }
             if (v >= 1) moves.add(Triple("🤝 صرفت لحساب $n", money.format(v) + " ج", "الخزنة نقصت، وحسابه عندك اتحرك بنفس المبلغ (${l.size} سند)"))
@@ -1608,6 +1619,7 @@ class MainActivity : Activity() {
         val supOut = supV.sumOf { it.optDouble("out", 0.0) }; val supIn = supV.sumOf { it.optDouble("inn", 0.0) }
         val cliOut = cliV.sumOf { it.optDouble("out", 0.0) }; val cliIn = cliV.sumOf { it.optDouble("inn", 0.0) }
         val purT = pur.sumOf { it.optDouble("total", 0.0) }; val backT = backs.sumOf { it.optDouble("total", 0.0) }
+        val purI = pur.sumOf { it.optDouble("items", it.optDouble("total", 0.0)) }; val backI = backs.sumOf { it.optDouble("items", it.optDouble("total", 0.0)) }
         val netSales = sales.optDouble("net", 0.0); val cogs = sales.optDouble("cogs", 0.0)
         val bx = card()
         bx.addView(text("🔎 فين الفرق بالظبط؟", 16f, INK, true))
@@ -1636,7 +1648,7 @@ class MainActivity : Activity() {
             "الباقي (غالبًا بيع آجل أو فروق)", "البيع الآجل بيروح على حساب العميل مش الخزنة، فبيبان هنا ناقص وعند العملاء زايد بنفس المبلغ.")
         bucket("c", "👥 أرصدة العملاء", ch.optDouble("clients", 0.0), listOf("صرف لحساباتهم" to cliOut, "قبض منهم" to -cliIn, "رصيد معدوم" to -cliDisc),
             "الباقي (غالبًا بيع آجل)")
-        bucket("s", "📦 المخزون بسعر الشراء", ch.optDouble("stock", 0.0), listOf("مشتريات" to purT, "مرتجع للموردين" to -backT, "تمن البضاعة اللي اتباعت" to -cogs, "توالف" to -perish, "تعديل مباشر على الكميات" to edV, "تغيير أسعار الشراء" to pv),
+        bucket("s", "📦 المخزون بسعر الشراء", ch.optDouble("stock", 0.0), listOf("مشتريات (الأصناف)" to purI, "مرتجع للموردين (الأصناف)" to -backI, "تمن البضاعة اللي اتباعت" to -cogs, "توالف" to -perish, "تعديل مباشر على الكميات" to edV, "تغيير أسعار الشراء" to pv),
             "الباقي (فرق مش متفسّر)", "لو فيه باقي: غالبًا مرتجع أو مشتريات بسعر غير سعر الصنف المتسجّل، أو تعديل سعر شراء، أو تعديل كميات.")
         bucket("v", "🧾 اللي عليك للموردين", ch.optDouble("sup", 0.0), listOf("مشتريات" to purT, "مرتجع" to -backT, "دفعت" to -supOut, "قبضت" to supIn, "خصم" to -disc),
             "الباقي (فرق مش متفسّر)", "الرقم ده عليك: لو زاد، الصافي بيقل.")
