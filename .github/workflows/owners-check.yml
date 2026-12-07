@@ -20,3 +20,4 @@ jobs:
         run: |
           export OWNERS_KEYSTORE="$GITHUB_WORKSPACE/owners-android/keystore/test.jks" OWNERS_KS_PASS="owners-test"
           gradle --no-daemon :app:assembleRelease
+# re-run
