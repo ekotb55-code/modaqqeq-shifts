@@ -1497,9 +1497,10 @@ class MainActivity : Activity() {
         })
 
         // ── ليه؟ ──
-        val gross = pr.optDouble("gross", 0.0); val income = pr.optDouble("income", 0.0)
+        val addIn = pr.optBoolean("addInExp", false)
+        val gross = pr.optDouble("gross", 0.0); val income = pr.optDouble("income", 0.0) - (if (addIn) pr.optDouble("addInc", 0.0) else 0.0)
         val disc = pr.optDouble("purDisc", 0.0) + pr.optDouble("supDisc", 0.0)
-        val exp = pr.optDouble("expenses", 0.0); val perish = pr.optDouble("perish", 0.0); val cliDisc = pr.optDouble("cliDisc", 0.0)
+        val exp = pr.optDouble("expenses", 0.0) - (if (addIn) pr.optDouble("addExp", 0.0) else 0.0); val perish = pr.optDouble("perish", 0.0); val cliDisc = pr.optDouble("cliDisc", 0.0)
         val should0 = pr.optDouble("should", 0.0)
         val edV = pr.optDouble("edits", 0.0); val edUnknown = pr.optInt("editUnknown", 0)
         val edL = objs(j(d, "edits"))
@@ -1534,7 +1535,7 @@ class MainActivity : Activity() {
         if (edV > 0.004) row("تعديل مباشر زوّد كميات", "+" + money.format(edV) + " ج", GREEN, sub = edSub)
         if (pv > 0.004) row("أسعار الشراء غليت", "+" + money.format(pv) + " ج", GREEN, sub = prSub)
         if (addBack > 0.004) row("الإضافة على المرتجعات للمورد", "+" + money.format(addBack) + " ج", GREEN, sub = addSub(backLd) + " · اتشال من حسابك للمورد أكتر من قيمة البضاعة اللي رجعت")
-        val groups = objs(j(d, "expenses")).groupBy { it.optString("item").ifBlank { "مصروف" } }
+        val groups = objs(j(d, "expenses")).filter { it.optString("kind") != "add" }.groupBy { it.optString("item").ifBlank { "مصروف" } }
             .map { (k, v) -> Triple(k, v.sumOf { it.optDouble("amount", 0.0) }, v) }.sortedByDescending { it.second }
         if (minus > 0.004) {
             head("❌ واتخصم منه", RED)

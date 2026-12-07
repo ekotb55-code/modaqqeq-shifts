@@ -1505,10 +1505,18 @@ function finPos_(d) {
     const exStock = purI - backI - cogs - p.perish + editValue;
     const exSup = purT - backT - supOut + supIn - p.purDisc - p.supDisc;
     const exCash = netSales + p.income - expT - supOut + supIn - p.cliDisc;   // الخزن + العملاء مع بعض (سندات العملاء بتلغي بعض)
+    // علشان النسخة القديمة من التطبيق تعرضها من غير تحديث: الإضافة على المشتريات بتتبعت كسطر في المصروفات،
+    // وعلى المرتجعات كإيراد (kind:'add'). النسخة الجديدة بتشيلهم من هنا وتعرضهم في سطر لوحدهم (addInExp)
+    const addLine = function (l) { return l.filter(function (x) { return Math.abs(x.extra) >= 0.01; }).map(function (x) { return 'فاتورة ' + x.no + ': الأصناف ' + x.items + ' والفاتورة ' + x.total; }).join(' · '); };
+    let addExp = 0, addInc = 0;
+    if (addPur > 0.004) { addExp += addPur; exp.push({ item: 'الإضافة على فواتير المورد (بتتضاف على حسابك ومبتدخلش المخزون)', amount: addPur, at: '', safe: '', note: addLine(pur), kind: 'add' }); }
+    else if (addPur < -0.004) addInc += -addPur;
+    if (addBack > 0.004) addInc += addBack;
+    else if (addBack < -0.004) { addExp += -addBack; exp.push({ item: 'الإضافة على المرتجعات للمورد', amount: -addBack, at: '', safe: '', note: addLine(back), kind: 'add' }); }
     const res = {
       ok: true, shopId: d.shopId, shopName: shop.name || '', pos: c.name, day: day, next: next, at: now,
       snap: { from: A, to: B }, change: Object.keys(chg).reduce(function (o, k) { o[k] = finR_(chg[k]); return o; }, {}),
-      profit: { gross: finR_(gross), income: p.income, edits: finR_(editValue), editUnknown: editUnknown, editCount: edits.length, addPur: addPur, addBack: addBack, purDisc: p.purDisc, supDisc: p.supDisc, expenses: finR_(expT), perish: p.perish, cliDisc: p.cliDisc, should: finR_(should), report: p.net, reportGross: p.gross, reportExp: p.expenses },
+      profit: { gross: finR_(gross), income: finR_(p.income + addInc), addInExp: true, addExp: finR_(addExp), addInc: finR_(addInc), edits: finR_(editValue), editUnknown: editUnknown, editCount: edits.length, addPur: addPur, addBack: addBack, purDisc: p.purDisc, supDisc: p.supDisc, expenses: finR_(expT + addExp), perish: p.perish, cliDisc: p.cliDisc, should: finR_(should), report: p.net, reportGross: p.gross, reportExp: p.expenses },
       sales: { sales: s.sales, ret: s.ret, net: finR_(netSales), cogs: finR_(cogs) },
       night: { before: { n: e0.n, net: finR_(e0.net), gp: finR_(e0.net - e0.cost) }, after: { n: e1.n, net: finR_(e1.net), gp: finR_(e1.net - e1.cost) } },
       expenses: exp, supV: supV, cliV: cliV, purchases: pur, backs: back, edits: edits,
