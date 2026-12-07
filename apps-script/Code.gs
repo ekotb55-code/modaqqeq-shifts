@@ -1554,7 +1554,7 @@ function finPrices_(d) {
       const req = {};
       list.forEach(function (x, i) { req['v' + i] = ['tools/purchase/' + encodeURIComponent(x.no), null]; });
       // ٢) آخر فواتير قبل اليوم (لسعر كل صنف قبلها): أول صفحة من المشتريات
-      const prevList = finPurRows_(posGet_(c, 'tools/purchase')).filter(function (x) { return x.date < day; }).slice(0, 8);
+      const prevList = finPurRows_(posGet_(c, 'tools/purchase')).filter(function (x) { return x.date < day; }).slice(0, 15);
       prevList.forEach(function (x, i) { req['p' + i] = ['tools/purchase/' + encodeURIComponent(x.no), null]; });
       req.ids = ['reports/report3.php', {}];
       const h = posBatch_(c, req);
