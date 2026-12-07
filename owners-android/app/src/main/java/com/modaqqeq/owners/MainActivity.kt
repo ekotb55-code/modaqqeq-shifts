@@ -1543,10 +1543,16 @@ class MainActivity : Activity() {
         box.addView(View(this).apply { setBackgroundColor(col(LINE)); layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12) } })
         row("كان المفروض الصافي " + (if (should >= 0) "يزيد" else "يقل"), money.format(Math.abs(should)) + " ج", INK, 16.5f)
         row((if (net >= 0) "زاد" else "قلّ") + " فعلًا", money.format(Math.abs(net)) + " ج", if (net >= 0) GREEN else RED, 16.5f)
-        val top = groups.take(3).joinToString("، ") { it.first }
+        // الجملة بالبلدي: كل حاجة اتخصمت باسمها (المصروفات لوحدها، والتعديل والأسعار لوحدهم)
+        val cuts = mutableListOf<String>()
+        if (exp > 0.004) cuts.add("المصروفات ${money.format(exp)} ج (" + groups.take(3).joinToString("، ") { it.first } + (if (groups.size > 3) "…" else "") + ")")
+        if (perish > 0.004) cuts.add("التوالف ${money.format(perish)} ج")
+        if (cliDisc > 0.004) cuts.add("رصيد عميل معدوم ${money.format(cliDisc)} ج")
+        if (edV < -0.004) cuts.add("تعديل مباشر نقّص كميات ${money.format(-edV)} ج")
+        if (pv < -0.004) cuts.add("أسعار الشراء رخصت ${money.format(-pv)} ج")
         val story = buildString {
-            append("كسبت ${money.format(earned)} ج من البيع")
-            if (minus > 0.004) append("، بس المصروفات" + (if (top.isNotEmpty()) " ($top)" else "") + " خدت منهم ${money.format(minus)} ج")
+            append("كسبت ${money.format(earned)} ج")
+            if (cuts.isNotEmpty()) append("، واتخصم منهم: " + cuts.joinToString(" + ") + " = ${money.format(minus)} ج")
             append("، فالمفروض الصافي " + (if (should >= 0) "يزيد" else "يقل") + " ${money.format(Math.abs(should))} ج")
             append(" · و" + (if (net >= 0) "زاد" else "قلّ") + " فعلًا ${money.format(Math.abs(net))} ج.")
         }
