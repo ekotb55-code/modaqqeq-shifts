@@ -50,6 +50,24 @@ object FinPos {
         else -> "مقدرناش نجيب الموقف المالي · جرّب تاني"
     }
 
+    // أثر تغيير أسعار الشراء (finPrices): بيتحسب على كذا نداء؛ onProgress بياخد (خلص كام، من كام)
+    fun prices(c: Context, shopId: String, day: String): JSONObject? =
+        prefs(c).getString("p_${shopId}_$day", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    fun loadPrices(c: Context, shopId: String, day: String, fresh: Boolean, onProgress: (Int, Int) -> Unit): String? {
+        val t = try { Account.idToken(c) } catch (e: Exception) { return "مفيش نت" } ?: return "ادخل بأكونتك تاني"
+        var first = fresh
+        repeat(20) {
+            val j = try {
+                JSONObject(Net.post(SERVER, JSONObject().put("action", "finPrices").put("idToken", t).put("shopId", shopId).put("day", day).put("fresh", first).toString()))
+            } catch (e: Exception) { return "مفيش نت · جرّب تاني" }
+            first = false
+            if (!j.optBoolean("ok")) return err(j.optString("error"))
+            if (j.optBoolean("done")) { prefs(c).edit().putString("p_${shopId}_$day", j.toString()).apply(); return null }
+            onProgress(j.optInt("progress"), j.optInt("of"))
+        }
+        return "الحسبة طوّلت · جرّب تاني"
+    }
+
     fun load(c: Context, shopId: String, day: String, fresh: Boolean): String? {
         val t = try { Account.idToken(c) } catch (e: Exception) { return "مفيش نت" } ?: return "ادخل بأكونتك تاني"
         val j = try {
@@ -60,7 +78,7 @@ object FinPos {
         val p = prefs(c)
         val keys = p.all.keys.filter { it.startsWith("r_") }.sorted()
         p.edit().apply {
-            if (keys.size > 30) keys.take(keys.size - 30).forEach { remove(it) }
+            if (keys.size > 30) keys.take(keys.size - 30).forEach { remove(it); remove("p_" + it.removePrefix("r_")) }
             putString("r_${shopId}_${j.optString("day")}", j.toString())
         }.apply()
         return null
