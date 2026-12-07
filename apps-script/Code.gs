@@ -261,6 +261,7 @@ function doPost(e) {
     if (body.action === 'posSheet') return json_(posSheet_(body));
     if (body.action === 'aboCol') return json_(aboCol_(body));
     if (body.action === 'finPos') return json_(finPos_(body));
+    if (body.action === 'finPrices') return json_(finPrices_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -1496,6 +1497,124 @@ function finPos_(d) {
     };
     const js = JSON.stringify(res);
     if (js.length < 95000) cache.put(ck, js, 6 * 3600);
+    return res;
+  } catch (e) {
+    const m = String(e.message || e);
+    return { ok: false, error: m === 'poslogin' ? 'poslogin' : 'pos', detail: m.slice(0, 200) };
+  }
+}
+
+// ── 💰 الموقف المالي: أثر تغيير أسعار الشراء في فواتير اليوم على البضاعة اللي كانت موجودة ──
+// المخزون في الموقف المالي متقيّم بسعر الشراء. لما فاتورة تيجي بسعر جديد لصنف، البضاعة القديمة من الصنف ده بتتقيّم بالسعر الجديد:
+// الأثر = الكمية اللي كانت موجودة قبل الفاتورة × (السعر الجديد − القديم). القديم والكمية من «تقرير عمليات صنف» (report3).
+// الشغل تقيل (صنف صنف)، فبيتقسم على كذا نداء: كل نداء بيخلّص حتة ويرجّع {done:false, progress}، والتطبيق يكمّل.
+// d: { idToken, shopId, day }
+function finInvItems_(h) {
+  const d = [];
+  finRows_(h).forEach(function (r) {
+    if (r.length !== 4 || r[0] === 'اسم الصنف' || !/جنيه/.test(r[2])) return;
+    d.push({ n: r[0].replace(/\s+/g, ' ').trim(), price: finNum_(r[2].replace(/جنيه/, '')) });
+  });
+  return d;
+}
+// صفوف المشتريات في الصفحة: [التاريخ، الرقم الداخلي، رقم الفاتورة، المورد، الصافي]
+function finPurRows_(h) {
+  const out = [];
+  (String(h).match(/<tr[\s\S]*?<\/tr>/gi) || []).forEach(function (tr) {
+    const c = (tr.match(/<td[^>]*>[\s\S]*?<\/td>/gi) || []).map(posText_);
+    const hid = tr.match(/<!--\s*<td>\s*(\d+)\s*<\/td>\s*-->/);
+    if (!c.length || !/^\d{4}-\d{2}-\d{2}$/.test(c[0])) return;
+    const o = hid ? 1 : 0;   // الرقم الداخلي جوه تعليق HTML، فـ posText_ بيرجّعه كخلية فاضية/رقم حسب الصفحة
+    const vis = c.filter(function (x, i) { return !(o && i === 1 && x === hid[1]); });
+    out.push({ date: c[0], id: hid ? hid[1] : '', no: vis[1], supplier: vis[2], total: finNum_(vis[3]) });
+  });
+  return out;
+}
+function finPrices_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  const shop = posShop_(a, d.shopId);
+  if (!shop) return { ok: false, error: 'shop' };
+  let c = null;
+  try { c = posConnFor_(shop); } catch (e) { return { ok: false, error: 'pos' }; }
+  if (!c) return { ok: false, error: 'noconn' };
+  const day = String(d.day || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, error: 'day' };
+  const next = finNext_(day);
+  const cache = CacheService.getScriptCache();
+  const fk = 'finpr1_' + d.shopId + '_' + day, sk = 'finprS1_' + d.shopId + '_' + day;
+  if (!d.fresh) { const hit = cache.get(fk); if (hit) return JSON.parse(hit); }
+  const t0 = Date.now();
+  try {
+    let st = d.fresh ? null : JSON.parse(cache.get(sk) || 'null');
+    if (!st) {
+      // ١) فواتير اليوم وأصنافها
+      const list = finPurRows_(posGet_(c, 'tools/purchase?from=' + day + '&to=' + day)).filter(function (x) { return x.date === day; });
+      if (!list.length) { const none = { ok: true, done: true, day: day, invoices: [], total: 0, up: [], down: [], changed: 0, checked: 0 }; cache.put(fk, JSON.stringify(none), 6 * 3600); return none; }
+      const req = {};
+      list.forEach(function (x, i) { req['v' + i] = ['tools/purchase/' + encodeURIComponent(x.no), null]; });
+      // ٢) آخر فواتير قبل اليوم (لسعر كل صنف قبلها): أول صفحة من المشتريات
+      const prevList = finPurRows_(posGet_(c, 'tools/purchase')).filter(function (x) { return x.date < day; }).slice(0, 15);
+      prevList.forEach(function (x, i) { req['p' + i] = ['tools/purchase/' + encodeURIComponent(x.no), null]; });
+      req.ids = ['reports/report3.php', {}];
+      const h = posBatch_(c, req);
+      const prev = {};
+      prevList.forEach(function (x, i) { finInvItems_(h['p' + i]).forEach(function (it) { if (!(it.n in prev)) prev[it.n] = it.price; }); });
+      const ids = {};
+      (String(h.ids).match(/<option[^>]*value=["'](\d+)["'][^>]*>[^<]*<\/option>/g) || []).forEach(function (o) {
+        const m = o.match(/value=["'](\d+)["'][^>]*>([^<]*)</);
+        const n = posText_(m[2]).replace(/\s+/g, ' ').trim();
+        if (!(n in ids)) ids[n] = m[1];
+      });
+      const cands = [], seen = {};
+      let same = 0, total = 0;
+      list.forEach(function (x, i) {
+        finInvItems_(h['v' + i]).forEach(function (it) {
+          total++;
+          if (seen[it.n]) return;
+          seen[it.n] = 1;
+          if (it.n in prev && Math.abs(prev[it.n] - it.price) < 0.005) { same++; return; }   // نفس السعر: مفيش أثر
+          if (ids[it.n]) cands.push({ n: it.n, id: ids[it.n], inv: x.id, no: x.no });
+        });
+      });
+      st = { invoices: list.map(function (x) { return { no: x.no, supplier: x.supplier, total: x.total }; }), cands: cands, i: 0, out: [], same: same, items: total };
+    }
+    // ٣) صنف صنف من «تقرير عمليات صنف» (مشتريات بس) لحد ~25 ثانية في النداء
+    const from = finDay_(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10), 12) - 150 * 86400000);
+    while (st.i < st.cands.length && Date.now() - t0 < 25000) {
+      const chunk = st.cands.slice(st.i, st.i + 40), req = {};
+      chunk.forEach(function (x, k) { req['k' + k] = ['reports/report3_getdata.php', { item_id: x.id, date_start: from, date_end: next, operation_list: '3', client_id: '', store_list: '-1' }]; });
+      const h = posBatch_(c, req);
+      chunk.forEach(function (x, k) {
+        const rows = finRows_('<table>' + h['k' + k] + '</table>').filter(function (r) { return r.length >= 7 && /^\d{4}-\d{2}-\d{2}/.test(r[1]) && /مشتريات/.test(r[5]); });
+        // صف الفاتورة دي: «فاتورة مشتريات رقم <الرقم الداخلي>» في نفس اليوم
+        let i = rows.findIndex(function (r) { return r[1].slice(0, 10) >= day && r[1].slice(0, 16) < next + ' 04:00' && x.inv && new RegExp('رقم\\s*' + x.inv + '(\\D|$)').test(r[5]); });
+        if (i < 0) i = rows.findIndex(function (r) { return r[1].slice(0, 10) === day; });
+        if (i <= 0) return;   // صنف جديد (مفيش شراء قبل كده) أو مش لاقي الصف
+        const cur = rows[i], old = rows[i - 1];
+        const pNew = finNum_(cur[4]), pOld = finNum_(old[4]), qty = finNum_(cur[3]), bal = finNum_(cur[6]);
+        const before = bal - qty;
+        if (Math.abs(pNew - pOld) < 0.0005 || Math.abs(before) < 0.0005) return;
+        st.out.push({ n: x.n, no: x.no, before: finR_(before), old: Math.round(pOld * 1000) / 1000, neu: Math.round(pNew * 1000) / 1000, value: finR_(before * (pNew - pOld)) });
+      });
+      st.i += chunk.length;
+    }
+    if (st.i < st.cands.length) {
+      cache.put(sk, JSON.stringify(st), 3600);
+      return { ok: true, done: false, day: day, progress: st.i, of: st.cands.length };
+    }
+    const tot = st.out.reduce(function (s, x) { return s + x.value; }, 0);
+    const byAbs = function (a, b) { return Math.abs(b.value) - Math.abs(a.value); };
+    const res = {
+      ok: true, done: true, day: day, at: Date.now(), invoices: st.invoices, items: st.items, same: st.same, checked: st.cands.length,
+      changed: st.out.length, total: finR_(tot),
+      up: st.out.filter(function (x) { return x.value > 0; }).sort(byAbs).slice(0, 25),
+      down: st.out.filter(function (x) { return x.value < 0; }).sort(byAbs).slice(0, 25),
+      upSum: finR_(st.out.filter(function (x) { return x.value > 0; }).reduce(function (s, x) { return s + x.value; }, 0)),
+      downSum: finR_(st.out.filter(function (x) { return x.value < 0; }).reduce(function (s, x) { return s + x.value; }, 0))
+    };
+    cache.put(fk, JSON.stringify(res), 6 * 3600);
+    cache.remove(sk);
     return res;
   } catch (e) {
     const m = String(e.message || e);
