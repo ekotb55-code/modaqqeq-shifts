@@ -1535,7 +1535,14 @@ class MainActivity : Activity() {
         box.addView(text("ليه؟", 18f, INK, true))
         head("✅ كسبت من البيع", GREEN)
         row("مجمل الربح", "+" + money.format(gross) + " ج", GREEN, sub = "بعت بـ ${money.format(sales.optDouble("net", 0.0))} ج، وتمنها عليك ${money.format(sales.optDouble("cogs", 0.0))} ج")
-        if (income > 0.004) row("إيرادات", "+" + money.format(income) + " ج", GREEN)
+        // إيرادات اتسجلت قبل 4 الفجر: بتتحسب على الليلة اللي قبلها
+        val incB = d.optJSONObject("night")?.optJSONObject("incBefore"); val incA = d.optJSONObject("night")?.optJSONObject("incAfter")
+        val dShort = { x: String -> x.split("-").let { if (it.size == 3) "${it[2].toInt()}/${it[1].toInt()}" else x } }
+        val incSub = listOfNotNull(
+            incB?.takeIf { it.optDouble("sum", 0.0) > 0.004 }?.let { "${money.format(it.optDouble("sum", 0.0))} ج اتسجلت قبل 4 الفجر يوم ${dShort(d.optString("day"))} (" + (0 until (it.optJSONArray("items")?.length() ?: 0)).mapNotNull { k -> it.optJSONArray("items")?.optJSONObject(k)?.optString("item") }.distinct().joinToString("، ") + ")، محسوبة على اليوم اللي قبله" },
+            incA?.takeIf { it.optDouble("sum", 0.0) > 0.004 }?.let { "فيها ${money.format(it.optDouble("sum", 0.0))} ج اتسجلت قبل 4 الفجر يوم ${dShort(d.optString("next"))}، تبع اليوم ده" }
+        ).joinToString("\n")
+        if (income > 0.004 || incSub.isNotEmpty()) row("إيرادات", "+" + money.format(income) + " ج", GREEN, sub = incSub)
         if (disc > 0.004) row("خصم من الموردين", "+" + money.format(disc) + " ج", GREEN)
         if (edV > 0.004) row("تعديل مباشر زوّد كميات", "+" + money.format(edV) + " ج", GREEN, sub = edSub)
         if (pv > 0.004) row("أسعار الشراء غليت", "+" + money.format(pv) + " ج", GREEN, sub = prSub)

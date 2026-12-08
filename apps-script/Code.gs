@@ -1411,6 +1411,21 @@ function finEarly_(h) {
   }
   return out;
 }
+// الإيرادات اللي اتسجلت قبل 4 الفجر (من جدول «تقارير الإيرادات» في تقرير اليوم): تبع الليلة اللي قبلها
+function finEarlyInc_(h) {
+  const out = { n: 0, sum: 0, items: [] };
+  const s = String(h || ''), i = s.indexOf('تقارير الإيرادات');
+  if (i < 0) return out;
+  let j = s.indexOf('إجمالى الايرادات', i); if (j < 0) j = s.length;
+  finRows_(s.slice(i, j)).forEach(function (r) {
+    if (!/^\d+$/.test(r[0] || '') || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(r[1] || '')) return;
+    if (Number(r[1].slice(11, 13)) >= 4) return;
+    const v = finNum_(r[3]);
+    out.n++; out.sum += v; out.items.push({ at: r[1].slice(0, 16), item: r[2] || '', amount: v, note: r[5] || '' });
+  });
+  out.sum = finR_(out.sum);
+  return out;
+}
 // فاتورة مشتريات: مجموع الأصناف (اللي بيدخل المخزون) من صفحة التفاصيل؛ الصافي (اللي على حسابك للمورد) من القايمة
 function finPurItemsSum_(h) {
   let t = 0;
@@ -1438,7 +1453,7 @@ function finPos_(d) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(d.day || '')) ? String(d.day) : def;
   if (day > finDay_(now)) return { ok: false, error: 'future' };
   const next = finNext_(day);
-  const ck = 'fin4_' + d.shopId + '_' + day;
+  const ck = 'fin5_' + d.shopId + '_' + day;
   const cache = CacheService.getScriptCache();
   if (!d.fresh) { const hit = cache.get(ck); if (hit) return JSON.parse(hit); }
   try {
@@ -1490,6 +1505,9 @@ function finPos_(d) {
       x.price = p0; x.value = finR_(x.delta * p0); editValue += x.value;
     });
     const e0 = finEarly_(h.d0), e1 = finEarly_(h.d1);
+    // الإيرادات زي البيع: اللي قبل 4 الفجر في اليوم ده تبع امبارح، واللي قبل 4 الفجر في اليوم اللي بعده تبعنا
+    const i0 = finEarlyInc_(h.d0), i1 = finEarlyInc_(h.d1);
+    p.income = finR_(p.income - i0.sum + i1.sum);
     // ── الحساب ──
     const gross = p.gross - (e0.net - e0.cost) + (e1.net - e1.cost);
     const netSales = s.sales - s.ret - e0.net + e1.net;
@@ -1518,7 +1536,7 @@ function finPos_(d) {
       snap: { from: A, to: B }, change: Object.keys(chg).reduce(function (o, k) { o[k] = finR_(chg[k]); return o; }, {}),
       profit: { gross: finR_(gross), income: finR_(p.income + addInc), addInExp: true, addExp: finR_(addExp), addInc: finR_(addInc), edits: finR_(editValue), editUnknown: editUnknown, editCount: edits.length, addPur: addPur, addBack: addBack, purDisc: p.purDisc, supDisc: p.supDisc, expenses: finR_(expT + addExp), perish: p.perish, cliDisc: p.cliDisc, should: finR_(should), report: p.net, reportGross: p.gross, reportExp: p.expenses },
       sales: { sales: s.sales, ret: s.ret, net: finR_(netSales), cogs: finR_(cogs) },
-      night: { before: { n: e0.n, net: finR_(e0.net), gp: finR_(e0.net - e0.cost) }, after: { n: e1.n, net: finR_(e1.net), gp: finR_(e1.net - e1.cost) } },
+      night: { before: { n: e0.n, net: finR_(e0.net), gp: finR_(e0.net - e0.cost) }, after: { n: e1.n, net: finR_(e1.net), gp: finR_(e1.net - e1.cost) }, incBefore: i0, incAfter: i1 },
       expenses: exp, supV: supV, cliV: cliV, purchases: pur, backs: back, edits: edits,
       expected: { stock: finR_(exStock), sup: finR_(exSup), cash: finR_(exCash), cliVouchers: finR_(cliOut - cliIn) },
       residual: { stock: finR_(chg.stock - exStock), sup: finR_(chg.sup - exSup), cash: finR_(chg.khazn + chg.clients - exCash), net: finR_(chg.net - should) }
