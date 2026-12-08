@@ -1509,10 +1509,10 @@ function finPos_(d) {
     // وعلى المرتجعات كإيراد (kind:'add'). النسخة الجديدة بتشيلهم من هنا وتعرضهم في سطر لوحدهم (addInExp)
     const addLine = function (l) { return l.filter(function (x) { return Math.abs(x.extra) >= 0.01; }).map(function (x) { return 'فاتورة ' + x.no + ': الأصناف ' + x.items + ' والفاتورة ' + x.total; }).join(' · '); };
     let addExp = 0, addInc = 0;
-    if (addPur > 0.004) { addExp += addPur; exp.push({ item: 'الإضافة على فواتير المورد (بتتضاف على حسابك ومبتدخلش المخزون)', amount: addPur, at: '', safe: '', note: addLine(pur), kind: 'add' }); }
+    if (addPur > 0.004) { addExp += addPur; exp.push({ item: 'نسبة المخزن ' + (purI > 0 ? '(' + (Math.round(addPur * 1000 / purI) / 10) + '%) ' : '') + '(بتتضاف على حسابك للمورد ومبتدخلش المخزون)', amount: addPur, at: '', safe: '', note: addLine(pur), kind: 'add' }); }
     else if (addPur < -0.004) addInc += -addPur;
     if (addBack > 0.004) addInc += addBack;
-    else if (addBack < -0.004) { addExp += -addBack; exp.push({ item: 'الإضافة على المرتجعات للمورد', amount: -addBack, at: '', safe: '', note: addLine(back), kind: 'add' }); }
+    else if (addBack < -0.004) { addExp += -addBack; exp.push({ item: 'نسبة المخزن على المرتجعات', amount: -addBack, at: '', safe: '', note: addLine(back), kind: 'add' }); }
     const res = {
       ok: true, shopId: d.shopId, shopName: shop.name || '', pos: c.name, day: day, next: next, at: now,
       snap: { from: A, to: B }, change: Object.keys(chg).reduce(function (o, k) { o[k] = finR_(chg[k]); return o; }, {}),
