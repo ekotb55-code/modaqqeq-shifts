@@ -1514,6 +1514,11 @@ class MainActivity : Activity() {
         // إضافة المورد على الفاتورة (أبو سمرة +4%): على المشتريات بتنقّص الصافي، وعلى المرتجعات بتزوّده
         val addPur = pr.optDouble("addPur", 0.0); val addBack = pr.optDouble("addBack", 0.0)
         val purLd = objs(j(d, "purchases")); val backLd = objs(j(d, "backs"))
+        // «نسبة المخزن»: نسبتها من قيمة الأصناف (أبو سمرة 4%)
+        fun pctOf(l: List<JSONObject>): String {
+            val it0 = l.sumOf { it.optDouble("items", 0.0) }; val ex = l.sumOf { it.optDouble("extra", 0.0) }
+            return if (it0 > 0.01) " (" + DecimalFormat("0.#", java.text.DecimalFormatSymbols(Locale.US)).format(ex * 100 / it0) + "%)" else ""
+        }
         fun addSub(l: List<JSONObject>) = l.filter { Math.abs(it.optDouble("extra", 0.0)) >= 0.01 }.joinToString(" · ") {
             "فاتورة ${it.optString("no")}: الأصناف ${money.format(it.optDouble("items", 0.0))} والفاتورة ${money.format(it.optDouble("total", 0.0))}" }
         val should = should0 + pv
@@ -1534,7 +1539,7 @@ class MainActivity : Activity() {
         if (disc > 0.004) row("خصم من الموردين", "+" + money.format(disc) + " ج", GREEN)
         if (edV > 0.004) row("تعديل مباشر زوّد كميات", "+" + money.format(edV) + " ج", GREEN, sub = edSub)
         if (pv > 0.004) row("أسعار الشراء غليت", "+" + money.format(pv) + " ج", GREEN, sub = prSub)
-        if (addBack > 0.004) row("الإضافة على المرتجعات للمورد", "+" + money.format(addBack) + " ج", GREEN, sub = addSub(backLd) + " · اتشال من حسابك للمورد أكتر من قيمة البضاعة اللي رجعت")
+        if (addBack > 0.004) row("نسبة المخزن على المرتجعات" + pctOf(backLd), "+" + money.format(addBack) + " ج", GREEN, sub = addSub(backLd) + " · نسبة المخزن اتشالت من حسابك للمورد مع البضاعة اللي رجعت")
         val groups = objs(j(d, "expenses")).filter { it.optString("kind") != "add" }.groupBy { it.optString("item").ifBlank { "مصروف" } }
             .map { (k, v) -> Triple(k, v.sumOf { it.optDouble("amount", 0.0) }, v) }.sortedByDescending { it.second }
         if (minus > 0.004) {
@@ -1546,7 +1551,7 @@ class MainActivity : Activity() {
             if (cliDisc > 0.004) row("رصيد عميل معدوم", "−" + money.format(cliDisc) + " ج", RED)
             if (edV < -0.004) row("تعديل مباشر نقّص كميات", "−" + money.format(-edV) + " ج", RED, sub = edSub)
             if (pv < -0.004) row("أسعار الشراء رخصت", "−" + money.format(-pv) + " ج", RED, sub = prSub)
-            if (addPur > 0.004) row("الإضافة على فواتير المورد", "−" + money.format(addPur) + " ج", RED, sub = addSub(purLd) + " · الفرق اتضاف على حسابك للمورد ومدخلش المخزون")
+            if (addPur > 0.004) row("نسبة المخزن" + pctOf(purLd), "−" + money.format(addPur) + " ج", RED, sub = addSub(purLd) + " · نسبة المخزن بتتضاف على حسابك للمورد ومبتدخلش المخزون")
         }
         box.addView(View(this).apply { setBackgroundColor(col(LINE)); layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(12) } })
         row("كان المفروض الصافي " + (if (should >= 0) "يزيد" else "يقل"), money.format(Math.abs(should)) + " ج", INK, 16.5f)
@@ -1558,7 +1563,7 @@ class MainActivity : Activity() {
         if (cliDisc > 0.004) cuts.add("رصيد عميل معدوم ${money.format(cliDisc)} ج")
         if (edV < -0.004) cuts.add("تعديل مباشر نقّص كميات ${money.format(-edV)} ج")
         if (pv < -0.004) cuts.add("أسعار الشراء رخصت ${money.format(-pv)} ج")
-        if (addPur > 0.004) cuts.add("الإضافة على فواتير المورد ${money.format(addPur)} ج")
+        if (addPur > 0.004) cuts.add("نسبة المخزن ${money.format(addPur)} ج")
         val story = buildString {
             append("كسبت ${money.format(earned)} ج")
             if (cuts.isNotEmpty()) append("، واتخصم منهم: " + cuts.joinToString(" + ") + " = ${money.format(minus)} ج")
@@ -1596,9 +1601,9 @@ class MainActivity : Activity() {
             else if (v <= -1) moves.add(Triple("💵 قبضت من المورد $n", money.format(-v) + " ج", "الخزنة زادت، واللي عليك للمورد زاد بنفس المبلغ"))
         }
         pur.forEach { val ex = it.optDouble("extra", 0.0); moves.add(Triple("🛒 مشتريات من ${it.optString("supplier")} · فاتورة ${it.optString("no")}", money.format(it.optDouble("total", 0.0)) + " ج",
-            if (Math.abs(ex) >= 0.01) "البضاعة زادت ${money.format(it.optDouble("items", 0.0))} ج، واللي عليك للمورد زاد ${money.format(it.optDouble("total", 0.0))} ج (الفرق ${money.format(ex)} ج إضافة على الفاتورة، محسوبة فوق)" else "البضاعة زادت، واللي عليك للمورد زاد بنفس المبلغ")) }
+            if (Math.abs(ex) >= 0.01) "البضاعة زادت ${money.format(it.optDouble("items", 0.0))} ج، واللي عليك للمورد زاد ${money.format(it.optDouble("total", 0.0))} ج (الفرق ${money.format(ex)} ج نسبة المخزن، محسوبة فوق)" else "البضاعة زادت، واللي عليك للمورد زاد بنفس المبلغ")) }
         backs.forEach { val ex = it.optDouble("extra", 0.0); moves.add(Triple("↩️ مرتجع لـ${it.optString("supplier")} · فاتورة ${it.optString("no")}", money.format(it.optDouble("total", 0.0)) + " ج",
-            if (Math.abs(ex) >= 0.01) "البضاعة نقصت ${money.format(it.optDouble("items", 0.0))} ج، واللي عليك للمورد نقص ${money.format(it.optDouble("total", 0.0))} ج (الفرق ${money.format(ex)} ج إضافة، محسوبة فوق)" else "البضاعة نقصت، واللي عليك للمورد نقص بنفس المبلغ")) }
+            if (Math.abs(ex) >= 0.01) "البضاعة نقصت ${money.format(it.optDouble("items", 0.0))} ج، واللي عليك للمورد نقص ${money.format(it.optDouble("total", 0.0))} ج (الفرق ${money.format(ex)} ج نسبة المخزن، محسوبة فوق)" else "البضاعة نقصت، واللي عليك للمورد نقص بنفس المبلغ")) }
         cliV.groupBy { it.optString("name") }.forEach { (n, l) ->
             val v = l.sumOf { it.optDouble("out", 0.0) - it.optDouble("inn", 0.0) }
             if (v >= 1) moves.add(Triple("🤝 صرفت لحساب $n", money.format(v) + " ج", "الخزنة نقصت، وحسابه عندك اتحرك بنفس المبلغ (${l.size} سند)"))
