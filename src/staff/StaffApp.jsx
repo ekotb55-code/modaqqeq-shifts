@@ -216,9 +216,9 @@ export default function StaffApp({ profile }) {
         <BranchChooser shops={shops} onPick={setShopSel} onNew={isAdmin ? newShop : null} />
       ) : (
         <>
-          {tab === 'review' && <Review key={effSel} profile={profile} shops={viewShops} />}
+          {tab === 'review' && <Review key={effSel} profile={profile} shops={viewShops} allShops={shops} />}
           {tab === 'safes' && <Safes key={effSel} shops={viewShops} />}
-          {tab === 'reps' && canReview && <Reps />}
+          {tab === 'reps' && canReview && <Reps shops={shops} />}
           {tab === 'reports' && <Reports key={effSel} profile={profile} shops={viewShops} />}
           {tab === 'ledger' && <Ledger key={effSel} profile={profile} shops={viewShops} canReview={canReview} />}
           {tab === 'wallet' && <WalletTransfers key={effSel} profile={profile} shops={viewShops} />}

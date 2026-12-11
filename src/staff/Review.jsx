@@ -1,4 +1,6 @@
 import RepDebtsCard from '../RepDebtsCard.jsx';
+import { TruckCard, dayTxt, timeTxt } from './Reps.jsx';
+import { shopOfClosing, useTrucks } from '../trucks.js';
 import { WalletSmsReview, useShiftWalletSms } from '../walletSms.jsx';
 import { useTour } from '../Tour.jsx';
 import { STAFF_DETAIL, STAFF_REVIEWING } from '../tours.js';
@@ -67,7 +69,12 @@ export function useShopShifts(shops, statuses) {
   return list;
 }
 
-export default function Review({ profile, shops }) {
+export default function Review({ profile, shops, allShops }) {
+  // تسليمات العربيات (التحميل والتفريغ) بتظهر جوه فرعها، بمطابقة لينك برنامج البيع
+  const canTrucks = ['admin', 'support', 'accountant', 'reviewer'].includes(profile?.role);
+  const trucks = useTrucks(canTrucks && shops.length > 0);
+  const shopTrucks = (trucks.st?.closings || []).filter((c) => c.status === 'مستني').map((c) => ({ c, shop: shopOfClosing(c, allShops || shops).shop }))
+    .filter((x) => x.shop && shops.some((s) => s.id === x.shop.id));
   const pending = useShopShifts(shops, ['open', 'submitted', 'reviewing', 'reopened', 'disputed']);
   const [selId, setSelId] = useState(() => { try { const v = sessionStorage.getItem('mdq-open-shift'); sessionStorage.removeItem('mdq-open-shift'); return v; } catch { return null; } });
   useEffect(() => {
@@ -81,6 +88,7 @@ export default function Review({ profile, shops }) {
     return [...pending].sort((a, b) => rank[a.status] - rank[b.status] || (toDate(a.submittedAt || a.openedAt) - toDate(b.submittedAt || b.openedAt)));
   }, [pending]);
   const sel = sorted.find((s) => s.id === selId) || null;
+  const selTruck = shopTrucks.find((x) => 'truck:' + x.c.id === selId) || null;
   useEnsureShiftNos(sorted);
 
   return (
@@ -88,9 +96,9 @@ export default function Review({ profile, shops }) {
       <div className="row">
         <aside className="side" style={{ flex: '1 1 300px', maxWidth: 420 }} data-tour="queue">
           {['admin', 'support', 'accountant', 'reviewer'].includes(profile?.role) && <ReceiveGapsCard shops={shops} profile={profile} />}
-          <h2 style={{ fontSize: 18, fontWeight: 700 }}>الورديات <span className="muted" style={{ fontWeight: 500 }}>· {sorted.length}</span></h2>
+          <h2 style={{ fontSize: 18, fontWeight: 700 }}>الورديات <span className="muted" style={{ fontWeight: 500 }}>· {sorted.length + shopTrucks.length}</span></h2>
           {shops.length === 0 && <div className="card empty">لسه مفيش محلات مربوطة بحسابك</div>}
-          {shops.length > 0 && sorted.length === 0 && <div className="card empty">مفيش ورديات مستنية مراجعة</div>}
+          {shops.length > 0 && sorted.length === 0 && shopTrucks.length === 0 && <div className="card empty">مفيش ورديات مستنية مراجعة</div>}
           {sorted.map((s) => {
             const late = s.status === 'submitted' && minutesBetween(s.submittedAt, new Date()) > 60;
             const st = late ? { label: `متأخرة ${durationStr(s.submittedAt)}`, cls: 'bad' } : STATUS[s.status] || STATUS.submitted;
@@ -102,9 +110,17 @@ export default function Review({ profile, shops }) {
               </button>
             );
           })}
+          {shopTrucks.map(({ c, shop }) => (
+            <button key={c.id} type="button" className={'q-item' + (selId === 'truck:' + c.id ? ' on' : '')} onClick={() => setSelId('truck:' + c.id)}>
+              <span className="spread"><strong>{shop.name}</strong><span className="badge warn">🚚 عربية · جديدة</span></span>
+              <span className="small muted">{c.driver} · {c.truck} · سلّم {timeTxt(c.t)}</span>
+              <span className="tiny muted">{dayTxt(c.date)}</span>
+            </button>
+          ))}
+          {trucks.err && canTrucks && <div className="tiny muted">العربيات: {trucks.err}</div>}
         </aside>
         <div className="grow">
-          {sel ? <ShiftDetail key={sel.id} shift={sel} shop={shops.find((x) => x.id === sel.shopId)} profile={profile} canReview /> : <div className="card empty" style={{ minHeight: 300, justifyContent: 'center' }}>اختار وردية من القايمة علشان تراجعها</div>}
+          {selTruck ? <div className="stack"><TruckCard key={selTruck.c.id} c={selTruck.c} busy={trucks.busy} run={trucks.run} shops={allShops || shops} /><span className="tiny muted">تسليم عربية من تطبيق التحميل والتفريغ. بعد التأكيد الوردية بتختفي من هنا، وأي عجز بيتسجل على السواق.</span></div> : sel ? <ShiftDetail key={sel.id} shift={sel} shop={shops.find((x) => x.id === sel.shopId)} profile={profile} canReview /> : <div className="card empty" style={{ minHeight: 300, justifyContent: 'center' }}>اختار وردية من القايمة علشان تراجعها</div>}
         </div>
       </div>
     </div>
