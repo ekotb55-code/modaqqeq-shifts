@@ -1,14 +1,12 @@
-import { useState } from 'react';
-import { useToast } from '../ui.jsx';
+import { useEffect, useState } from 'react';
+import { PhotoView, useToast } from '../ui.jsx';
 import { fmt, num } from '../lib';
 import { logAct } from '../activity.js';
-import { shopOfClosing, useTrucks } from '../trucks.js';
+import { dayTxt, luImg, shopOfClosing, timeTxt, useTrucks } from '../trucks.js';
 
 // «المناديب»: كل تسليمات العربيات في مكان واحد (تطبيق التحميل والتفريغ).
 // المندوب بيسلّم من تطبيقه، والتسليم بيظهر هنا وكمان جوه فرعه في «الورديات» (بمطابقة لينك برنامج البيع).
 // المحاسب يكتب مبيعات العربية من السيستم ويأكّد، وأي عجز بيتسجل باسم المندوب.
-export const dayTxt = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${+m[3]}/${+m[2]}` : d || ''; };
-export const timeTxt = (t) => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})/); if (!m) return t || ''; const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'ص' : 'م'}`; };
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
 function DiffBadge({ d }) {
@@ -26,17 +24,40 @@ function ShopTag({ c, shops }) {
     : <span className="badge warn" title={m.why}>⚠️ {m.why}</span>;
 }
 
-// كارت تسليم عربية مستني مراجعة: المحاسب يكتب المبيعات ويأكّد
+// صورة عملية (إيصال أو تحويل) من درايف سكريبت التحميل والتفريغ
+function OpPhoto({ id, onOpen }) {
+  const [src, setSrc] = useState('');
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    luImg(id).then((d) => alive && setSrc(d)).catch(() => alive && setErr(true));
+    return () => { alive = false; };
+  }, [id]);
+  if (err) return <span className="tiny muted">الصورة ما اتحملتش</span>;
+  if (!src) return <span className="truck-thumb ph" aria-label="بتحمّل الصورة" />;
+  return <button type="button" className="truck-thumb" onClick={() => onOpen(src)}><img src={src} alt="صورة العملية" /></button>;
+}
+
+const OP = {
+  'مصروف': { cls: 'out', label: 'مصروف', sign: '-' },
+  'استلام': { cls: 'in', label: 'إيراد', sign: '+' },
+  'تحويل': { cls: 'wal', label: 'تحويل محفظة', sign: '+' },
+};
+
+// وردية عربية بنفس تقسيمة وردية الكاشير: الاستلام والعمليات بصورها، التسليم، وبعدها المبيعات والنتيجة
 export function TruckCard({ c, busy, run, shops }) {
   const toast = useToast();
   const [sys, setSys] = useState('');
+  const [photo, setPhoto] = useState('');
+  const lines = [...(c.lines || [])].sort((x, y) => String(x.t || '').localeCompare(String(y.t || '')));
+  const tr = c.tr || 0;
+  const wal = {};
+  lines.filter((x) => x.kind === 'تحويل').forEach((x) => { const k = x.wallet || x.type; wal[k] = wal[k] || { l: x.type, amt: 0, n: 0 }; wal[k].amt = r3(wal[k].amt + num(x.amt)); wal[k].n += 1; });
   const k = (() => {
     if (String(sys).trim() === '') return { exp: null, diff: null };
-    const exp = r3(c.cashIn + num(sys) - c.exp);
+    const exp = r3(c.cashIn + num(sys) - c.exp - tr);
     return { exp, diff: r3(c.cashOut - exp) };
   })();
-  const rec = (c.lines || []).filter((x) => x.kind === 'استلام');
-  const ex = (c.lines || []).filter((x) => x.kind === 'مصروف');
   const confirm = async () => {
     if (String(sys).trim() === '') { toast('اكتب مبيعات العربية من السيستم الأول', 'err'); return; }
     const ok = await run('a_ok', { id: c.id, sys: num(sys) }, (m) => toast(m, 'err'));
@@ -47,40 +68,69 @@ export function TruckCard({ c, busy, run, shops }) {
     }
   };
   return (
-    <section className="card rep-card">
-      <div className="spread">
-        <div className="stack" style={{ gap: 0 }}><strong style={{ fontSize: 20 }}>🚚 {c.driver}</strong><span className="tiny muted">{c.truck} · {dayTxt(c.date)} · {timeTxt(c.t)}</span></div>
-        <span className="badge warn">مستني</span>
-      </div>
-      {shops && <div><ShopTag c={c} shops={shops} /></div>}
-      <div className="rep-nums">
-        <div><span className="tiny muted">استلم</span><strong>{fmt(c.cashIn)}</strong></div>
-        <div><span className="tiny muted">مصروفات</span><strong>{fmt(c.exp)}</strong></div>
-        <div><span className="tiny muted">سلّم</span><strong>{fmt(c.cashOut)}</strong></div>
-      </div>
-      {(rec.length > 0 || ex.length > 0) && (
-        <details>
-          <summary className="small" style={{ cursor: 'pointer', fontWeight: 700 }}>التفاصيل ({rec.length + ex.length})</summary>
-          <div className="stack" style={{ gap: 4, marginTop: 6 }}>
-            {rec.map((x, i) => <div key={'r' + i} className="spread small"><span>استلام · {x.type}{x.note ? ` · ${x.note}` : ''}</span><strong>{fmt(x.amt)}</strong></div>)}
-            {ex.map((x, i) => <div key={'e' + i} className="spread small"><span>مصروف · {x.type}{x.note ? ` · ${x.note}` : ''}</span><strong>{fmt(x.amt)}</strong></div>)}
+    <div className="stack truck-shift">
+      <section className="card rep-card">
+        <div className="spread">
+          <div className="stack" style={{ gap: 0 }}>
+            <strong style={{ fontSize: 22 }}>🚚 {c.driver}</strong>
+            <span className="small muted">{c.truck} · {dayTxt(c.date)}{c.startT ? ` · من ${timeTxt(c.startT)}` : ''} لـ {timeTxt(c.t)}</span>
           </div>
-        </details>
-      )}
-      <label className="field">
-        <span className="small" style={{ fontWeight: 700 }}>مبيعات العربية من السيستم</span>
-        <input className="input" inputMode="decimal" value={sys} onChange={(e) => setSys(e.target.value)} placeholder="اكتب المبيعات" />
-      </label>
-      <div className="spread small"><span>المفروض يسلّم</span><strong>{k.exp == null ? '—' : `${fmt(k.exp)} ج`}</strong></div>
-      <div className="spread small"><span>الفرق</span><DiffBadge d={k.diff} /></div>
-      <button type="button" className="btn full" disabled={busy} onClick={confirm}>تأكيد التسليم</button>
-    </section>
+          <span className="badge warn">مستني مراجعة</span>
+        </div>
+        {shops && <div><ShopTag c={c} shops={shops} /></div>}
+      </section>
+
+      <section className="card">
+        <h2 className="h2">الاستلام والعمليات <span className="muted" style={{ fontWeight: 500 }}>· {lines.length}</span></h2>
+        {lines.length === 0 ? <div className="empty">مفيش عمليات اتسجلت في اليوم ده</div> : (
+          <div className="truck-ops">
+            {lines.map((x, i) => {
+              const o = OP[x.kind] || { cls: '', label: x.kind, sign: '' };
+              return (
+                <div key={x.id || i} className="truck-op">
+                  <span className={'truck-dot ' + o.cls} />
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <strong>{x.type}</strong>
+                    <span className="tiny muted" style={{ display: 'block' }}>{o.label}{x.t ? ` · ${timeTxt(x.t)}` : ''}{x.note ? ` · ${x.note}` : ''}</span>
+                  </div>
+                  {x.img ? <OpPhoto id={x.img} onOpen={setPhoto} /> : x.kind === 'تحويل' ? <span className="badge bad">مفيش صورة</span> : null}
+                  <strong className={'truck-amt ' + o.cls}>{o.sign}{fmt(x.amt)} ج</strong>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h2 className="h2">التسليم</h2>
+        <div className="rep-nums truck-nums">
+          <div><span className="tiny muted">إيرادات</span><strong>{fmt(c.cashIn)}</strong></div>
+          <div><span className="tiny muted">مصروفات</span><strong>{fmt(c.exp)}</strong></div>
+          {Object.values(wal).map((w) => <div key={w.l} className="wal"><span className="tiny muted">{w.l} · {w.n} تحويل</span><strong>{fmt(w.amt)}</strong></div>)}
+          <div className="cash"><span className="tiny muted">سلّم كاش</span><strong>{fmt(c.cashOut)}</strong></div>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2 className="h2">المراجعة</h2>
+        <label className="field">
+          <span className="small" style={{ fontWeight: 700 }}>مبيعات العربية من السيستم</span>
+          <input className="input" inputMode="decimal" value={sys} onChange={(e) => setSys(e.target.value)} placeholder="اكتب المبيعات" />
+        </label>
+        <span className="tiny muted">الكاش المفروض = الإيرادات + المبيعات − المصروفات{tr ? ' − التحويلات' : ''}</span>
+        <div className="spread small"><span>المفروض يسلّم كاش</span><strong>{k.exp == null ? '—' : `${fmt(k.exp)} ج`}</strong></div>
+        <div className="spread small"><span>النتيجة</span><DiffBadge d={k.diff} /></div>
+        <button type="button" className="btn full" disabled={busy} onClick={confirm}>تأكيد التسليم</button>
+      </section>
+      {photo && <PhotoView src={photo} onClose={() => setPhoto('')} />}
+    </div>
   );
 }
 
 export default function Reps({ shops }) {
   const toast = useToast();
-  const { st, err, busy, load, run } = useTrucks(true, 30000);
+  const { st, err, busy, load, run } = useTrucks(true, 30000, shops);
 
   if (!st) {
     return (
@@ -107,7 +157,7 @@ export default function Reps({ shops }) {
 
       <h2 className="h2" style={{ marginTop: 8 }}>مستني مراجعة {pend.length ? <span className="badge warn">{pend.length}</span> : null}</h2>
       {pend.length === 0 && <section className="card"><div className="empty">مفيش تسليمات مستنية</div></section>}
-      <div className="reps-grid">
+      <div className="stack">
         {pend.map((c) => <TruckCard key={c.id} c={c} busy={busy} run={run} shops={shops} />)}
       </div>
 

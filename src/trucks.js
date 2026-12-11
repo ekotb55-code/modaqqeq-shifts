@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { auth } from './firebase';
+import { WALLETS } from './lib';
+
+const WALLET_LABEL = Object.fromEntries(WALLETS.map((w) => [w.key, w.label]));
 
 // تسليم العربيات (تطبيق «مدقق • التحميل والتفريغ»): البيانات على سكريبت جوجل لوحده،
 // والسكريبت بيتأكد إنك محاسب من حسابك هنا.
 export const LU_API = 'https://script.google.com/macros/s/AKfycbzAiM8070GNCmLGOMYDeCHdf-cCMMFFJ3GIjpzznb5znOyWwAHlYZF1eRpqpju9-RoY/exec';
 
 export async function luApi(action, data) {
+  return (await luRaw(action, data)).state;
+}
+async function luRaw(action, data) {
   const idToken = await auth.currentUser?.getIdToken();
   if (!idToken) throw new Error('انتهت الجلسة - ادخل تاني');
   let r;
@@ -14,7 +20,34 @@ export async function luApi(action, data) {
   let j = null;
   try { j = await r.json(); } catch { throw new Error('سيرفر العربيات ما ردّش صح - حاول تاني كمان شوية'); }
   if (!j.ok) throw new Error(j.err || 'حصلت مشكلة');
-  return j.state;
+  return j;
+}
+
+// صور العمليات (إيصالات وتحويلات) محفوظة على درايف سكريبت التحميل والتفريغ
+const IMGS = new Map();
+export function luImg(id) {
+  if (!id) return Promise.resolve('');
+  if (!IMGS.has(id)) IMGS.set(id, luRaw('img', { id }).then((j) => j.img || '').catch((e) => { IMGS.delete(id); throw e; }));
+  return IMGS.get(id);
+}
+
+// «المحافظ المفعّلة للمحل» بتتبعت لسكريبت التحميل والتفريغ، والمندوب بيشوفها في «تحويل محفظة»
+function walletsPayload(shops) {
+  const out = [];
+  (shops || []).forEach((s) => {
+    const k = posKey(s.posUrl);
+    if (!k) return;
+    out.push({ posKey: k, wallets: (s.wallets || []).map((w) => ({ k: w, l: WALLET_LABEL[w] || w })) });
+  });
+  return out.sort((a, b) => a.posKey.localeCompare(b.posKey));
+}
+async function syncWallets(shops) {
+  const list = walletsPayload(shops);
+  if (!list.length) return;
+  const sig = JSON.stringify(list);
+  try { if (sessionStorage.getItem('mdq-lu-wsync') === sig) return; } catch { /* ignore */ }
+  await luApi('a_wallets', { shops: list });
+  try { sessionStorage.setItem('mdq-lu-wsync', sig); } catch { /* ignore */ }
 }
 
 // مفتاح الفرع من «لينك برنامج البيع»: اسم الموقع + اسم المحل، من غير https ولا login ولا /pos
@@ -43,7 +76,7 @@ export function shopOfClosing(c, allShops) {
 }
 
 // حالة التحميل والتفريغ (التسليمات والعجز) - بتتحدث كل دقيقة والصفحة مفتوحة
-export function useTrucks(enabled = true, every = 60000) {
+export function useTrucks(enabled = true, every = 60000, shops = null) {
   const [st, setSt] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,6 +91,13 @@ export function useTrucks(enabled = true, every = 60000) {
     const t = setInterval(() => { if (!busyRef.current && !document.hidden) load(true); }, every);
     return () => clearInterval(t);
   }, [enabled, every, load]);
+  // المحافظ: أول ما الشاشة تفتح، وكل ما إعدادات المحلات تتغير
+  const wsig = shops ? JSON.stringify(walletsPayload(shops)) : '';
+  useEffect(() => {
+    if (!enabled || !shops) return;
+    syncWallets(shops).catch(() => { /* هنحاول تاني المرة الجاية */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, wsig]);
   // بيرجّع true لو العملية نجحت
   const run = useCallback(async (action, data, onErr) => {
     if (busyRef.current) return false;
@@ -68,3 +108,6 @@ export function useTrucks(enabled = true, every = 60000) {
   }, []);
   return { st, err, busy, load, run };
 }
+
+export const dayTxt = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${+m[3]}/${+m[2]}` : d || ''; };
+export const timeTxt = (t) => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})/); if (!m) return t || ''; const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'ص' : 'م'}`; };

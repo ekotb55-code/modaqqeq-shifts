@@ -1,6 +1,6 @@
 import RepDebtsCard from '../RepDebtsCard.jsx';
-import { TruckCard, dayTxt, timeTxt } from './Reps.jsx';
-import { shopOfClosing, useTrucks } from '../trucks.js';
+import { TruckCard } from './Reps.jsx';
+import { dayTxt, shopOfClosing, timeTxt, useTrucks } from '../trucks.js';
 import { WalletSmsReview, useShiftWalletSms } from '../walletSms.jsx';
 import { useTour } from '../Tour.jsx';
 import { STAFF_DETAIL, STAFF_REVIEWING } from '../tours.js';
@@ -72,7 +72,7 @@ export function useShopShifts(shops, statuses) {
 export default function Review({ profile, shops, allShops }) {
   // تسليمات العربيات (التحميل والتفريغ) بتظهر جوه فرعها، بمطابقة لينك برنامج البيع
   const canTrucks = ['admin', 'support', 'accountant', 'reviewer'].includes(profile?.role);
-  const trucks = useTrucks(canTrucks && shops.length > 0);
+  const trucks = useTrucks(canTrucks && shops.length > 0, 60000, allShops || shops);
   const shopTrucks = (trucks.st?.closings || []).filter((c) => c.status === 'مستني').map((c) => ({ c, shop: shopOfClosing(c, allShops || shops).shop }))
     .filter((x) => x.shop && shops.some((s) => s.id === x.shop.id));
   const pending = useShopShifts(shops, ['open', 'submitted', 'reviewing', 'reopened', 'disputed']);
@@ -120,7 +120,7 @@ export default function Review({ profile, shops, allShops }) {
           {trucks.err && canTrucks && <div className="tiny muted">العربيات: {trucks.err}</div>}
         </aside>
         <div className="grow">
-          {selTruck ? <div className="stack"><TruckCard key={selTruck.c.id} c={selTruck.c} busy={trucks.busy} run={trucks.run} shops={allShops || shops} /><span className="tiny muted">تسليم عربية من تطبيق التحميل والتفريغ. بعد التأكيد الوردية بتختفي من هنا، وأي عجز بيتسجل على السواق.</span></div> : sel ? <ShiftDetail key={sel.id} shift={sel} shop={shops.find((x) => x.id === sel.shopId)} profile={profile} canReview /> : <div className="card empty" style={{ minHeight: 300, justifyContent: 'center' }}>اختار وردية من القايمة علشان تراجعها</div>}
+          {selTruck ? <div className="stack"><TruckCard key={selTruck.c.id} c={selTruck.c} busy={trucks.busy} run={trucks.run} shops={allShops || shops} /><span className="tiny muted">وردية عربية من تطبيق التحميل والتفريغ. بعد التأكيد بتختفي من هنا، وأي عجز بيتسجل على السواق.</span></div> : sel ? <ShiftDetail key={sel.id} shift={sel} shop={shops.find((x) => x.id === sel.shopId)} profile={profile} canReview /> : <div className="card empty" style={{ minHeight: 300, justifyContent: 'center' }}>اختار وردية من القايمة علشان تراجعها</div>}
         </div>
       </div>
     </div>

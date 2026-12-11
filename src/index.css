@@ -878,3 +878,21 @@ body.net-bad .topbar { background: #FFF4E0; }
 .share-sheet button, .share-sheet .no-print, .share-sheet .zoom-ctl, .share-sheet .pos-link, .share-sheet [data-share-hide] { display: none !important; }
 .share-sheet .zoom-frame { height: 420px !important; }
 .alert.info { background: var(--blue-soft); }
+
+/* وردية عربية (التحميل والتفريغ) بنفس تقسيمة وردية الكاشير */
+.truck-shift { gap: 14px; }
+.truck-ops { display: flex; flex-direction: column; }
+.truck-op { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px dashed var(--line, rgba(0,0,0,.1)); }
+.truck-op:last-child { border-bottom: 0; }
+.truck-dot { width: 14px; height: 14px; border-radius: 50%; flex: none; background: var(--muted); }
+.truck-dot.out { background: var(--orange, #FF7B1C); }
+.truck-dot.in { background: var(--lime, #B9F20D); }
+.truck-dot.wal { background: var(--violet, #A57DFF); }
+.truck-amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.truck-amt.out { color: #B42318; }
+.truck-thumb { width: 52px; height: 52px; border-radius: 12px; overflow: hidden; border: 0; padding: 0; background: var(--bg); cursor: zoom-in; flex: none; display: block; }
+.truck-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.truck-thumb.ph { opacity: .6; }
+.truck-nums { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.truck-nums .wal { background: color-mix(in srgb, var(--violet, #A57DFF) 18%, var(--bg)); }
+.truck-nums .cash { background: color-mix(in srgb, var(--lime, #B9F20D) 30%, var(--bg)); }
