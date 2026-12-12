@@ -488,8 +488,16 @@ export function flows(e, shop) {
 
 const r2 = (v) => Math.round(v * 100) / 100;
 
+// قاعدة نسبة المكن (13 ديسمبر 2026):
+// 1 = القديمة: النسبة بتتحسب لما رصيد المكنة يزيد ولما ينقص.
+// 2 = الجديدة: النسبة بتتحسب لما الرصيد يزيد بس (اتدفع على المكنة)، ولما ينقص مفيش نسبة.
+// أي وردية اتقفلت قبل التعديل (ليها closedAt ومن غير feeRule) فاضلة على 1 حتى لو اتفتحت للمراجعة تاني.
+// التقفيل بيثبّت القاعدة على الوردية (feeRule) علشان ماتتغيرش بعدين.
+export const feeRuleOf = (shift) => (shift?.feeRule === 1 || shift?.feeRule === 2 ? shift.feeRule : shift?.closedAt ? 1 : 2);
+
 // Full shift computation. `sales` is the POS sales number (accountant only); pass null if unknown.
 export function computeShift(shift, allEntries, shop, sales = null) {
+  const feeRule = feeRuleOf(shift);
   // A bank transfer the owner refused («مش بتاع المحل») doesn't count: the drawer must have that money.
   const entries = (allEntries || []).filter((e) => !(e.type === 'transfer' && e.smsRejected));
   const rcv = shift?.receive || {};
@@ -558,7 +566,9 @@ export function computeShift(shift, allEntries, shop, sales = null) {
     // 100 lands on the machine → the drawer is short exactly 100. Nothing is an expense for the shop.
     // Shop pays it: the invoice was 100, 98 reached the machine → fee 2 = 2% of 100 = 98 × 2 / 98.
     const onCustomer = (cfg.rateOn ?? live0?.rateOn) === 'customer';
-    const fee = sales === null || !rate || onCustomer ? 0 : r2((Math.abs(sales) * rate) / (100 - rate));
+    // رصيد المكنة نقص (فلوس طلعت منها ودخلت الدرج كاش): مفيش نسبة. الورديات المقفولة قبل التعديل فاضلة على القديم.
+    const noFeeOnOut = feeRule === 2 && sales !== null && sales < 0;
+    const fee = sales === null || !rate || onCustomer || noFeeOnOut ? 0 : r2((Math.abs(sales) * rate) / (100 - rate));
     const affects = cfg.inCash !== false;
     // Service fee (مقابل خدمة): machines like Momkn / Magic — the customer pays the bill + e.g. 8%.
     // 1000 gone from the balance means 1080 should be in the drawer.

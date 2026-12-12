@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { addDoc, collection, deleteField, doc, increment, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from '../fs.js';
 import { db } from '../firebase';
 import { Avatar, CopyBtn, Icon, Img, Modal, PhotoView, ZoomImage, useToast } from '../ui.jsx';
-import { BILL_BG, ENTRY_TYPES, LINE_DEFAULTS, walletLinesOf, FACES, SRC_LABEL, VAULT_PREFIX, WALLETS, isVaultKey, shopForRegister, computeShift, diffText, durationStr, fmt, minutesBetween, num, safeLabel, timeStr, toDate, dateStr } from '../lib';
+import { BILL_BG, ENTRY_TYPES, LINE_DEFAULTS, walletLinesOf, FACES, SRC_LABEL, VAULT_PREFIX, WALLETS, isVaultKey, shopForRegister, computeShift, feeRuleOf, diffText, durationStr, fmt, minutesBetween, num, safeLabel, timeStr, toDate, dateStr } from '../lib';
 import Statements from './Statements.jsx';
 import ForceClose from './ForceClose.jsx';
 import ShiftChat from '../ShiftChat.jsx';
@@ -309,7 +309,7 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
         vApplied[id] = d;
       });
       if (Object.keys(vInc).length) b.update(doc(db, 'shops', shift.shopId), vInc);
-      b.update(doc(db, 'shifts', shift.id), { status: 'closed', closedAt: serverTimestamp(), closedBy: profile.name, diff: sum.diff, smsFees: smsFees || {}, ...(Object.keys(vApplied).length ? { vaultApplied: vApplied } : {}), ...alertCashier });
+      b.update(doc(db, 'shifts', shift.id), { status: 'closed', closedAt: serverTimestamp(), closedBy: profile.name, diff: sum.diff, feeRule: feeRuleOf(shift), smsFees: smsFees || {}, ...(Object.keys(vApplied).length ? { vaultApplied: vApplied } : {}), ...alertCashier });
       if (sum.diff !== 0) {
         b.set(doc(db, 'ledger', shift.id), {
           shopId: shift.shopId, shiftId: shift.id, cashierUid: shift.cashierUid, cashierName: shift.cashierName, day: shift.day, month: shift.month,
