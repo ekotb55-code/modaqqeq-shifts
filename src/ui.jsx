@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { fetchPhoto } from './cloud.js';
+import { directFailed, directWorked, fetchPhoto, forgetPhoto, photoErrReason, photoForView } from './cloud.js';
 import { fmt, num } from './lib';
 
 export const IC = {
@@ -206,27 +206,60 @@ export function Modal({ title, color, icon, onClose, children, width }) {
 }
 
 // A photo may be the picture itself or a pointer to Google Drive ("fs:…"); this loads either.
+// على الشاشة: لينك Drive على طول (من غير السكريبت). جوه المشاركة (PDF/صورة) لازم data، فبنلف الورقة بـ <PhotoDataOnly>.
+const DataOnlyCtx = createContext(false);
+export const PhotoDataOnly = ({ children }) => <DataOnlyCtx.Provider value>{children}</DataOnlyCtx.Provider>;
+
+// رسالة السبب لما الصورة مش بتفتح
+export const PHOTO_ERR = {
+  offline: 'مفيش نت دلوقتي — الصورة هتفتح لما النت يرجع',
+  net: 'النت ضعيف أو اتقطع والصورة بتتحمّل — جرّب تاني',
+  quota: 'حد جوجل اليومي للطلبات خلص — الصورة هتفتح تاني لما الحد يتجدد (غالبًا بكرة)',
+  deleted: 'الصورة دي اتمسحت (الصور بتتمسح بعد شهرين)',
+  denied: 'مش مسموحلك تشوف الصورة دي، أو الدخول محتاج يتجدد — اخرج وادخل تاني',
+  missing: 'الصورة ماوصلتش كاملة — غالبًا اتصوّرت والنت فاصل ومااترفعتش',
+  server: 'السيرفر مارجّعش الصورة — جرّب تاني بعد شوية',
+};
+
 export function useImg(src) {
-  const [state, setState] = useState(() => ({ src: src && !src.startsWith('fs:') ? src : null, err: false }));
-  useEffect(() => {
-    if (!src) { setState({ src: null, err: false }); return undefined; }
-    if (!src.startsWith('fs:')) { setState({ src, err: false }); return undefined; }
-    let alive = true;
-    setState({ src: null, err: false });
-    fetchPhoto(src).then((d) => alive && setState({ src: d, err: false })).catch(() => alive && setState({ src: null, err: true }));
-    return () => { alive = false; };
+  const dataOnly = useContext(DataOnlyCtx);
+  const plain = src && !src.startsWith('fs:');
+  const [state, setState] = useState(() => ({ src: plain ? src : null, err: false, reason: '', direct: false }));
+  const [tick, setTick] = useState(0);
+  const viaData = useCallback((alive) => {
+    setState({ src: null, err: false, reason: '', direct: false });
+    fetchPhoto(src).then((d) => alive() && setState({ src: d, err: false, reason: '', direct: false }))
+      .catch((e) => alive() && setState({ src: null, err: true, reason: photoErrReason(e), direct: false }));
   }, [src]);
-  return state;
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    const ok = () => alive.current;
+    if (!src) setState({ src: null, err: false, reason: '', direct: false });
+    else if (!src.startsWith('fs:')) setState({ src, err: false, reason: '', direct: false });
+    else if (dataOnly) viaData(ok);
+    else {
+      setState({ src: null, err: false, reason: '', direct: false });
+      photoForView(src).then((v) => ok() && setState({ src: v.src, err: false, reason: '', direct: v.direct }))
+        .catch((e) => ok() && setState({ src: null, err: true, reason: photoErrReason(e), direct: false }));
+    }
+    return () => { alive.current = false; };
+  }, [src, dataOnly, tick, viaData]);
+  // لينك Drive مافتحش في <img>: نجيبها بالطريقة التانية (السكريبت)
+  const onError = useCallback(() => { if (state.direct) { directFailed(); viaData(() => alive.current); } }, [state.direct, viaData]);
+  const onLoad = useCallback(() => { if (state.direct) directWorked(); }, [state.direct]);
+  const retry = useCallback(() => { forgetPhoto(src); setTick((t) => t + 1); }, [src]);
+  return { ...state, onError, onLoad, retry, msg: state.err ? (PHOTO_ERR[state.reason] || PHOTO_ERR.server) : '' };
 }
 export function Img({ src, alt = '', ...rest }) {
-  const { src: real, err } = useImg(src);
-  if (real) return <img src={real} alt={alt} {...rest} />;
-  return <span className={'img-wait ' + (rest.className || '')} style={rest.style} title={err ? 'الصورة مش متاحة' : 'بنحمّل الصورة…'} onClick={rest.onClick}>{err ? '⚠' : ''}</span>;
+  const { src: real, err, msg, onError, onLoad } = useImg(src);
+  if (real) return <img src={real} alt={alt} referrerPolicy="no-referrer" onError={onError} onLoad={onLoad} {...rest} />;
+  return <span className={'img-wait ' + (rest.className || '')} style={rest.style} title={err ? msg : 'بنحمّل الصورة…'} onClick={rest.onClick}>{err ? '⚠' : ''}</span>;
 }
 
 // Zoomable photo: buttons, mouse wheel, double-click and drag to move around.
 export function ZoomImage({ src: rawSrc, alt = 'صورة', height = 320, big = false }) {
-  const { src, err } = useImg(rawSrc);
+  const { src, err, msg, onError, onLoad, retry } = useImg(rawSrc);
   const [z, setZ] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const drag = useRef(null);
@@ -245,15 +278,15 @@ export function ZoomImage({ src: rawSrc, alt = 'صورة', height = 320, big = f
   return (
     <div className={'zoom-frame' + (big ? ' big' : '')} style={{ height }}>
       <div ref={boxRef} className="zoom-box" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={() => set(z > 1 ? 1 : 2.5)} style={{ cursor: z > 1 ? 'grab' : 'zoom-in' }}>
-        {src ? <img src={src} alt={alt} draggable={false} style={{ transform: `translate(${pos.x}px, ${pos.y}px) scale(${z})` }} />
-          : <span className="zoom-wait">{err ? 'الصورة دي مش متاحة (ممكن تكون اتمسحت بعد شهرين، أو مفيش نت)' : 'بنحمّل الصورة…'}</span>}
+        {src ? <img src={src} alt={alt} draggable={false} referrerPolicy="no-referrer" onError={onError} onLoad={onLoad} style={{ transform: `translate(${pos.x}px, ${pos.y}px) scale(${z})` }} />
+          : <span className="zoom-wait">{err ? <>{msg}<br /><button type="button" className="zoom-retry" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); retry(); }}>حاول تاني</button></> : 'بنحمّل الصورة…'}</span>}
       </div>
-      <div className="zoom-ctl" onClick={(e) => e.stopPropagation()}>
+      {src && <div className="zoom-ctl" onClick={(e) => e.stopPropagation()}>
         <button type="button" aria-label="تكبير" onClick={() => set(z * 1.4)}>+</button>
         <span>{Math.round(z * 100)}%</span>
         <button type="button" aria-label="تصغير" onClick={() => set(z / 1.4)} disabled={z <= 1}>−</button>
         {z > 1 && <button type="button" aria-label="رجّع الحجم" onClick={() => set(1)} style={{ fontSize: 12, width: 'auto', padding: '0 8px' }}>1:1</button>}
-      </div>
+      </div>}
     </div>
   );
 }

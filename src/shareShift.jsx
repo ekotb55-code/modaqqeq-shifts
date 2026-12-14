@@ -3,7 +3,7 @@
 // الورقة بتترسم برّه الشاشة بعرض ثابت، فالملف شكله واحد من الكمبيوتر أو الموبايل.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Icon, Modal, useToast } from './ui.jsx';
+import { Icon, Modal, PhotoDataOnly, useToast } from './ui.jsx';
 import { ShiftDetail } from './staff/Review.jsx';
 import { dateStr, timeStr } from './lib';
 import { logAct } from './activity.js';
@@ -108,7 +108,7 @@ function Sheet({ shift, shop, profile, innerRef }) {
           <span className="tiny muted">اتطلع {dateStr(now)} · {timeStr(now)}{profile?.name ? ` · بواسطة ${profile.name}` : ''}</span>
         </div>
       </div>
-      <ShiftDetail shift={shift} shop={shop} profile={profile} canReview={false} shareMode />
+      <PhotoDataOnly><ShiftDetail shift={shift} shop={shop} profile={profile} canReview={false} shareMode /></PhotoDataOnly>
       <div className="share-foot">مدقق · modaqqeq.com · تقرير من تطبيق الورديات</div>
     </div>
   );
