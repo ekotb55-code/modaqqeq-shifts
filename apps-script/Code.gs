@@ -63,6 +63,7 @@ function tick() {
   try {
     sendNotifications_();
     movePhotos_(now.getTime() + 25000);
+    sharePhotosOnce_();
   } finally { lock.releaseLock(); }
 }
 
@@ -209,7 +210,30 @@ function movePhotos_(deadline) {
 
 function subFolder_(root, name) {
   const it = root.getFoldersByName(name);
-  return it.hasNext() ? it.next() : root.createFolder(name);
+  if (it.hasNext()) return it.next();
+  const f = root.createFolder(name);
+  shareLink_(f);
+  return f;
+}
+
+// ───────── عرض الصور من Drive على طول ─────────
+// فولدر الصور بيبقى «أي حد معاه اللينك يشوف» (اللينك رقم طويل محدش يقدر يخمّنه، ومش ظاهر غير جوه الوردية)،
+// فالتطبيق بيجيب الصورة من Drive مباشرة من غير ما يكلّم السكريبت = مابتصرفش من حد جوجل اليومي، وبتفتح أسرع.
+// لو جوجل رفض التشيير (إعدادات الحساب) مفيش مشكلة: التطبيق بيرجع يجيبها من السكريبت زي الأول.
+function shareLink_(folder) {
+  try { folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); return true; } catch (e) { return false; }
+}
+function sharePhotosOnce_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('PHOTOS_SHARED') === '1') return;
+  const tries = Number(props.getProperty('PHOTOS_SHARE_TRIES') || 0);
+  if (tries >= 5) return; // اترفض 5 مرات: نبطّل نحاول
+  const root = DriveApp.getFolderById(props.getProperty('FOLDER'));
+  let ok = shareLink_(root);
+  const it = root.getFolders();
+  while (it.hasNext()) ok = shareLink_(it.next()) && ok;
+  if (ok) props.setProperty('PHOTOS_SHARED', '1');
+  else props.setProperty('PHOTOS_SHARE_TRIES', String(tries + 1));
 }
 
 // كل يوم الساعة 4 الصبح: نمسح فولدرات الشهور القديمة

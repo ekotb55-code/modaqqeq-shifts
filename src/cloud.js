@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, setDoc } from './fs.js';
+import { addDoc, collection, deleteDoc, doc, getDoc, setDoc } from './fs.js';
 import { app, auth, db } from './firebase';
 
 // ───── Free "server" on Google Apps Script ─────
@@ -23,25 +23,143 @@ export function setPhoto(batch, shiftId, payload) {
 }
 
 // The image to show for a photo document: the data itself, or a pointer the <img> helpers know how to load.
+// صورة في Drive: «fs:المسار#رقم الملف» — الموبايل بيجيبها من Drive على طول من غير السكريبت (مابتصرفش من حد جوجل).
 // صورة منقولة من تسليم الوردية اللي قبل (ref): بتتجاب من مكانها الأصلي
-export const photoSrc = (shiftId, p) => (p?.data ? p.data : p?.driveId ? `fs:shifts/${shiftId}/photos/${p.id}` : p?.ref ? `fs:${p.ref}` : null);
+export const photoSrc = (shiftId, p) => (p?.data ? p.data : p?.driveId ? `fs:shifts/${shiftId}/photos/${p.id}#${p.driveId}` : p?.ref ? `fs:${p.ref}` : null);
 
+// «fs:…» → { path, driveId }
+export function parsePtr(src) {
+  const [path, driveId = ''] = String(src).slice(3).split('#');
+  return { path, driveId: /^[\w-]{10,}$/.test(driveId) ? driveId : '' };
+}
+// لينك الصورة على Drive (بيشتغل لما فولدر الصور يبقى «أي حد معاه اللينك»)
+export const driveImgUrl = (id) => `https://lh3.googleusercontent.com/d/${id}=w1600`;
+// لو Drive المباشر فشل كذا مرة ورا بعض (الفولدر مش متشيّر، أو جوجل قافله) بنبطّل نجرّبه ساعة ونروح للسكريبت على طول
+let directFails = 0;
+const directOff = () => { try { return Number(localStorage.getItem('mdq-drive-off') || 0) > Date.now(); } catch { return false; } };
+export function directFailed() {
+  directFails += 1;
+  if (directFails >= 3) { try { localStorage.setItem('mdq-drive-off', String(Date.now() + 3600000)); } catch { /* ignore */ } directFails = 0; }
+}
+export function directWorked() { directFails = 0; }
+
+// ── الصور اللي اتفتحت قبل كده بتتحفظ على الجهاز (IndexedDB): تتفتح تاني من غير نت ومن غير طلبات ──
+const IDB_MAX = 120; // آخر 120 صورة بس
+let idbP = null;
+function idb() {
+  if (!idbP) {
+    idbP = new Promise((res) => {
+      try {
+        const r = indexedDB.open('mdq-photos', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('p');
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => res(null);
+      } catch { res(null); }
+    });
+  }
+  return idbP;
+}
+async function idbGet(key) {
+  const d = await idb();
+  if (!d) return null;
+  return new Promise((res) => {
+    try {
+      const r = d.transaction('p').objectStore('p').get(key);
+      r.onsuccess = () => res(r.result?.d || null);
+      r.onerror = () => res(null);
+    } catch { res(null); }
+  });
+}
+async function idbPut(key, data) {
+  const d = await idb();
+  if (!d || !data || !String(data).startsWith('data:')) return;
+  try {
+    const st = d.transaction('p', 'readwrite').objectStore('p');
+    st.put({ d: data, at: Date.now() }, key);
+    const all = st.getAll();
+    const keys = st.getAllKeys();
+    keys.onsuccess = () => {
+      if (keys.result.length <= IDB_MAX) return;
+      const rows = keys.result.map((k, i) => [k, all.result?.[i]?.at || 0]).sort((a, b) => a[1] - b[1]);
+      rows.slice(0, rows.length - IDB_MAX).forEach(([k]) => st.delete(k));
+    };
+  } catch { /* ignore */ }
+}
+
+// سبب إن الصورة مافتحتش، بكلمة واحدة (الرسالة بالعربي في ui.jsx)
+export function photoErrReason(err) {
+  const m = String(err?.message || err || '');
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
+  if (/too many times|quota|Service invoked|Bandwidth/i.test(m)) return 'quota';
+  if (/^deleted/.test(m)) return 'deleted';
+  if (/^denied/.test(m)) return 'denied';
+  if (/^(no file|bad request)/.test(m)) return 'missing';
+  if (/Failed to fetch|NetworkError|Load failed|network|timeout|aborted/i.test(m) || err?.name === 'TypeError') return 'net';
+  return 'server';
+}
+
+const blobToData = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+// بيرجع صورة أي «fs:…» كـ data (للمشاركة PDF/صورة، وكاحتياطي لما Drive المباشر مايفتحش):
+// 1) من الجهاز  2) من Drive على طول  3) من السكريبت (بيصرف طلب من حد جوجل)
 const cache = new Map();
 export function fetchPhoto(src) {
   if (!src || !src.startsWith('fs:')) return Promise.resolve(src);
-  if (cache.has(src)) return cache.get(src);
+  const { path, driveId } = parsePtr(src);
+  if (cache.has(path)) return cache.get(path);
   const p = (async () => {
-    if (!cloudReady()) throw new Error('cloud not ready');
-    const idToken = await auth.currentUser.getIdToken();
-    const r = await fetch(CLOUD.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'img', path: src.slice(3), idToken }) });
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.error || 'failed');
-    return j.data;
+    const saved = await idbGet(path);
+    if (saved) return saved;
+    const id = driveId || (await refDriveId(path));
+    if (id && typeof id === 'object') { idbPut(path, id.data); return id.data; } // الصورة لسه في Firebase
+    if (id && !directOff()) {
+      try {
+        const r = await withTimeout(fetch(driveImgUrl(id), { mode: 'cors', credentials: 'omit' }), 30000);
+        if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) { const d = await blobToData(await r.blob()); idbPut(path, d); return d; }
+      } catch { /* نكمّل بالسكريبت */ }
+    }
+    return scriptPhoto(path);
   })();
-  cache.set(src, p);
-  p.catch(() => cache.delete(src));
+  cache.set(path, p);
+  p.catch(() => cache.delete(path));
   return p;
 }
+// الصورة من السكريبت (بيتأكد إن اللي بيتفرج مسموحله يشوف الوردية)
+async function scriptPhoto(path) {
+  if (!cloudReady()) throw new Error('cloud not ready');
+  if (!auth.currentUser) throw new Error('denied login');
+  const idToken = await auth.currentUser.getIdToken();
+  const r = await withTimeout(fetch(CLOUD.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'img', path, idToken }) }), 60000);
+  let j;
+  try { j = await r.json(); } catch { throw new Error('server ' + r.status); }
+  if (!j.ok) throw new Error(j.error || 'failed');
+  idbPut(path, j.data);
+  return j.data;
+}
+// صورة منقولة من الوردية اللي قبل: بنقرا مكانها الأصلي من Firebase علشان نعرف رقمها في Drive
+async function refDriveId(path) {
+  try {
+    const s = await getDoc(doc(db, path));
+    const p = s.exists() ? s.data() : null;
+    if (p?.data) return { data: p.data };
+    return p?.driveId || '';
+  } catch { return ''; }
+}
+
+// للعرض على الشاشة: لينك يتحط في <img> على طول لو نعرفه، أو data
+// mode: 'direct' = لينك Drive (لو فشل في <img> نرجع لـ fetchPhoto)
+export async function photoForView(src) {
+  if (!src || !src.startsWith('fs:')) return { src, direct: false };
+  const { path, driveId } = parsePtr(src);
+  const saved = await idbGet(path);
+  if (saved) return { src: saved, direct: false };
+  const id = driveId || (await refDriveId(path));
+  if (id && typeof id === 'object') return { src: id.data, direct: false };
+  if (id && !directOff()) return { src: driveImgUrl(id), direct: true };
+  return { src: await fetchPhoto(src), direct: false };
+}
+export function forgetPhoto(src) { if (src?.startsWith('fs:')) cache.delete(parsePtr(src).path); }
 
 // ── notifications ──
 // to: 'staff' (accountants of the shop) or 'cashier' (toUid).
