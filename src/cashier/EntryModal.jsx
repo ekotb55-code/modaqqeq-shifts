@@ -25,7 +25,7 @@ export function SafePick({ safes, value, onPick, balances, exclude }) {
   return (
     <div className="chips">
       {safes.filter((x) => x.key !== exclude).map((x) => {
-        const b = balances?.[x.key];
+        const b = x.kind === 'vault' ? null : balances?.[x.key]; // الخزن المضافة: الكاشير مايشوفش رصيدها
         return (
           <button key={x.key} type="button" className={'chip' + (value === x.key ? ' on' : '')} onClick={() => onPick(x.key)} style={{ height: 'auto', minHeight: 46, padding: '6px 16px', display: 'inline-flex', flexDirection: 'column', alignItems: 'center', lineHeight: 1.35 }}>
             <span>{x.label}</span>
@@ -70,6 +70,8 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
   const allSafes = shopSafes(shop).filter((x) => !(x.kind === 'wallet' && x.mode === 'owner'));
   const cashSafes = allSafes.filter((x) => x.kind === 'cash');
   const machineSafes = allSafes.filter((x) => x.kind === 'machine');
+  // الخزن المضافة (زي «خزنة البيت»): الكاشير بيحوّل لها بس، مايطلّعش منها
+  const fromSafes = allSafes.filter((x) => x.kind !== 'vault');
   // Machines by name (the rep is per machine, not per account) and what the shop owes each rep.
   // شحن الرصيد والسداد: المكن اللي «بتستقبل رصيد من مندوب» بس
   const repSafes = machineSafes.filter((x) => repTopupOf(x.m));
@@ -249,7 +251,7 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
       {type === 'liquidate' && (
         <div className="stack">
           <span className="small muted">الفلوس طالعة من أنهي خزنة؟</span>
-          <SafePick safes={allSafes} value={src} onPick={(k) => { setSrc(k); if (k === liqTo) setLiqTo(''); }} balances={balances} />
+          <SafePick safes={fromSafes} value={src} onPick={(k) => { setSrc(k); if (k === liqTo) setLiqTo(''); }} balances={balances} />
         </div>
       )}
       {type === 'liquidate' && (

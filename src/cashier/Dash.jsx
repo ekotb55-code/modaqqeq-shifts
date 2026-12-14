@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { collection, doc, onSnapshot, serverTimestamp, writeBatch } from '../fs.js';
 import { db } from '../firebase';
 import { Avatar, Icon, Img, Modal, NetMeter, PhotoView, WALLET_LOOK, WalletMark, useToast } from '../ui.jsx';
-import { ENTRY_TYPES, SRC_LABEL, WALLETS, durationStr, firstName, fmt, liveBalances, machineTotals, num, repTopupOf, walletModeOf, registersOf, safeLabel, shopSafes, timeStr, entrySign } from '../lib';
+import { ENTRY_TYPES, SRC_LABEL, WALLETS, cashierBalances, durationStr, firstName, fmt, liveBalances, machineTotals, num, repTopupOf, walletModeOf, registersOf, safeLabel, shopSafes, timeStr, entrySign } from '../lib';
 import { Incoming, SendModal } from './Transfers.jsx';
 import EntryModal from './EntryModal.jsx';
 import { logAct } from '../activity.js';
@@ -65,7 +65,7 @@ export default function Dash({ shop, shift, entries, deleted = [], incoming = []
   ), [shift.id]);
 
   const sum = (f) => entries.filter(f).reduce((a, e) => a + num(e.amount), 0);
-  const balances = liveBalances(shift, entries, shop);
+  const balances = cashierBalances(liveBalances(shift, entries, shop));
   const byType = (t) => entries.filter((e) => e.type === t);
   const subOf = (arr) => (arr.length ? `${arr.length} عمليات · ${fmt(arr.reduce((a, e) => a + num(e.amount), 0))} ج` : 'لسه مفيش النهارده');
   const out = (src) => sum((e) => (['expense', 'topup', 'withdraw', 'xfer_out', 'repPay'].includes(e.type) || (e.type === 'liquidate' && e.to !== 'drawer' && e.to !== 'side')) && e.src === src);
@@ -196,10 +196,10 @@ export default function Dash({ shop, shift, entries, deleted = [], incoming = []
         </section>
       </div>
 
-      {shopSafes(shop).some((x) => x.key !== 'drawer') && <section className="card" data-tour="safes">
+      {shopSafes(shop).some((x) => x.key !== 'drawer' && x.kind !== 'vault') && <section className="card" data-tour="safes">
         <div className="spread"><h2 style={{ fontSize: 17, fontWeight: 700 }}>أرصدة الخزن دلوقتي</h2><span className="tiny muted">بتتحدث مع كل عملية</span></div>
         <div className="safes-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: 10 }}>
-          {shopSafes(shop).filter((x) => x.key !== 'drawer').flatMap((x) => {
+          {shopSafes(shop).filter((x) => x.key !== 'drawer' && x.kind !== 'vault').flatMap((x) => {
             const card = (
               x.kind === 'wallet' ? (
                 <div key={x.key} style={{ background: WALLET_LOOK[x.key]?.bg || x.color, color: '#fff', borderRadius: 20, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
