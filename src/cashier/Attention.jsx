@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, Modal, useToast } from '../ui.jsx';
-import { ENTRY_TYPES, SRC_LABEL, dateStr, fmt, liveBalances, safeLabel, shopForRegister, timeStr, entrySign } from '../lib';
+import { ENTRY_TYPES, SRC_LABEL, cashierBalances, dateStr, fmt, liveBalances, safeLabel, shopForRegister, timeStr, entrySign } from '../lib';
 import ShiftChat from '../ShiftChat.jsx';
 import EntryModal from './EntryModal.jsx';
 import { DeleteModal, entryTitle } from './Dash.jsx';
@@ -58,7 +58,7 @@ export function AttentionModal({ shift: initial, shop: fullShop, profile, onClos
       (q) => setEntries(q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((e) => !e.deleted)), () => {});
   }, [initial.id, editing]);
   const shop = shopForRegister(fullShop, shift.register);
-  const balances = liveBalances(shift, entries, shop);
+  const balances = cashierBalances(liveBalances(shift, entries, shop));
 
   const finish = async () => {
     try {

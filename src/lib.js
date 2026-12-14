@@ -687,6 +687,9 @@ export function liveBalances(shift, entries, shop) {
   return out;
 }
 
+// للكاشير: الخزن الرئيسية المضافة (زي «خزنة البيت») بيحوّل لها بس — مايشوفش رصيدها ومايطلّعش منها فلوس.
+export const cashierBalances = (balances) => Object.fromEntries(Object.entries(balances || {}).filter(([k]) => !isVaultKey(k)));
+
 export const diffText = (d) => (d === null ? '—' : d < 0 ? `عجز ${fmt(-d)} ج` : d > 0 ? `زيادة ${fmt(d)} ج` : 'مضبوط');
 // للكاشير: الزيادة بتتقال من غير رقمها
 export const cashierDiffText = (d) => (d !== null && d > 0 ? 'عندك زيادة' : diffText(d));
