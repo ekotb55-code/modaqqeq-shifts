@@ -86,6 +86,35 @@ object Popup {
         }
     }
 
+    // الكاشير حذف صنف من فاتورة بيع (تقرير «الأصناف المحذوفة»): شباك أحمر، و«افتح المحذوفات» بيفتح الصفحة
+    fun removed(c: Context, title: String, line: String, hint: String) {
+        val app = c.applicationContext
+        if (!Settings.canDrawOverlays(app)) { notifyRemoved(app, title, listOf(line, hint).filter { it.isNotBlank() }.joinToString("\n")); return }
+        val look = Look("Owners · صنف اتحذف من فاتورة",
+            intArrayOf(Color.parseColor("#E53935"), Color.parseColor("#C2185B"), Color.parseColor("#7B1FA2")), "#FFE08A")
+        val buttons = listOf(
+            Btn("افتح المحذوفات", "#C6FF1A", "#1E1B3A") { runCatching { app.startActivity(removedIntent(app)) } },
+            Btn("تمام", "#33FFFFFF", "#FFFFFF") {},
+        )
+        main.post {
+            try { overlay(app, title, line, hint, look, buttons) }
+            catch (e: Throwable) { notifyRemoved(app, title, listOf(line, hint).filter { it.isNotBlank() }.joinToString("\n")) }
+        }
+    }
+    private fun removedIntent(c: Context) = Intent(c, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra("openRemoved", true)
+    private const val CH_REM = "removedItems"
+    private fun notifyRemoved(c: Context, title: String, body: String) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CH_REM) == null) nm.createNotificationChannel(NotificationChannel(CH_REM, "الأصناف المحذوفة من الفواتير", NotificationManager.IMPORTANCE_HIGH))
+        val id = (System.currentTimeMillis() % 100000).toInt()
+        val pi = PendingIntent.getActivity(c, id, removedIntent(c), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(c, CH_REM).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body)).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(pi)
+        runCatching { NotificationManagerCompat.from(c).notify(id, b.build()) }
+    }
+
     // مصروف جديد سجّله الكاشير (إشعار فوري من مدقق): شباك برتقالي، و«افتح الوردية» بيفتحها في التطبيق
     fun expense(c: Context, title: String, body: String, shiftId: String, shopId: String) = shiftAlert(c, false, title, body, shiftId, shopId)
     // تقرير التقفيل (المحاسب قفل وردية): نفس الشباك بألوان خضرا/زرقا
