@@ -144,6 +144,13 @@ img { max-width: 100%; }
 .hero h1 { font-size: 30px; font-weight: 700; line-height: 1.35; }
 .hero .soft { color: var(--blue-soft); }
 .net { width: 250px; flex-shrink: 0; background: rgba(255, 255, 255, .12); border-radius: 24px; padding: 12px 14px 10px; display: flex; flex-direction: column; gap: 4px; }
+.hero-who { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.hero-who > div:first-child { min-width: 0; }
+/* 💰 بوكس تحصيل أبو سمرة */
+.abu-pay { align-self: flex-start; min-width: 220px; max-width: 320px; border-radius: 22px; padding: 10px 16px 12px; display: flex; flex-direction: column; gap: 2px; }
+.abu-pay.soft-box { background: rgba(255, 255, 255, .12); color: #fff; }
+.abu-pay.due { background: var(--lime); color: var(--ink); box-shadow: 0 6px 18px rgba(0, 0, 0, .18); }
+.abu-pay .abu-num { font-size: 34px; font-weight: 800; line-height: 1.15; }
 .counters { flex: 2 1 340px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .counter { background: #fff; border-radius: 26px; padding: 18px; box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
 .counter .v { font-size: 30px; font-weight: 700; line-height: 1.1; }
@@ -255,6 +262,11 @@ img { max-width: 100%; }
   .hero .avatar svg { width: 38px; height: 38px; }
   .net { padding: 8px 12px; gap: 2px; }
   .net svg { height: 30px; }
+  .hero-who { gap: 8px; }
+  .hero-who > div:first-child { gap: 8px !important; }
+  .abu-pay { min-width: 0; max-width: none; align-self: stretch; padding: 8px 12px; border-radius: 18px; }
+  .abu-pay .abu-num { font-size: 24px; }
+  .abu-pay .small { font-size: 11px; }
   .hero .btn { height: 44px !important; font-size: 14px !important; padding: 0 12px !important; gap: 8px; }
   .hero .btn .ic { width: 28px !important; height: 28px !important; }
   .hero > .spread:last-child { flex-wrap: nowrap; align-items: center; gap: 8px; }

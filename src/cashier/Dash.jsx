@@ -14,6 +14,7 @@ import { logAct } from '../activity.js';
 import { photoSrc } from '../cloud.js';
 import { ClaimModal, WalletInCard, useWalletIn } from './WalletIn.jsx';
 import ReturnsCard from './ReturnsCard.jsx';
+import AbuPayBox from './AbuPayBox.jsx';
 
 export function entryTitle(e) {
   if (e.type === 'expense') return [e.kindLabel || 'مصروف', e.sub, e.kind === 'supplier' ? (e.invoice === 'invoice' ? '(فاتورة)' : '(توريد بدون فاتورة)') : '', e.note].filter(Boolean).join(' · ');
@@ -103,12 +104,16 @@ export default function Dash({ shop, shift, entries, deleted = [], incoming = []
       <div className="row" style={{ alignItems: 'stretch' }}>
         <section className="hero" data-tour="hero">
           <div className="spread" style={{ alignItems: 'flex-start' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-              <Avatar name={profile.name} photo={profile.photo} color={profile.color} size={76} />
-              <span className="stack" style={{ gap: 2 }}>
-                <h1>{new Date().getHours() < 12 ? 'صباح الفل' : 'مساء الفل'} يا {firstName(profile.name)}</h1>
-                <span className="soft" style={{ fontSize: 15 }}>{shift?.no ? <>وردية رقم <b style={{ color: '#fff' }}>{shift.no}</b> · </> : null}شغّال من {timeStr(opened)} · بقالك {durationStr(opened)}</span>
-              </span>
+            <div className="hero-who">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                <Avatar name={profile.name} photo={profile.photo} color={profile.color} size={76} />
+                <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+                  <h1>{new Date().getHours() < 12 ? 'صباح الفل' : 'مساء الفل'} يا {firstName(profile.name)}</h1>
+                  <span className="soft" style={{ fontSize: 15 }}>{shift?.no ? <>وردية رقم <b style={{ color: '#fff' }}>{shift.no}</b> · </> : null}شغّال من {timeStr(opened)} · بقالك {durationStr(opened)}</span>
+                </span>
+              </div>
+              {/* 💰 تحصيل أبو سمرة: في المساحة الفاضية تحت الترحيب وجنب سرعة النت */}
+              <AbuPayBox shopId={shift.shopId} />
             </div>
             <NetMeter />
           </div>

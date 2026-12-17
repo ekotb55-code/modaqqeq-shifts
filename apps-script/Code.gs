@@ -64,6 +64,8 @@ function tick() {
     sendNotifications_();
     movePhotos_(now.getTime() + 25000);
     sharePhotosOnce_();
+    // 💰 تحصيل أبو سمرة: الحسبة كل يوم 7:30 الصبح
+    try { payTick_(); } catch (e) { console.log('payTick: ' + e); }
   } finally { lock.releaseLock(); }
 }
 
@@ -286,6 +288,11 @@ function doPost(e) {
     if (body.action === 'aboCol') return json_(aboCol_(body));
     if (body.action === 'finPos') return json_(finPos_(body));
     if (body.action === 'finPrices') return json_(finPrices_(body));
+    if (body.action === 'payBox') return json_(payBox_(body));
+    if (body.action === 'payGet') return json_(payGet_(body));
+    if (body.action === 'payCfg') return json_(payCfgGet_(body));
+    if (body.action === 'paySave') return json_(paySave_(body));
+    if (body.action === 'payRun') return json_(payRun_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -1306,6 +1313,381 @@ function aboCol_(d) {
     shops.push({ shopId: s.id, shopName: s.name, store: store, pct: pct, rows: rows });
   });
   return { ok: true, from: from, to: to, days: saved.days, shops: shops };
+}
+
+// ───────── 💰 تحصيل أبو سمرة: كاش · فيزا · محافظ، والمطلوب من كل فرع (17 ديسمبر 2026) ─────────
+// صافي المبيعات واللي اتدفع للمورد أبو سمرة: من المحفوظ في «إدارة أبو سمرة» (colInit + colSaved) — مفيش أي تعديل في سكريبت «دليل الموظفين».
+// الفيزا والمحافظ: من ورديات اليوم اللي اتسلّمت في تطبيق الورديات (الوردية بتتحسب على اليوم اللي اتفتحت فيه):
+//   الفيزا = اللي زاد في رصيد المكن لوحده (مبيعات كارت) · المحافظ = التحويلات + اللي زاد في محافظ «تبع المحل».
+// الكاش = الصافي − الفيزا − المحافظ. المستهدف = الصافي × نسبة الفرع (90%).
+// صبح يوم التحصيل: المطلوب = الأقل بين (كل المستحق لحد امبارح) و(كاش الأيام من آخر تحصيل + اللي اتطلب قبل كده وما اتدفعش).
+// اللي ما اتطلبش علشان الكاش مش كفاية، واللي اتطلب وما اتدفعش، بيترحل على طول لحد ما يتدفع.
+// يوم التحصيل بيطلب الأيام اللي من يوم التحصيل اللي قبله لحد امبارح (مثلًا الاتنين: خميس وجمعة وسبت وحد).
+// مواعيد التحصيل (أيام الأسبوع، فاضي = كل يوم) وربط الفرع بمحل الورديات: config/abuPay — بتتعدّل من «إدارة أبو سمرة».
+// النتيجة: abuPay/{shopId} (أو st_… لفرع مش مربوط بمحل) — بتتحسب كل يوم 7:30 الصبح، وبتعيد كل ساعة لحد 11:30 لو فيه حاجة ناقصة.
+const PAY_START_ = '2026-12-16';
+const PAY_WALLETS_ = ['insta', 'insta2', 'vf', 'vf2', 'nbe', 'insta3', 'vf3'];
+const ABO_MEDIA_API = 'https://script.google.com/macros/s/AKfycbwwuVCbpZbWPNc6HoQ-TbTIfBzJKTiYBGS4R9gnahzA-4o0tdRR2f4341tL5q8UbLHA/exec';
+function payN_(v) { const x = Number(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(x) ? 0 : x; }
+function payR_(x) { return Math.round(x * 100) / 100; }
+function payDow_(d) { return new Date(d + 'T12:00:00Z').getUTCDay(); }
+function payAdd_(d, n) { const p = d.split('-').map(Number); return Utilities.formatDate(new Date(Date.UTC(p[0], p[1] - 1, p[2], 12) + n * 86400000), 'UTC', 'yyyy-MM-dd'); }
+function payFv_(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return !isFinite(v) ? { nullValue: null } : Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (Array.isArray(v)) return { arrayValue: v.length ? { values: v.map(payFv_) } : {} };
+  if (typeof v === 'object') return { mapValue: { fields: payFields_(v) } };
+  return { stringValue: String(v) };
+}
+function payFields_(o) { const out = {}; Object.keys(o).forEach(function (k) { out[k] = payFv_(o[k]); }); return out; }
+function payMask_(keys) { return keys.map(function (k) { return 'updateMask.fieldPaths=' + encodeURIComponent(k); }).join('&'); }
+
+function payCfg_() {
+  const r = req_('get', FS + '/config/abuPay');
+  const f = r.code === 200 ? fields_(r.json) : {};
+  return { sched: f.sched || {}, link: f.link || {}, ck: f.ck || {}, start: /^\d{4}-\d{2}-\d{2}$/.test(String(f.start || '')) ? String(f.start) : PAY_START_ };
+}
+function payShops_() {
+  const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'shops' }], select: { fields: ['name', 'posName', 'purchasesName'].map(function (f) { return { fieldPath: f }; }) }, limit: 500 } });
+  return (q.json || []).filter(function (x) { return x.document; }).map(function (x) { const s = fields_(x.document); s.id = x.document.name.split('/').pop(); return s; });
+}
+// الفرع ← محل الورديات: الاختيار اليدوي من «إدارة أبو سمرة» الأول (‏«-» = مش مربوط)، وبعدين بالاسم زي تقرير أبو سمرة للأونرز
+function payLinks_(stores, cfg, shops) {
+  const map = {}, auto = {}, used = {};
+  stores.forEach(function (st) {
+    const v = cfg.link[st];
+    if (v === '-') map[st] = '';
+    else if (v && shops.some(function (s) { return s.id === v; })) { map[st] = v; used[v] = 1; }
+  });
+  shops.forEach(function (s) {
+    if (/تجرب|test|demo/i.test(String(s.name || ''))) return;
+    let st = ''; try { st = aboStoreFor_(s, stores); } catch (e) { st = ''; }
+    if (st && !auto[st]) auto[st] = s.id;
+  });
+  stores.forEach(function (st) { if (!(st in map)) map[st] = auto[st] && !used[auto[st]] ? auto[st] : ''; });
+  return { map: map, auto: auto };
+}
+
+// عملية واحدة ← حركة فلوس بين الخزن (نفس flows في src/lib.js)
+function payMk_(m) { return 'm:' + m.machine + '|' + m.account; }
+function payFlows_(e, ms) {
+  const a = payN_(e.amount);
+  const firstAcc = function (name) { const m = (ms || []).filter(function (x) { return x.machine === name; })[0]; return m ? payMk_(m) : 'm:' + name + '|الرصيد'; };
+  switch (e.type) {
+    case 'expense': return [{ from: e.src, to: 'out:expense', a: a }];
+    case 'income': return [{ from: 'in:income', to: e.src, a: a }];
+    case 'transfer': return [{ from: 'in:customer', to: e.wallet, a: a }];
+    case 'topup': return [{ from: e.credit ? 'in:rep' : e.src, to: e.machineKey || firstAcc(e.machine), a: a }];
+    case 'repPay': return [{ from: e.src, to: 'out:rep', a: a }];
+    case 'move': { const to = e.to || 'side'; return [{ from: e.src || (to === 'side' ? 'drawer' : 'side'), to: to, a: a }]; }
+    case 'withdraw': return [{ from: e.src, to: 'out:owner', a: a }];
+    case 'liquidate': { const fee = payN_(e.fee); return fee > 0 ? [{ from: e.src, to: e.to, a: a - fee }, { from: e.src, to: 'out:fees', a: fee }] : [{ from: e.src, to: e.to, a: a }]; }
+    case 'xfer_out': return [{ from: e.src || 'drawer', to: 'out:reg', a: a }];
+    case 'xfer_in': return [{ from: 'in:reg', to: e.src || 'drawer', a: a }];
+  }
+  return [];
+}
+// وردية اتسلّمت ← { visa, wal } (نفس حسبة المكن والمحافظ في computeShift)
+function payShiftMix_(sh, allEntries) {
+  const rcv = sh.receive || {}, hnd = sh.handover;
+  if (!hnd) return null;
+  const entries = (allEntries || []).filter(function (e) { return !e.deleted && !(e.type === 'transfer' && e.smsRejected); });
+  const io = {};
+  const add = function (k, a) { if (!k) return; io[k] = io[k] || { inn: 0, out: 0 }; if (a >= 0) io[k].inn += a; else io[k].out -= a; };
+  let transfers = 0;
+  entries.forEach(function (e) {
+    if (e.type === 'transfer') transfers += payN_(e.amount);
+    payFlows_(e, rcv.machines).forEach(function (f) { add(f.from, -f.a); add(f.to, f.a); });
+  });
+  // المكن: اللي زاد في الرصيد لوحده = اتدفع بالكارت (ولو المحل هو اللي بيدفع النسبة: الفاتورة كانت أكبر بالنسبة)
+  const keys = {};
+  (rcv.machines || []).forEach(function (m) { keys[payMk_(m)] = 1; });
+  (hnd.machines || []).forEach(function (m) { keys[payMk_(m)] = 1; });
+  let visa = 0;
+  Object.keys(keys).forEach(function (k) {
+    const rm = function (l) { return (l || []).filter(function (x) { return payMk_(x) === k; })[0]; };
+    const cfg = rm(rcv.machines) || rm(hnd.machines) || {};
+    const cr = rm(hnd.machines);
+    if (!cr || cr.value === null || cr.value === undefined || cr.value === '') return;
+    let open = payN_((rm(rcv.machines) || {}).value);
+    entries.forEach(function (e) { if (e.type === 'topup' && e.credit && e.inOpen && e.machineKey === k) open -= payN_(e.amount); });
+    const x = io[k] || { inn: 0, out: 0 };
+    const sales = payR_(payN_(cr.value) - open - x.inn + x.out);
+    if (!(sales > 0) || cfg.inCash === false) return;
+    const rate = payN_(cfg.ratePct);
+    const fee = rate && rate < 100 && cfg.rateOn !== 'customer' ? sales * rate / (100 - rate) : 0;
+    visa += sales + fee;
+  });
+  // المحافظ: التحويلات المتسجلة + اللي زاد لوحده في محافظ «تبع المحل»
+  let walShop = 0;
+  PAY_WALLETS_.forEach(function (k) {
+    const mode = (hnd.walletModes || {})[k] || (rcv.walletModes || {})[k] || 'legacy';
+    if (mode !== 'shop') return;
+    const typed = (hnd.walletsTyped || {})[k];
+    if (typed === undefined || typed === null || typed === '') return;
+    const fix = (hnd.walletsOpenFix || {})[k];
+    const open = fix !== undefined && fix !== null ? payN_(fix) : payN_((rcv.wallets || {})[k]);
+    const x = io[k] || { inn: 0, out: 0 };
+    walShop += payN_(typed) - (open + x.inn - x.out) - payN_((sh.smsFees || {})[k]);
+  });
+  return { visa: payR_(visa), wal: payR_(transfers + walShop) };
+}
+function payEntries_(shifts) {
+  const out = {};
+  for (let i = 0; i < shifts.length; i += 20) {
+    const part = shifts.slice(i, i + 20);
+    const rs = UrlFetchApp.fetchAll(part.map(function (s) { return { url: FS + '/shifts/' + s.id + '/entries?pageSize=500', headers: headers_(), muteHttpExceptions: true }; }));
+    rs.forEach(function (r, j) {
+      if (r.getResponseCode() !== 200) throw new Error('entries ' + r.getResponseCode());
+      let js = JSON.parse(r.getContentText() || '{}');
+      const list = (js.documents || []).map(fields_);
+      while (js.nextPageToken) {
+        const rr = req_('get', FS + '/shifts/' + part[j].id + '/entries?pageSize=500&pageToken=' + encodeURIComponent(js.nextPageToken));
+        if (rr.code !== 200) throw new Error('entries ' + rr.code);
+        js = rr.json || {};
+        (js.documents || []).forEach(function (d) { list.push(fields_(d)); });
+      }
+      out[part[j].id] = list;
+    });
+  }
+  return out;
+}
+// فيزا ومحافظ كل محل في يوم (من ورديات اليوم ده): { shopId: { visa, wal, n, open } }
+function payDayMix_(day, shopSet) {
+  const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'shifts' }], where: eqF_('day', day), limit: 2000 } });
+  if (q.code !== 200) throw new Error('shifts ' + q.code);
+  const shifts = (q.json || []).filter(function (x) { return x.document; })
+    .map(function (x) { const s = fields_(x.document); s.id = x.document.name.split('/').pop(); return s; })
+    .filter(function (s) { return shopSet[s.shopId] && s.status !== 'cancelled'; });
+  const out = {};
+  const o = function (id) { return (out[id] = out[id] || { visa: 0, wal: 0, n: 0, open: 0 }); };
+  const done = shifts.filter(function (s) { return s.status !== 'open' && s.handover; });
+  shifts.filter(function (s) { return !(s.status !== 'open' && s.handover); }).forEach(function (s) { o(s.shopId).open++; });
+  const ents = payEntries_(done);
+  done.forEach(function (s) {
+    const m = payShiftMix_(s, ents[s.id]);
+    if (!m) return;
+    const t = o(s.shopId);
+    t.visa = payR_(t.visa + m.visa); t.wal = payR_(t.wal + m.wal); t.n++;
+  });
+  return out;
+}
+// الأيام القديمة اللي اتقفلت كلها بتتحفظ في abuMix/{يوم} ومابتتحسبش تاني (آخر 3 أيام بتتحسب كل مرة)
+function payMix_(day, shopSet, yest) {
+  const ids = Object.keys(shopSet).sort();
+  const sig = md5_(ids.join(','));
+  if (day < payAdd_(yest, -2)) {
+    const r = req_('get', FS + '/abuMix/' + day);
+    if (r.code === 200) { const f = fields_(r.json); if (f.final && f.sig === sig) return f.shops || {}; }
+  }
+  const shops = payDayMix_(day, shopSet);
+  const final = !Object.keys(shops).some(function (k) { return shops[k].open > 0; });
+  req_('patch', FS + '/abuMix/' + day, { fields: payFields_({ shops: shops, final: final, sig: sig, at: new Date().toISOString() }) });
+  return shops;
+}
+// صبح يوم التحصيل: المطلوب، والناقص علشان الكاش، واللي مترحّل من قبل
+function payMorning_(s, d) {
+  const req = Math.max(0, Math.min(s.owed, s.cash + s.unpaid));
+  const o = { col: true, from: s.since, owed: payR_(s.owed), req: payR_(req), short: payR_(Math.max(0, s.owed - req)), carry: payR_(s.owed - s.tgt) };
+  s.unpaid = req; s.cash = 0; s.tgt = 0; s.since = d;
+  return o;
+}
+
+// الحسبة كلها (السحب الصبح + زرار «احسب تاني» في «إدارة أبو سمرة»)
+function payCompute_() {
+  const today = finDay_(Date.now()), yest = payAdd_(today, -1);
+  const cfg = payCfg_();
+  const init = aboCall_('colInit', {});
+  const stores = init.stores || [], pcts = init.pcts || {}, def = Number(init.def) || 90;
+  CacheService.getScriptCache().put('aboInit', JSON.stringify({ stores: stores, pcts: pcts, def: def }), 1800);
+  const shops = payShops_();
+  const names = {}; shops.forEach(function (s) { names[s.id] = s.name || ''; });
+  const L = payLinks_(stores, cfg, shops);
+  const ckOk = function (st) { const c = cfg.ck[st]; return !!(c && c.d && c.d >= cfg.start && c.d < yest); };
+  const baseOf = function (st) { return ckOk(st) ? payAdd_(cfg.ck[st].d, 1) : cfg.start; };
+  let first = yest;
+  stores.forEach(function (st) { const b = baseOf(st); if (b < first) first = b; });
+  const saved = first <= yest ? aboCall_('colSaved', { from: first, to: yest }) : { rows: {} };
+  const rows = saved.rows || {};
+  const shopSet = {}; stores.forEach(function (st) { if (L.map[st]) shopSet[L.map[st]] = 1; });
+  const mix = {};
+  for (let d = first; d <= yest; d = payAdd_(d, 1)) mix[d] = Object.keys(shopSet).length ? payMix_(d, shopSet, yest) : {};
+  // التاريخ القديم اللي قبل نقطة البداية بيفضل محفوظ في نفس الورقة
+  const oldDocs = {};
+  const lr = req_('get', FS + '/abuPay?pageSize=300');
+  ((lr.json && lr.json.documents) || []).forEach(function (x) { const f = fields_(x); oldDocs[x.name.split('/').pop()] = f; });
+
+  const newCk = {}, writes = [];
+  let ready = 0;
+  stores.forEach(function (st) {
+    const sid = L.map[st] || '';
+    const sched = (cfg.sched[st] || []).map(Number).filter(function (x) { return x >= 0 && x <= 6; });
+    const isCol = function (d) { return !sched.length || sched.indexOf(payDow_(d)) >= 0; };
+    const pct = Number(pcts[st]) || def;
+    const fresh = !ckOk(st), c0 = cfg.ck[st] || {};
+    const s = fresh ? { owed: 0, unpaid: 0, cash: 0, tgt: 0, since: cfg.start }
+      : { owed: payN_(c0.owed), unpaid: payN_(c0.unpaid), cash: payN_(c0.cash), tgt: payN_(c0.tgt), since: c0.since || c0.d };
+    const base = baseOf(st);
+    const byDate = {}; (rows[st] || []).forEach(function (x) { byDate[x.date] = x; });
+    const hist = [];
+    let ck = null;
+    const ckDay = payAdd_(yest, -30);
+    for (let d = base; d <= yest; d = payAdd_(d, 1)) {
+      const r = byDate[d], m = sid ? ((mix[d] || {})[sid] || { visa: 0, wal: 0, n: 0, open: 0 }) : null;
+      const startDay = fresh && d === cfg.start;
+      const h = { d: d };
+      if (!startDay && isCol(d)) { const mo = payMorning_(s, d); Object.keys(mo).forEach(function (k) { h[k] = mo[k]; }); }
+      // اللي اتدفع يوم البداية بتاع حساب قديم (قبل النظام ده)
+      const paid = startDay ? 0 : r ? payN_(r.paid) : 0;
+      s.owed -= paid; s.unpaid = Math.max(0, s.unpaid - paid);
+      h.paid = payR_(paid); h.left = payR_(s.owed);
+      if (r) {
+        const net = payN_(r.net), visa = m ? m.visa : 0, wal = m ? m.wal : 0;
+        const cash = Math.max(0, net - visa - wal), tgt = net * pct / 100;
+        s.owed += tgt; s.cash += cash; s.tgt += tgt;
+        h.net = payR_(net); h.visa = payR_(visa); h.wal = payR_(wal); h.cash = payR_(cash); h.tgt = payR_(tgt); h.fin = !!r.final;
+      } else h.miss = true;
+      if (m) { h.sh = m.n; if (m.open) h.open = m.open; }
+      hist.push(h);
+      if (d === ckDay) ck = { d: d, owed: payR_(s.owed), unpaid: payR_(s.unpaid), cash: payR_(s.cash), tgt: payR_(s.tgt), since: s.since };
+    }
+    // نقطة بداية جديدة لما الحساب يطوّل (أكتر من 40 يوم) علشان السحب يفضل خفيف
+    newCk[st] = ck && base <= payAdd_(yest, -40) ? ck : (cfg.ck[st] || null);
+    // النهارده
+    const t = { owed: s.owed, unpaid: s.unpaid, cash: s.cash, tgt: s.tgt, since: s.since };
+    let box;
+    if (isCol(today) && today > cfg.start) { const mo = payMorning_(t, today); box = { col: true, req: mo.req, owed: mo.owed, short: mo.short, carry: mo.carry, from: mo.from }; }
+    else {
+      let nx = '';
+      for (let i = 1; i <= 7 && !nx; i++) { const dd = payAdd_(today, i); if (isCol(dd)) nx = dd; }
+      box = { col: false, next: nx, acc: payR_(Math.max(0, Math.min(s.owed, s.cash + s.unpaid))), owed: payR_(s.owed), carry: payR_(s.owed - s.tgt), from: s.since };
+    }
+    const y = hist[hist.length - 1] || {};
+    box.ready = !!(y.d === yest && !y.miss && y.fin !== false && !y.open);
+    if (box.ready) ready++;
+    const id = sid || 'st_' + md5_(st);
+    const old = (oldDocs[id] && oldDocs[id].store === st ? oldDocs[id].hist : null) || [];
+    const all = old.filter(function (x) { return x && x.d < base; }).concat(hist).slice(-120);
+    writes.push({ id: id, doc: { store: st, shopId: sid, shopName: sid ? names[sid] || '' : '', pct: pct, sched: sched, today: today, at: new Date().toISOString(), box: box, hist: all } });
+  });
+  // الفروع اللي ورقتها اتغيّرت (اتربطت بمحل تاني مثلًا) الورقة القديمة بتتشال
+  const keep = {}; writes.forEach(function (w) { keep[w.id] = 1; });
+  const dels = Object.keys(oldDocs).filter(function (id) { return !keep[id]; });
+  const reqs = writes.map(function (w) { return { url: FS + '/abuPay/' + w.id, method: 'patch', contentType: 'application/json', payload: JSON.stringify({ fields: payFields_(w.doc) }), headers: headers_(), muteHttpExceptions: true }; })
+    .concat(dels.map(function (id) { return { url: FS + '/abuPay/' + id, method: 'delete', headers: headers_(), muteHttpExceptions: true }; }));
+  for (let i = 0; i < reqs.length; i += 20) {
+    UrlFetchApp.fetchAll(reqs.slice(i, i + 20)).forEach(function (r) { if (r.getResponseCode() >= 300) throw new Error('abuPay ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200)); });
+  }
+  req_('patch', FS + '/config/abuPay?' + payMask_(['ck']), { fields: payFields_({ ck: newCk }) });
+  CacheService.getScriptCache().removeAll(['payAll'].concat(writes.map(function (w) { return 'payBox:' + w.id; })));
+  return { ok: true, stores: stores.length, ready: ready, complete: ready === stores.length, at: today };
+}
+// كل دقيقة (من tick): أول مرة بعد 7:30 الصبح، ولو فيه فرع ناقص بنعيد كل ساعة لحد 11:30
+function payTick_() {
+  const now = new Date();
+  const hm = Utilities.formatDate(now, 'Africa/Cairo', 'HH:mm'), today = finDay_(now.getTime());
+  if (hm < '07:30') return;
+  const p = PropertiesService.getScriptProperties();
+  let st = {}; try { st = JSON.parse(p.getProperty('PAY_RUN') || '{}'); } catch (e) { st = {}; }
+  if (st.day === today && (st.ok || hm < (st.next || '') || hm > '11:45')) return;
+  let r;
+  try { r = payCompute_(); } catch (e) { r = { ok: false, error: String(e.message || e).slice(0, 200) }; }
+  const next = Utilities.formatDate(new Date(now.getTime() + 3600000), 'Africa/Cairo', 'HH:mm');
+  p.setProperty('PAY_RUN', JSON.stringify({ day: today, ok: !!(r.ok && r.complete), next: next, at: hm, msg: r.error || (r.ready + '/' + r.stores) }));
+}
+function payAllDocs_() {
+  const c = CacheService.getScriptCache(), hit = c.get('payAll');
+  if (hit) return JSON.parse(hit);
+  const lr = req_('get', FS + '/abuPay?pageSize=300');
+  const list = ((lr.json && lr.json.documents) || []).map(function (x) { const f = fields_(x); f.id = x.name.split('/').pop(); return f; });
+  const s = JSON.stringify(list);
+  if (s.length < 95000) c.put('payAll', s, 300);
+  return list;
+}
+// «إدارة أبو سمرة»: نتأكد إن التوكن ده لحد داخل الداش بورد (بنسأل نفس سيرفره، ونفتكر الإجابة نص ساعة)
+function payDashOk_(token) {
+  if (!token) return false;
+  const c = CacheService.getScriptCache(), ck = 'dtok:' + md5_(token);
+  if (c.get(ck)) return true;
+  try {
+    const r = UrlFetchApp.fetch(ABO_MEDIA_API + '?action=colInit', { method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify({ token: String(token) }), muteHttpExceptions: true, followRedirects: true });
+    const j = JSON.parse(r.getContentText());
+    if (j && j.ok === true) { c.put(ck, '1', 1800); return true; }
+  } catch (e) { /* مش داخل */ }
+  return false;
+}
+function payStatus_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('PAY_RUN') || '{}'); } catch (e) { return {}; } }
+// d: { token, from, to } ← لكل فرع: أيام الفترة (فيزا، محافظ، كاش، المطلوب، المرحّل) + بوكس النهارده
+function payGet_(d) {
+  if (!payDashOk_(d.token)) return { ok: false, error: 'login' };
+  const ok = function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')); };
+  const from = ok(d.from) ? String(d.from) : '0000', to = ok(d.to) ? String(d.to) : '9999';
+  const out = payAllDocs_().map(function (f) {
+    return { store: f.store, shopId: f.shopId || '', shopName: f.shopName || '', pct: f.pct, sched: f.sched || [], today: f.today, at: f.at, box: f.box || null,
+      rows: (f.hist || []).filter(function (h) { return h && h.d >= from && h.d <= to; }) };
+  });
+  return { ok: true, today: finDay_(Date.now()), stores: out, run: payStatus_() };
+}
+// d: { token } ← الفروع، محلات الورديات، المواعيد، والربط (اليدوي واللي بالاسم)
+function payCfgGet_(d) {
+  if (!payDashOk_(d.token)) return { ok: false, error: 'login' };
+  const cfg = payCfg_();
+  let init = JSON.parse(CacheService.getScriptCache().get('aboInit') || 'null');
+  if (!init) { const j = aboCall_('colInit', {}); init = { stores: j.stores || [], pcts: j.pcts || {}, def: j.def || 90 }; CacheService.getScriptCache().put('aboInit', JSON.stringify(init), 1800); }
+  const shops = payShops_();
+  const L = payLinks_(init.stores, cfg, shops);
+  return { ok: true, stores: init.stores, shops: shops.map(function (s) { return { id: s.id, name: s.name || '' }; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'ar'); }),
+    sched: cfg.sched, link: cfg.link, map: L.map, auto: L.auto, start: cfg.start, run: payStatus_() };
+}
+// d: { token, items: [{ store, sched: [0..6], link: shopId | '-' | '' }] } ← بيحفظ ويحسب تاني على طول
+function paySave_(d) {
+  if (!payDashOk_(d.token)) return { ok: false, error: 'login' };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { ok: false, error: 'busy' };
+  try {
+    const cfg = payCfg_();
+    (d.items || []).forEach(function (it) {
+      const st = String(it.store || '').trim();
+      if (!st) return;
+      const days = (it.sched || []).map(Number).filter(function (x, i, a) { return x >= 0 && x <= 6 && a.indexOf(x) === i; }).sort();
+      if (days.length && days.length < 7) cfg.sched[st] = days; else delete cfg.sched[st];
+      const l = String(it.link == null ? '' : it.link).trim();
+      if (l === '-' || /^[\w-]{1,80}$/.test(l)) cfg.link[st] = l; else delete cfg.link[st];
+    });
+    const r = req_('patch', FS + '/config/abuPay?' + payMask_(['sched', 'link']), { fields: payFields_({ sched: cfg.sched, link: cfg.link }) });
+    if (r.code !== 200) return { ok: false, error: 'save' };
+    let res;
+    try { res = payCompute_(); } catch (e) { res = { ok: false, error: String(e.message || e).slice(0, 200) }; }
+    return { ok: true, saved: true, run: res };
+  } finally { lock.releaseLock(); }
+}
+// d: { token } ← «🔄 احسب تاني» من «إدارة أبو سمرة»
+function payRun_(d) {
+  if (!payDashOk_(d.token)) return { ok: false, error: 'login' };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { ok: false, error: 'busy' };
+  try { return payCompute_(); } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 200) }; } finally { lock.releaseLock(); }
+}
+// d: { idToken, shopId } ← بوكس «تحصيل أبو سمرة» على شاشة الكاشير (لأي حد في المحل)
+function payBox_(d) {
+  const uid = uidOf_(d.idToken);
+  if (!uid) return { ok: false, error: 'login' };
+  const shopId = String(d.shopId || '');
+  if (!/^[\w-]{1,80}$/.test(shopId)) return { ok: false, error: 'shop' };
+  const c = CacheService.getScriptCache(), uk = 'payU:' + uid;
+  let u = JSON.parse(c.get(uk) || 'null');
+  if (!u) { const ur = req_('get', FS + '/users/' + uid); const f = ur.code === 200 ? fields_(ur.json) : {}; u = { role: f.role || '', ids: Array.isArray(f.shopIds) ? f.shopIds : Object.keys(f.shopIds || {}), off: !!f.disabled }; c.put(uk, JSON.stringify(u), 1800); }
+  if (u.off || !(['admin', 'support'].indexOf(u.role) >= 0 || u.ids.indexOf(shopId) >= 0)) return { ok: false, error: 'role' };
+  const bk = 'payBox:' + shopId;
+  const hit = c.get(bk);
+  if (hit) return JSON.parse(hit);
+  const r = req_('get', FS + '/abuPay/' + shopId);
+  let out;
+  if (r.code !== 200) out = { ok: true, none: true };
+  else { const f = fields_(r.json); out = { ok: true, store: f.store, today: f.today, at: f.at, box: f.box || null }; }
+  c.put(bk, JSON.stringify(out), 600);
+  return out;
 }
 
 // ───────── 💰 الموقف المالي: الصافي زاد أو قل ليه (لمدير المحل وصاحبه، محله هو بس) ─────────
