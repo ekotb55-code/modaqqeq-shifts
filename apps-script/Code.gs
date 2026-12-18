@@ -1326,6 +1326,8 @@ function aboCol_(d) {
 // مواعيد التحصيل (أيام الأسبوع، فاضي = كل يوم) وربط الفرع بمحل الورديات: config/abuPay — بتتعدّل من «إدارة أبو سمرة».
 // النتيجة: abuPay/{shopId} (أو st_… لفرع مش مربوط بمحل) — بتتحسب كل يوم 7:30 الصبح، وبتعيد كل ساعة لحد 11:30 لو فيه حاجة ناقصة.
 const PAY_START_ = '2026-12-16';
+// 🧪 تجربة: بوكس الكاشير بيظهر جوه زرار «تجربة» بس، ومايظهرش للكاشيرات الحقيقيين لحد ما نخليها true
+const PAY_BOX_LIVE = false;
 const PAY_WALLETS_ = ['insta', 'insta2', 'vf', 'vf2', 'nbe', 'insta3', 'vf3'];
 const ABO_MEDIA_API = 'https://script.google.com/macros/s/AKfycbwwuVCbpZbWPNc6HoQ-TbTIfBzJKTiYBGS4R9gnahzA-4o0tdRR2f4341tL5q8UbLHA/exec';
 function payN_(v) { const x = Number(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(x) ? 0 : x; }
@@ -1686,6 +1688,7 @@ function payBox_(d) {
   let out;
   if (r.code !== 200) out = { ok: true, none: true };
   else { const f = fields_(r.json); out = { ok: true, store: f.store, today: f.today, at: f.at, box: f.box || null }; }
+  out.live = PAY_BOX_LIVE;
   c.put(bk, JSON.stringify(out), 600);
   return out;
 }

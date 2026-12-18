@@ -3,6 +3,7 @@
 // المطلوب = 90% من صافي المبيعات + اللي اترحّل، في حدود الكاش (الصافي − الفيزا − المحافظ).
 // في الأيام اللي مفيهاش تحصيل بيبان «التحصيل الجاي يوم كذا» والمتجمع لحد دلوقتي.
 // قبل ما حسبة النهارده تتعمل (قبل 7:30) البوكس مش بيظهر.
+// 🧪 دلوقتي تجربة: بيظهر جوه زرار «تجربة» بس (PAY_BOX_LIVE في Code.gs).
 import { useEffect, useState } from 'react';
 import { auth } from '../firebase';
 import { CLOUD } from '../cloud.js';
@@ -14,7 +15,7 @@ const dayName = (d) => WEEKDAYS[new Date(d + 'T12:00:00').getDay()];
 export function useAbuPay(shopId) {
   const [data, setData] = useState(null);
   useEffect(() => {
-    if (!shopId || !CLOUD.url || SANDBOX.on) return undefined;
+    if (!shopId || !CLOUD.url) return undefined;
     let dead = false;
     const load = async () => {
       try {
@@ -35,6 +36,8 @@ export default function AbuPayBox({ shopId }) {
   const data = useAbuPay(shopId);
   const b = data?.box;
   if (!b || data.today !== todayKey()) return null;
+  // 🧪 لحد ما ننشر: بيظهر جوه «تجربة» بس
+  if (!SANDBOX.on && !data.live) return null;
   const late = !b.ready && <span className="tiny" style={{ opacity: 0.8 }}>⏳ أرقام امبارح لسه بتكمل</span>;
   if (!b.col) {
     return (
