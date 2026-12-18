@@ -283,6 +283,7 @@ function doPost(e) {
     if (body.action === 'posLink') return json_(posLink_(body));
     if (body.action === 'posPick') return json_(posPick_(body));
     if (body.action === 'posSheet') return json_(posSheet_(body));
+    if (body.action === 'posRemoved') return json_(posRemoved_(body));
     if (body.action === 'aboCol') return json_(aboCol_(body));
     if (body.action === 'finPos') return json_(finPos_(body));
     if (body.action === 'finPrices') return json_(finPrices_(body));
@@ -1314,6 +1315,136 @@ function aboCol_(d) {
 // صورتين الموقف المالي، صافي الربح (report7)، المبيعات (report9)، المصروفات بالوقت، سندات الموردين والعملاء،
 // المشتريات ومرتجعاتها، التعديل المباشر على الكميات، وفواتير البيع بالوقت علشان بيع ما بعد نص الليل يتحسب في يومه الصح.
 // d: { idToken, shopId, day: 'yyyy-MM-dd' (فاضي = آخر يوم اتقفل) }
+// ───────── الأصناف المحذوفة من فواتير البيع ─────────
+// تقرير البدر «الأصناف المحذوفة من فواتير البيع» (tools/newreport/items/bill-removed-items): كل صنف الكاشير شاله من فاتورة
+// قبل ما يقفلها: الوقت بالثانية، الكاشير، الصنف، الوحدة، الكمية، ورقم الفاتورة. Owners بيعرضه وبيبعت إشعار بالجديد
+// علشان صاحب المحل يراجع على الكاميرا. السيرفر بيدخل بدر المحل بأكونت «ربط برامج البيع» (قراية بس).
+const REM_PATH = 'tools/newreport/items/bill-removed-items';
+function posUrl_(c, url, form) {
+  const base = posBase_(c);
+  const ck = CacheService.getScriptCache().get('posJar:' + md5_(base + c.user));
+  let jar = ck ? JSON.parse(ck) : posLogin_(c);
+  let r = posFetch_(jar, url, form);
+  if (/\/login(\.php)?(\?|$)/.test(r.url) || /id="loginform"/.test(r.text) || (form && !String(r.text).trim())) { jar = posLogin_(c); r = posFetch_(jar, url, form); }
+  return r;
+}
+function remAttr_(tag, k) { const m = String(tag).match(new RegExp('\\s' + k + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i')); return m ? (m[1] != null ? m[1] : m[2] != null ? m[2] : m[3]) : null; }
+function remDecode_(s) { return String(s == null ? '' : s).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'"); }
+// فورمة البحث اللي فوق التقرير: الحقول بقيمها الافتراضية، وأنهي حقلين هما «من تاريخ» و«إلى تاريخ»
+function remForm_(h) {
+  const forms = String(h).match(/<form[\s\S]*?<\/form>/gi) || [];
+  const f = forms.filter(function (x) { return /\d{4}-\d{2}-\d{2}|type=["']?date|from|date/i.test(x) && !/logout/i.test(x); })[0];
+  if (!f) return null;
+  const open = f.match(/<form[^>]*>/i)[0];
+  const fields = [], dates = [], named = [];
+  (f.match(/<input[^>]*>/gi) || []).forEach(function (t) {
+    const name = remAttr_(t, 'name'); if (!name) return;
+    const type = (remAttr_(t, 'type') || 'text').toLowerCase();
+    if (/^(submit|button|image|reset|file)$/.test(type)) return;
+    if (/^(checkbox|radio)$/.test(type) && !/\schecked/i.test(t)) return;
+    const v = remDecode_(remAttr_(t, 'value') || '');
+    fields.push([name, v]);
+    if (type === 'date' || /^\d{4}-\d{2}-\d{2}/.test(v)) dates.push(fields.length - 1);
+    else if (type !== 'hidden' && /(^|[_\-\[])(from|to|start|end)([_\-\]]|$)|date/i.test(name) && !/bill|invoice|token/i.test(name)) named.push(fields.length - 1);
+  });
+  if (dates.length < 2) named.forEach(function (i) { if (dates.length < 2 && dates.indexOf(i) < 0) dates.push(i); });
+  dates.sort(function (x, y) { return x - y; });
+  (f.match(/<select[\s\S]*?<\/select>/gi) || []).forEach(function (s) {
+    const name = remAttr_(s.match(/<select[^>]*>/i)[0], 'name'); if (!name) return;
+    const opts = s.match(/<option[^>]*>/gi) || [];
+    const sel = opts.filter(function (o) { return /\sselected/i.test(o); })[0] || opts[0];
+    fields.push([name, sel ? remDecode_(remAttr_(sel, 'value') || '') : '']);
+  });
+  return { method: (remAttr_(open, 'method') || 'get').toLowerCase(), action: remDecode_(remAttr_(open, 'action') || ''), fields: fields, dates: dates };
+}
+function remAbs_(base, cur, action) {
+  if (!action) return cur.split('?')[0];
+  if (/^https?:/.test(action)) return action;
+  if (action.charAt(0) === '/') return base.replace(/^(https?:\/\/[^\/]+).*$/, '$1') + action;
+  return cur.split('?')[0].replace(/[^\/]*$/, '') + action;
+}
+function remQuery_(fields) { return fields.map(function (f) { return encodeURIComponent(f[0]) + '=' + encodeURIComponent(f[1]); }).join('&'); }
+// جدول التقرير ← صفوف. الأعمدة بالعنوان (ولو مش لاقيها: # | التاريخ | المستخدم | الصنف | الوحدة | الكمية | الفاتورة)
+function remRows_(h) {
+  const tables = String(h).match(/<table[\s\S]*?<\/table>/gi) || [];
+  const t = tables.filter(function (x) { return /اسم الصنف/.test(x); })[0] || tables[0] || '';
+  const heads = (((t.match(/<thead[\s\S]*?<\/thead>/i) || [])[0] || (t.match(/<tr[\s\S]*?<\/tr>/i) || [''])[0]).match(/<th[^>]*>[\s\S]*?<\/th>/gi) || []).map(posText_);
+  const col = function (re, def) { for (let i = 0; i < heads.length; i++) if (re.test(heads[i])) return i; return def; };
+  const ix = { at: col(/تاريخ|الوقت/, 1), user: col(/المستخدم|الكاشير/, 2), item: col(/الصنف/, 3), unit: col(/الوحد/, 4), qty: col(/كمي/, 5), bill: col(/فاتور/, 6) };
+  const out = [];
+  (t.match(/<tr[\s\S]*?<\/tr>/gi) || []).forEach(function (tr) {
+    const cells = (tr.match(/<td[^>]*>[\s\S]*?<\/td>/gi) || []).map(posText_);
+    if (cells.length < 5) return;
+    const at = cells[ix.at] || '';
+    if (!/^\d{4}-\d{2}-\d{2}/.test(at)) return;
+    out.push({ at: at.slice(0, 19), user: cells[ix.user] || '', item: cells[ix.item] || '', unit: cells[ix.unit] || '', qty: Number(String(cells[ix.qty] || '').replace(/,/g, '')) || 0, bill: cells[ix.bill] || '' });
+  });
+  return out;
+}
+function remShop_(c, from, to) {
+  const base = posBase_(c), url0 = base + REM_PATH;
+  const first = posUrl_(c, url0);
+  if (first.code === 404) throw new Error('noreport');
+  const f = remForm_(first.text);
+  let pages = [];
+  let dateOk = false, how = '';
+  if (f && f.dates.length) {
+    const fields = f.fields.slice();
+    fields[f.dates[0]] = [fields[f.dates[0]][0], from];
+    if (f.dates.length > 1) fields[f.dates[1]] = [fields[f.dates[1]][0], to];
+    const url = remAbs_(base, first.url, f.action);
+    const r = f.method === 'post' ? posUrl_(c, url, fields.reduce(function (o, x) { o[x[0]] = x[1]; return o; }, {})) : posUrl_(c, url + (url.indexOf('?') >= 0 ? '&' : '?') + remQuery_(fields));
+    pages.push(r.text); how = f.method;
+    const back = remForm_(r.text);
+    dateOk = !!(back && back.dates.length && back.fields[back.dates[0]][1].slice(0, 10) === from);
+    // الصفحات التانية (لو التقرير متقسّم)
+    if (f.method !== 'post') {
+      let max = 1; (r.text.match(/[?&](?:amp;)?page=(\d+)/g) || []).forEach(function (m) { max = Math.max(max, Number(m.replace(/\D/g, ''))); });
+      for (let p = 2; p <= Math.min(max, 25); p++) pages.push(posUrl_(c, url + (url.indexOf('?') >= 0 ? '&' : '?') + remQuery_(fields) + '&page=' + p).text);
+    }
+  } else {
+    // مفيش فورمة واضحة: نجرّب الأسامي المعروفة
+    const r = posUrl_(c, url0 + '?from=' + from + '&to=' + to + '&date_from=' + from + '&date_to=' + to + '&start_date=' + from + '&end_date=' + to);
+    pages.push(r.text); how = 'guess';
+  }
+  const seen = {}, rows = [];
+  pages.forEach(function (p) { remRows_(p).forEach(function (x) {
+    const k = [x.at, x.bill, x.item, x.qty, x.unit].join('|');
+    if (seen[k] || x.at.slice(0, 10) < from || x.at.slice(0, 10) > to) return;
+    seen[k] = 1; rows.push(x);
+  }); });
+  rows.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+  return { rows: rows, dateOk: dateOk, how: how, table: /اسم الصنف/.test(pages.join('')) };
+}
+function posRemoved_(d) {
+  const a = posAccess_(d);
+  if (a.error) return { ok: false, error: a.error };
+  const today = finDay_(Date.now());
+  const ok = function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')); };
+  let from = ok(d.from) ? String(d.from) : today, to = ok(d.to) ? String(d.to) : today;
+  if (to > today) to = today;
+  if (from > to) from = to;
+  if (from < finDay_(Date.now() - 62 * 86400000)) from = finDay_(Date.now() - 62 * 86400000);
+  const cache = CacheService.getScriptCache();
+  const out = [];
+  a.shops.filter(function (s) { return !d.shopId || s.id === d.shopId; }).forEach(function (s) {
+    const one = { shopId: s.id, shopName: s.name, rows: [] };
+    const ck = 'rem1_' + s.id + '_' + from + '_' + to;
+    const hit = d.fresh ? null : cache.get(ck);
+    if (hit) { out.push(JSON.parse(hit)); return; }
+    try {
+      const c = posConnFor_(posShop_(a, s.id) || {});
+      if (!c) { one.error = 'noconn'; out.push(one); return; }
+      const r = remShop_(c, from, to);
+      one.rows = r.rows; one.dateOk = r.dateOk; one.how = r.how;
+      if (!r.table) one.error = 'format';
+      const txt = JSON.stringify(one);
+      if (!one.error && txt.length < 95000) cache.put(ck, txt, to < today ? 21600 : 90);
+    } catch (e) { const m = String(e.message || e); one.error = m === 'poslogin' || m === 'nosheet' || m === 'noreport' ? m : 'pos'; }
+    out.push(one);
+  });
+  return { ok: true, from: from, to: to, shops: out };
+}
 function posPost_(c, path, form) {
   const base = posBase_(c);
   const ck = CacheService.getScriptCache().get('posJar:' + md5_(base + c.user));

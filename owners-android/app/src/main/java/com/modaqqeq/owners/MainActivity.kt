@@ -71,6 +71,7 @@ class MainActivity : Activity() {
                     page == "abo" -> refreshAbo(true)
                     page == "charts" -> refreshCharts(true)
                     page == "fin" -> refreshFin(true)
+                    page == "removed" -> refreshRemoved(true)
                     else -> refreshHome(true)
                 }
             }
@@ -96,6 +97,12 @@ class MainActivity : Activity() {
             i.removeExtra("openMine")
             if (Account.mode(this) != "user") return
             page = "mine"; refreshMine(false); return
+        }
+        // شباك/إشعار «الكاشير حذف صنف من فاتورة»: صفحة المحذوفات على النهارده
+        if (i?.getBooleanExtra("openRemoved", false) == true) {
+            i.removeExtra("openRemoved")
+            if (Account.mode(this) != "user") return
+            Removed.setRange(this, "t"); page = "removed"; refreshRemoved(false); return
         }
         // إشعار «طلب تحميل/تفريغ اتعتمد»
         i?.getStringExtra("openLoad")?.let { lid ->
@@ -135,7 +142,7 @@ class MainActivity : Activity() {
     private fun refreshHome(say: Boolean) {
         if (loadingHome) return
         loadingHome = true; render()
-        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) }; if ("mine" in Home.cards(this)) runCatching { if (MyAccounts.shopsCached(this) == null) MyAccounts.loadShops(this); if (MyAccounts.hasAny(this)) MyAccounts.load(this) }; if ("abo" in Home.cards(this)) runCatching { AboReport.load(this) }; if ("fin" in Home.cards(this)) runCatching { val sid = finShopId(); if (sid.isNotEmpty() && FinPos.latest(this, sid) == null) FinPos.load(this, sid, FinPos.lastDay(), false) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
+        bg({ Home.load(this).also { if ("purchases" in Home.cards(this)) runCatching { Purchases.load(this) }; if ("loads" in Home.cards(this)) runCatching { Loads.load(this) }; if ("mine" in Home.cards(this)) runCatching { if (MyAccounts.shopsCached(this) == null) MyAccounts.loadShops(this); if (MyAccounts.hasAny(this)) MyAccounts.load(this) }; if ("abo" in Home.cards(this)) runCatching { AboReport.load(this) }; if ("fin" in Home.cards(this)) runCatching { val sid = finShopId(); if (sid.isNotEmpty() && FinPos.latest(this, sid) == null) FinPos.load(this, sid, FinPos.lastDay(), false) }; if ("removed" in Home.cards(this)) runCatching { Removed.loadToday(this) } } }) { e -> loadingHome = false; homeErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
     }
 
     private fun bg(work: () -> String?, done: (String?) -> Unit) {
@@ -169,7 +176,7 @@ class MainActivity : Activity() {
     }
     @Deprecated("back")
     private val SUB = mapOf("menu" to "home", "purchase" to "purchases", "loads" to "home", "load" to "loads", "shift" to "shifts", "shifts" to "home", "history" to "shifts", "expenses" to "home", "diffs" to "home", "reviews" to "home", "wallets" to "home",
-        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home", "charts" to "home", "fin" to "home")
+        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home", "charts" to "home", "fin" to "home", "removed" to "home", "set_notify" to "menu")
     private var shiftBack = "shifts"
     private val SUB_TITLE = mapOf("menu" to ("الإعدادات" to "اختار القسم"), "shoplink" to ("📱 ربط موبايل المحل" to "مرة واحدة · المدير أو الأونر بس"), "purchase" to ("فاتورة مشتريات" to "كل اللي متسجّل عليها"),
         "loads" to ("🚚 التحميل والتفريغ" to "طلبات المناديب وحالتها"), "load" to ("طلب تحميل / تفريغ" to "الشيت وصورة السيستم جنب بعض"),
@@ -177,7 +184,8 @@ class MainActivity : Activity() {
         "diffs" to ("العجز والزيادة" to "ورديات الشهر ده"), "reviews" to ("📋 تقارير التقفيل" to "تقرير كل وردية المحاسب قفلها، يوم بيوم"), "wallets" to ("رصيد المحافظ" to "رسايل كل محفظة النهارده"),
         "set_account" to ("👤 الأكونت" to "الصورة والقفل والخروج"), "set_link" to ("🔗 الربط" to "الصلاحيات والمحافظ والسجل"), "set_screen" to ("🎨 الشاشة" to "الشكل والكروت والتنبيهات"), "set_users" to ("👥 الأكونتات" to "مديرين لفروعك"),
         "mine" to ("💼 حسابي في المحلات" to "كل اللي اتسجّل على حسابك في الورديات"), "set_mine" to ("💼 اربط حسابك" to "اسمك في عملاء كل محل"),
-        "abo" to ("📊 تقرير أبو سمرة اليومي" to "المبيعات والمفروض يتحصّل لكل فرع"), "charts" to ("📈 الرسوم البيانية" to "المبيعات والعجز والمصروفات بالرسم"), "fin" to ("💰 الموقف المالي" to "الصافي زاد أو قل ليه، يوم بيوم"))
+        "abo" to ("📊 تقرير أبو سمرة اليومي" to "المبيعات والمفروض يتحصّل لكل فرع"), "charts" to ("📈 الرسوم البيانية" to "المبيعات والعجز والمصروفات بالرسم"), "fin" to ("💰 الموقف المالي" to "الصافي زاد أو قل ليه، يوم بيوم"),
+        "removed" to ("🗑️ الأصناف المحذوفة" to "اللي الكاشير شاله من فواتير البيع"), "set_notify" to ("🔔 الإشعارات" to "إيه اللي يطلعلك شباك وإيه لأ"))
     override fun onBackPressed() { if (Account.mode(this).isEmpty() && page == "set_link") { go("home"); return }; (if (page == "shift") shiftBack else SUB[page])?.let { go(it) } ?: if (page != "home") go("home") else super.onBackPressed() }
 
     // الموبايل ده محتاج صلاحيات القراية؟ لأ لو «مش بيقرا محافظ» أو مفيش ولا محفظة شغالة عليه (أونر أو مدير مش موصّل)
@@ -220,7 +228,7 @@ class MainActivity : Activity() {
         if (mode0 == "user" && !unlocked) { pinPage("unlock"); return }
         val mode = Account.mode(this)
         appBar()
-        when (page) { "menu" -> { menuPage(); return }; "set_account" -> { setAccount(); return }; "set_link" -> { setLink(); return }; "set_screen" -> { setScreen(); return }; "set_users" -> { setUsers(); return }; "set_mine" -> { setMine(); return } }
+        when (page) { "menu" -> { menuPage(); return }; "set_account" -> { setAccount(); return }; "set_link" -> { setLink(); return }; "set_screen" -> { setScreen(); return }; "set_users" -> { setUsers(); return }; "set_mine" -> { setMine(); return }; "set_notify" -> { setNotify(); return } }
 
         // صلاحية مقفولة؟ تنبيه صغير يفتح ☰ · بس لو الموبايل ده فعلًا بيقرا محافظ
         if (needsPerms() && !allOk()) root.addView(card().apply {
@@ -253,7 +261,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         if (SUB_TITLE[page] == null) root.addView(tabs)
-        when (page) { "transfers" -> transfers(); "purchases" -> purchasesPage(); "purchase" -> purchaseDetail(); "loads" -> loadsPage(); "load" -> loadDetail(); "mine" -> minePage(); "abo" -> aboPage(); "charts" -> chartsPage(); "fin" -> finPage(); "shifts" -> shiftsPage(); "history" -> historyPage(); "shift" -> shiftDetail(); "expenses" -> expensesPage(); "diffs" -> diffsPage(); "reviews" -> reviewsPage(); "wallets" -> walletsPage(); else -> home() }
+        when (page) { "transfers" -> transfers(); "purchases" -> purchasesPage(); "purchase" -> purchaseDetail(); "loads" -> loadsPage(); "load" -> loadDetail(); "mine" -> minePage(); "abo" -> aboPage(); "charts" -> chartsPage(); "fin" -> finPage(); "removed" -> removedPage(); "shifts" -> shiftsPage(); "history" -> historyPage(); "shift" -> shiftDetail(); "expenses" -> expensesPage(); "diffs" -> diffsPage(); "reviews" -> reviewsPage(); "wallets" -> walletsPage(); else -> home() }
     }
 
     // ── الهيدر الثابت فوق: بلون الثيم، العلامة واسم التطبيق، وفلتر الفروع ──
@@ -296,9 +304,11 @@ class MainActivity : Activity() {
         val items = listOfNotNull(
             Triple("set_account", "👤 الأكونت", if (mode == "shop") "موبايل المحل · فك الربط" else "الصورة، الرقم السري، البصمة، والخروج"),
             Triple("set_link", "🔗 الربط", "الصلاحيات، المحافظ، موبايل المحل، والسجل"),
-            if (mode == "user") Triple("set_screen", "🎨 الشاشة", "الشكل والألوان، الكروت، والتنبيهات") else null,
+            if (mode == "user") Triple("set_screen", "🎨 الشاشة", "الشكل والألوان، الكروت، وحدود التنبيهات") else null,
+            if (mode == "user") Triple("set_notify", "🔔 الإشعارات", "إيه اللي يطلعلك شباك وإيه لأ: الأصناف المحذوفة، المشتريات، المصروفات…") else null,
             if (mode == "user") Triple("set_mine", "💼 حسابي في المحلات", "اسمك في عملاء كل محل، وكل اللي بيتسجّل عليه يبانلك") else null,
             if (mode == "user") Triple("charts", "📈 الرسوم البيانية", "المبيعات طالعة ولا نازلة، عجوزات الكاشيرية، المصروفات، والفروع") else null,
+            if (mode == "user") Triple("removed", "🗑️ الأصناف المحذوفة", "كل صنف الكاشير شاله من فاتورة: مين، إمتى بالثانية، والفاتورة") else null,
             if (mode == "user") Triple("fin", "💰 الموقف المالي", "الصافي زاد أو قل ليه: المفروض كان يزيد كام، والمصروفات خدت كام") else null,
             if (mode == "user" && AboReport.has(this)) Triple("abo", "📊 تقرير أبو سمرة اليومي", "مبيعات كل فرع والمفروض يتحصّل واتحصّل كام") else null,
             if (mode == "user" && Account.role(this) in listOf("owner", "manager")) Triple("set_users", "👥 الأكونتات", "اعمل أكونت مدير لفرع من فروعك") else null,
@@ -527,6 +537,54 @@ class MainActivity : Activity() {
         root.addView(log)
     }
 
+    // 🔔 الإشعارات: كل نوع يطلعلك شباك ولا لأ. اللي بتقفله بيفضل ظاهر عادي في صفحته كتقرير
+    private fun setNotify() {
+        root.addView(text("اختار إيه اللي يطلعلك عليه شباك عايم (أو إشعار). اللي بتقفله مبيختفيش: بيفضل ظاهر عادي في صفحته في التطبيق.", 12.5f, MUTED).apply { setPadding(dp(6), dp(14), dp(6), 0) })
+        if (!Settings.canDrawOverlays(this)) root.addView(text("⚠️ إذن «الشباك العايم» مقفول على الموبايل ده، فهينزلك إشعار عادي بداله. فعّله من 🔗 الربط.", 12f, "#B3261E", true).apply { setPadding(dp(6), dp(10), dp(6), 0) })
+
+        section("🗑️ الكاشير حذف صنف من فاتورة بيع")
+        val rm = card()
+        rm.addView(text("بيقولك الكاشير مين، حذف أنهي صنف، الكمية، رقم الفاتورة، والوقت بالثانية، علشان تراجع على الكاميرا. التطبيق بيشيّك كل ربع ساعة تقريبًا.", 12.5f, MUTED))
+        rm.addView(check("🗑️ اعرضلي شباك لما صنف يتحذف من فاتورة", Removed.notifyOn(this)) { v -> Removed.setNotify(this, v); render() })
+        val rmShops = objs(j(Home.cached(this), "shops"))
+        if (Removed.notifyOn(this) && rmShops.size > 1) {
+            rm.addView(text("الفروع", 13.5f, INK, true).apply { setPadding(dp(4), dp(12), 0, dp(2)) })
+            val offR = Removed.offShops(this)
+            rmShops.forEach { s -> val id = s.optString("id"); rm.addView(check("📍 " + s.optString("name"), id !in offR) { v -> Removed.setShop(this, id, v) }) }
+        }
+        val rat = Removed.lastCheck(this)
+        rm.addView(text(if (rat == 0L) "لسه مشيّكش · أول مرة بيحفظ المحذوف اللي موجود من غير ما ينبّه" else "آخر مرة شيّك من " + ago(rat.toDouble()), 11.5f, FAINT).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+        rm.addView(button("افتح الأصناف المحذوفة", false) { go("removed") }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(10) } })
+        root.addView(rm)
+
+        section("🧾 إشعار فواتير المشتريات")
+        val inv = card()
+        inv.addView(text("التطبيق بيشوف فواتير فروعك كل ربع ساعة تقريباً، ولو فيه جديد يطلعلك شباك عايم زي بتاع التحويلات، ولما تدوس «افتح الفاتورة» تفتح على طول.", 12.5f, MUTED))
+        inv.addView(check("🆕 فاتورة جديدة اتسجلت", InvoiceWatch.newOn(this)) { v -> InvoiceWatch.setNew(this, v) })
+        inv.addView(check("🏷️ أسعار اتغيرت في فاتورة (زيادة أو نقص)", InvoiceWatch.priceOn(this)) { v -> InvoiceWatch.setPrice(this, v) })
+        val invShops = objs(j(Home.cached(this), "shops"))
+        if (invShops.size > 1) {
+            inv.addView(text("الفروع", 13.5f, INK, true).apply { setPadding(dp(4), dp(12), 0, dp(2)) })
+            val offS = InvoiceWatch.offShops(this)
+            invShops.forEach { s -> val id = s.optString("id"); inv.addView(check("📍 " + s.optString("name"), id !in offS) { v -> InvoiceWatch.setShop(this, id, v) }) }
+        }
+        inv.addView(check("🚚 طلب تحميل أو تفريغ اتعتمد (الشيت وصورة السيستم)", Loads.notifyOn(this)) { v -> Loads.setNotify(this, v) })
+        inv.addView(check("💼 عملية جديدة على حسابك في محل (ضاف، شال، حوّل)", MyAccounts.notifyOn(this)) { v -> MyAccounts.setNotify(this, v) })
+        val at = InvoiceWatch.lastCheck(this)
+        inv.addView(text(if (at == 0L) "لسه مشيّكش · أول مرة بيحفظ الفواتير اللي موجودة من غير ما ينبّه" else "آخر مرة شيّك من " + ago(at.toDouble()), 11.5f, FAINT).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+        root.addView(inv)
+
+        section("⚡ إشعارات فورية")
+        val pu = card()
+        pu.addView(text("بيوصلك على طول (في خلال دقيقة)، حتى لو التطبيق مقفول، بنفس الشباك العايم. «افتح الوردية» بيفتحها هنا.", 12.5f, MUTED))
+        pu.addView(check("🧾 الكاشير سجّل مصروف", Push.expenseOn(this)) { v -> Push.setExpense(this, v) })
+        pu.addView(check("📋 تقرير التقفيل (المحاسب قفل وردية: المبيعات والعجز والمصروفات)", Push.closeOn(this)) { v -> Push.setClose(this, v) })
+        pu.addView(text(if (Push.ready(this)) "✓ الموبايل ده متسجّل للإشعارات الفورية" else "⏳ الموبايل ده لسه بيتسجّل · افتح التطبيق وهو على النت", 11.5f, if (Push.ready(this)) "#1B7F3B" else FAINT).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+        pu.addView(text("الاختيار متحفوظ على أكونتك، فبيتطبّق على كل أجهزتك (وهو نفسه اللي في الجرس 🔔 في تطبيق الورديات).", 11.5f, FAINT).apply { setPadding(dp(4), dp(4), dp(4), 0) })
+        root.addView(pu)
+
+    }
+
     // 🎨 الشاشة: الثيم، الكروت، التنبيهات
     private fun setScreen() {
         section("🎨 شكل التطبيق · بيتحفظ على أكونتك (ويبان في تطبيق الورديات كمان)")
@@ -565,32 +623,7 @@ class MainActivity : Activity() {
         Home.CARDS.forEach { (k, l) -> cards.addView(check(l, k in chosen) { v -> if (v) chosen.add(k) else chosen.remove(k); Home.setCards(this, chosen.toSet()) }) }
         root.addView(cards)
 
-        section("🧾 إشعار فواتير المشتريات")
-        val inv = card()
-        inv.addView(text("التطبيق بيشوف فواتير فروعك كل ربع ساعة تقريباً، ولو فيه جديد يطلعلك شباك عايم زي بتاع التحويلات، ولما تدوس «افتح الفاتورة» تفتح على طول.", 12.5f, MUTED))
-        inv.addView(check("🆕 فاتورة جديدة اتسجلت", InvoiceWatch.newOn(this)) { v -> InvoiceWatch.setNew(this, v) })
-        inv.addView(check("🏷️ أسعار اتغيرت في فاتورة (زيادة أو نقص)", InvoiceWatch.priceOn(this)) { v -> InvoiceWatch.setPrice(this, v) })
-        val invShops = objs(j(Home.cached(this), "shops"))
-        if (invShops.size > 1) {
-            inv.addView(text("الفروع", 13.5f, INK, true).apply { setPadding(dp(4), dp(12), 0, dp(2)) })
-            val offS = InvoiceWatch.offShops(this)
-            invShops.forEach { s -> val id = s.optString("id"); inv.addView(check("📍 " + s.optString("name"), id !in offS) { v -> InvoiceWatch.setShop(this, id, v) }) }
-        }
-        if (!Settings.canDrawOverlays(this)) inv.addView(text("⚠️ إذن «الشباك العايم» مقفول على الموبايل ده، فهينزلك إشعار عادي بداله. فعّله من 🔗 الربط.", 12f, "#B3261E", true).apply { setPadding(dp(4), dp(10), dp(4), 0) })
-        inv.addView(check("🚚 طلب تحميل أو تفريغ اتعتمد (الشيت وصورة السيستم)", Loads.notifyOn(this)) { v -> Loads.setNotify(this, v) })
-        inv.addView(check("💼 عملية جديدة على حسابك في محل (ضاف، شال، حوّل)", MyAccounts.notifyOn(this)) { v -> MyAccounts.setNotify(this, v) })
-        val at = InvoiceWatch.lastCheck(this)
-        inv.addView(text(if (at == 0L) "لسه مشيّكش · أول مرة بيحفظ الفواتير اللي موجودة من غير ما ينبّه" else "آخر مرة شيّك من " + ago(at.toDouble()), 11.5f, FAINT).apply { setPadding(dp(4), dp(10), dp(4), 0) })
-        root.addView(inv)
-
-        section("⚡ إشعارات فورية")
-        val pu = card()
-        pu.addView(text("بيوصلك على طول (في خلال دقيقة)، حتى لو التطبيق مقفول، بنفس الشباك العايم. «افتح الوردية» بيفتحها هنا.", 12.5f, MUTED))
-        pu.addView(check("🧾 الكاشير سجّل مصروف", Push.expenseOn(this)) { v -> Push.setExpense(this, v) })
-        pu.addView(check("📋 تقرير التقفيل (المحاسب قفل وردية: المبيعات والعجز والمصروفات)", Push.closeOn(this)) { v -> Push.setClose(this, v) })
-        pu.addView(text(if (Push.ready(this)) "✓ الموبايل ده متسجّل للإشعارات الفورية" else "⏳ الموبايل ده لسه بيتسجّل · افتح التطبيق وهو على النت", 11.5f, if (Push.ready(this)) "#1B7F3B" else FAINT).apply { setPadding(dp(4), dp(10), dp(4), 0) })
-        pu.addView(text("الاختيار متحفوظ على أكونتك، فبيتطبّق على كل أجهزتك (وهو نفسه اللي في الجرس 🔔 في تطبيق الورديات).", 11.5f, FAINT).apply { setPadding(dp(4), dp(4), dp(4), 0) })
-        root.addView(pu)
+        root.addView(button("🔔 الإشعارات: إيه اللي يطلعلك شباك وإيه لأ", false) { go("set_notify") }.apply { layoutParams = LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(14) } })
 
         section("🔔 التنبيهات")
         val al = card()
@@ -697,6 +730,7 @@ class MainActivity : Activity() {
         if (all.isEmpty()) { root.addView(text("مفيش محلات على الأكونت ده", 13f, MUTED)); return }
         if ("abo" in Home.cards(this)) aboHome()
         if ("fin" in Home.cards(this)) finHome()
+        if ("removed" in Home.cards(this)) removedHome()
         chartsHome()
 
         // نفس التحويل ممكن يكون له نسخة في كل فرع على نفس الحساب: نعدّه مرة واحدة
@@ -1391,6 +1425,94 @@ class MainActivity : Activity() {
             root.addView(box)
         }
         root.addView(text("المفروض يتحصّل = صافي المبيعات (المبيعات − المرتجع) × نسبة الفرع · اتحصّل فعلي = اللي اتدفع لأبو سمرة من برنامج الفرع. التقرير بيتقفل كل ليلة 1:30 لليوم اللي فات.", 11f, FAINT).apply { setPadding(dp(4), dp(16), dp(4), dp(10)) })
+    }
+
+    // ── 🗑️ الأصناف المحذوفة من فواتير البيع (Removed.kt + posRemoved على السيرفر) ──
+    private var loadingRem = false
+    private var remErr: String? = null
+    private fun refreshRemoved(fresh: Boolean) {
+        if (loadingRem) { swipe?.isRefreshing = false; return }
+        loadingRem = true; remErr = null; if (page == "removed") render()
+        bg({ Removed.load(this, fresh) }) { e -> loadingRem = false; remErr = e; if (fresh && e == null) toast("اتحدّث ✓"); render() }
+    }
+    // فلتر الفرع اللي فوق
+    private fun remShop(data: JSONObject?): String {
+        val sel = Home.shop(this)
+        val ids = objs(j(data, "shops")).map { it.optString("shopId") }
+        return if (sel.isNotEmpty() && sel in ids) sel else ""
+    }
+    private fun remMulti(data: JSONObject?) = remShop(data).isEmpty() && objs(j(data, "shops")).size > 1
+
+    // كارت في الرئيسية: النهارده
+    private fun removedHome() {
+        val d = Removed.today(this)
+        val l = Removed.rows(d, remShop(d))
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12)); background = round(CARD, 22)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+            addView(TextView(this@MainActivity).apply { text = "🗑️"; textSize = 22f; gravity = Gravity.CENTER
+                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.parseColor("#E53935")); alpha = 50 }
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) } })
+            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                addView(text("الأصناف المحذوفة من الفواتير", 15.5f, INK, true))
+                when {
+                    d == null -> addView(text("اللي الكاشير شاله من فواتير البيع · دوس تشوف", 11.5f, MUTED))
+                    l.isEmpty() -> addView(text("النهارده: مفيش حاجة اتحذفت ✓", 13.5f, "#1B7F3B", true))
+                    else -> {
+                        addView(text("النهارده: ${l.size} صنف اتحذف", 14f, "#C62828", true))
+                        val x = l[0]
+                        addView(text("آخرهم: ${x.optString("user")} · ${x.optString("item").take(30)} · ${Removed.time(x, false)}", 11.5f, MUTED))
+                    }
+                } })
+            addView(text("‹", 24f, FAINT, true))
+            setOnClickListener { Removed.setRange(this@MainActivity, "t"); go("removed"); refreshRemoved(false) }
+        })
+    }
+
+    private fun removedPage() {
+        filterRow(listOf(
+            dropChip(listOf("t" to "النهارده", "y" to "امبارح", "7" to "آخر 7 أيام"), Removed.range(this)) { Removed.setRange(this, it); refreshRemoved(false) },
+            iconBtn(if (loadingRem) "⏳" else "↻") { refreshRemoved(true) },
+        ))
+        val data = Removed.cached(this)?.takeIf { it.optString("range") == Removed.range(this) && it.optString("to") == Removed.period(Removed.range(this)).second }
+        if (data == null) {
+            emptyCard(remErr?.let { "⚠️ $it" } ?: "بنجيب التقرير من البدر…")
+            if (!loadingRem && remErr == null) refreshRemoved(false)
+            if (remErr != null) root.addView(button("جرّب تاني", false) { remErr = null; refreshRemoved(true) })
+            return
+        }
+        val sid = remShop(data); val multi = remMulti(data)
+        val l = Removed.rows(data, sid)
+        root.addView(text("آخر تحديث " + SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG-u-nu-latn")).format(Date(data.optLong("at"))) + (remErr?.let { " · ⚠️ $it" } ?: ""), 11.5f, MUTED).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+        Removed.errors(data, sid).forEach { (n, e) ->
+            root.addView(text("⚠️ $n: $e", 12.5f, "#B3261E", true).apply { setPadding(dp(4), dp(8), dp(4), 0) })
+        }
+        // الملخص: كام صنف، ومين حذف كام
+        val sum = card()
+        sum.addView(text(if (l.isEmpty()) "مفيش أصناف اتحذفت ✓" else "${l.size} صنف اتحذف من ${l.map { it.optString("shopId") + it.optString("bill") }.distinct().size} فاتورة", 16f, if (l.isEmpty()) "#1B7F3B" else "#C62828", true))
+        if (l.isNotEmpty()) {
+            val by = l.groupBy { it.optString("user").ifBlank { "؟" } }.toList().sortedByDescending { it.second.size }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, 0) }
+            by.forEach { (u, xs) -> row.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(4), 0, 0)
+                addView(text("👤 $u", 13.5f, INK), LinearLayout.LayoutParams(0, -2, 1f)); addView(text("${xs.size} صنف", 13.5f, INK, true)) }) }
+            sum.addView(row)
+        }
+        root.addView(sum)
+        // الصفوف يوم بيوم، الأحدث الأول
+        var lastDay = ""
+        l.forEach { x ->
+            val day = x.optString("at").take(10)
+            if (day != lastDay && Removed.range(this) == "7") { section(finDayName(day).let { if (day == Home.dayKey(System.currentTimeMillis())) "النهارده · " + it else it }); lastDay = day }
+            root.addView(card().apply {
+                addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
+                    addView(text(x.optString("item"), 15f, INK, true), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(pill(Removed.qty(x), "#FDE7E6", "#C62828", 12.5f).apply { setPadding(dp(10), dp(3), dp(10), dp(3)) }) })
+                addView(text("👤 ${x.optString("user")}  ·  🧾 فاتورة ${x.optString("bill")}", 13f, MUTED).apply { setPadding(0, dp(4), 0, 0) })
+                addView(text("🕒 " + Removed.time(x) + (if (multi) "  ·  📍 " + x.optString("shop") else ""), 13f, INK, true).apply { setPadding(0, dp(2), 0, 0) })
+            })
+        }
+        root.addView(text("من تقرير «الأصناف المحذوفة من فواتير البيع» في البدر: كل صنف الكاشير شاله من فاتورة. الوقت بالثانية علشان تراجع على الكاميرا. الشباك بيتظبط من ☰ ← 🔔 الإشعارات، والتقرير هنا بيفضل ظاهر دايمًا.", 11f, FAINT).apply { setPadding(dp(4), dp(16), dp(4), dp(10)) })
     }
 
     // ── 💰 الموقف المالي: الصافي زاد أو قل ليه · محلك بس (FinPos.kt + finPos على السيرفر) ──
