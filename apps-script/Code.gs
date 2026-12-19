@@ -287,6 +287,7 @@ function doPost(e) {
     if (body.action === 'aboCol') return json_(aboCol_(body));
     if (body.action === 'finPos') return json_(finPos_(body));
     if (body.action === 'finPrices') return json_(finPrices_(body));
+    if (body.action === 'delivDue') return json_(delivDue_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -1820,6 +1821,170 @@ function finPrices_(d) {
   } catch (e) {
     const m = String(e.message || e);
     return { ok: false, error: m === 'poslogin' ? 'poslogin' : 'pos', detail: m.slice(0, 200) };
+  }
+}
+
+// ───────── 🛵 قبض الدليفري ─────────
+// إعداد المحل (shops/{id}.deliveryPay): { on, mode: hour|order|both|pct, hour, order, pct, count, since: 'yyyy-MM-dd' }
+// مفيش حضور وانصراف: كل حاجة من «تقرير رسوم التوصيل» في البدر (tools/bill-adds-fee) — كل فاتورة عليها رسوم توصيل = أوردر.
+// • بالأوردر / بالنسبة: كل أوردر بيزوّد الرصيد، والكاشير بيقبّضه في أي وقت.
+// • بالساعة: الدليفري بيتحسب إنه جه قبل أول أوردر بربع ساعة، ومشي ساعة القبض (أول أوردر 1:15 = جه 1:00).
+//   كل قبض بيقفل فترة، والفترة الجاية بتبدأ من أول أوردر بعده. لو عدّى 4 ساعات من غير ولا أوردر ومفيش قبض،
+//   الفترة بتتقفل بعد آخر أوردر بربع ساعة (علشان يوم مااتقبضش مايتحسبش لحد تاني يوم). الساعات × عدد الدليفرية.
+// المستحق = كل اللي اتحسب من يوم البداية − كل اللي اتصرف (مصروفات «قبض دليفري»). الباقي بيترحّل، والزيادة بتتخصم.
+const DELIV_MAX_DAYS_ = 30;
+const DELIV_LEAD_MS_ = 15 * 60000;       // قبل أول أوردر بربع ساعة
+const DELIV_GAP_MS_ = 4 * 3600 * 1000;   // 4 ساعات من غير أوردرات = الفترة خلصت
+function delivR_(x) { return Math.round((Number(x) || 0) * 100) / 100; }
+function delivDayOf_(ms) { return Utilities.formatDate(new Date(ms), 'Africa/Cairo', 'yyyy-MM-dd'); }
+function delivDayMs_(day) { return Utilities.parseDate(day + ' 00:00:00', 'Africa/Cairo', 'yyyy-MM-dd HH:mm:ss').getTime(); }
+function delivCfg_(shop) {
+  const c = shop.deliveryPay || {};
+  return { on: !!c.on, mode: ['hour', 'order', 'both', 'pct'].indexOf(c.mode) >= 0 ? c.mode : 'order', hour: Number(c.hour) || 0, order: Number(c.order) || 0, pct: Number(c.pct) || 0,
+    count: Math.max(1, Math.round(Number(c.count) || 1)), since: /^\d{4}-\d{2}-\d{2}$/.test(String(c.since || '')) ? String(c.since) : '' };
+}
+function delivAccess_(idToken, shopId) {
+  const uid = uidOf_(idToken);
+  if (!uid) return { error: 'login' };
+  const ur = req_('get', FS + '/users/' + uid);
+  const u = ur.code === 200 ? fields_(ur.json) : {};
+  if (!u.role || u.disabled || u.role === 'worker') return { error: 'role' };
+  if (['admin', 'support'].indexOf(u.role) < 0 && (u.shopIds || []).indexOf(shopId) < 0) return { error: 'shop' };
+  return { uid: uid, role: u.role };
+}
+// الأيام من يوم البداية لحد النهارده (آخر 30 يوم بالكتير)
+function delivDays_(since, now) {
+  const today = delivDayOf_(now);
+  const out = [];
+  const ms = delivDayMs_(today) + 12 * 3600 * 1000;
+  for (let i = 0; i < DELIV_MAX_DAYS_; i++) {
+    const d = delivDayOf_(ms - i * 86400000);
+    if (since && d < since) break;
+    out.unshift(d);
+  }
+  return out;
+}
+// «تقرير رسوم التوصيل»: الفواتير اللي ليها رسوم توصيل أكبر من صفر (الأعمدة بالاسم علشان لو الترتيب اتغير)
+function delivFeeRows_(h) {
+  const rows = finRows_(h);
+  const hi = rows.findIndex(function (r) { return r.some(function (c) { return /رسوم\s*التوصيل/.test(c); }) && r.some(function (c) { return /تاريخ/.test(c); }); });
+  if (hi < 0) throw new Error('posfmt');
+  const head = rows[hi];
+  const col = function (re) { for (let i = 0; i < head.length; i++) if (re.test(head[i])) return i; return -1; };
+  const iFee = col(/رسوم\s*التوصيل/), iDate = col(/تاريخ/), iNo = col(/رقم\s*الفاتور/), iNet = col(/صاف/);
+  const out = [];
+  rows.slice(hi + 1).forEach(function (r) {
+    if (!/^\d+$/.test(String(r[0] || '').trim()) || r.length < head.length - 1) return;
+    const fee = finNum_(r[iFee]);
+    if (!(fee > 0)) return;
+    const m = String(r[iDate] || '').match(/(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})(?::(\d{2}))?/);
+    if (!m) return;
+    const ms = Utilities.parseDate(m[1] + ' ' + m[2] + ':' + (m[3] || '00'), 'Africa/Cairo', 'yyyy-MM-dd HH:mm:ss').getTime();
+    out.push({ no: iNo >= 0 ? r[iNo] : '', ms: ms, fee: fee, net: iNet >= 0 ? finNum_(r[iNet]) : 0 });
+  });
+  return out.sort(function (a, b) { return a.ms - b.ms; });
+}
+// اللي اتصرف: مصروفات «قبض دليفري» في ورديات المحل من يوم البداية (مش الممسوحة)
+function delivPaid_(shopId, days, sinceMs) {
+  const months = days.map(function (d) { return d.slice(0, 7); }).filter(function (m, i, a) { return a.indexOf(m) === i; });
+  const q = req_('post', FS + ':runQuery', { structuredQuery: {
+    from: [{ collectionId: 'shifts' }],
+    where: { compositeFilter: { op: 'AND', filters: [eqF_('shopId', shopId), { fieldFilter: { field: { fieldPath: 'month' }, op: 'IN', value: { arrayValue: { values: months.map(function (m) { return { stringValue: m }; }) } } } }] } },
+    select: { fields: [{ fieldPath: 'cashierName' }] }
+  } });
+  if (q.code !== 200) throw new Error('shifts');
+  const shifts = (q.json || []).filter(function (x) { return x.document; }).map(function (x) { return { name: x.document.name, cashier: fields_(x.document).cashierName || '' }; });
+  const out = [];
+  for (let i = 0; i < shifts.length; i += 40) {
+    const part = shifts.slice(i, i + 40);
+    const res = UrlFetchApp.fetchAll(part.map(function (s) {
+      return { url: 'https://firestore.googleapis.com/v1/' + s.name + ':runQuery', method: 'post', contentType: 'application/json', headers: headers_(), muteHttpExceptions: true,
+        payload: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'entries' }], where: eqF_('kind', 'delivery') } }) };
+    }));
+    res.forEach(function (r, k) {
+      let j = null; try { j = JSON.parse(r.getContentText()); } catch (e) { j = null; }
+      if (r.getResponseCode() !== 200 || !Array.isArray(j)) throw new Error('entries');
+      j.filter(function (x) { return x.document; }).forEach(function (x) {
+        const e = fields_(x.document);
+        if (e.type !== 'expense' || e.deleted) return;
+        const ms = e.createdAtLocal ? new Date(e.createdAtLocal).getTime() : (e.createdAt ? new Date(e.createdAt).getTime() : 0);
+        if (!ms || ms < sinceMs) return;
+        out.push({ ms: ms, amount: Number(e.amount) || 0, by: e.byName || part[k].cashier, unmatched: !!e.delivUnmatched });
+      });
+    });
+  }
+  return out.sort(function (a, b) { return a.ms - b.ms; });
+}
+// فترات الشغل (للحساب بالساعة): بتبدأ قبل أول أوردر بربع ساعة (ومش قبل القبض اللي فات)، وبتخلص بالقبض،
+// أو بعد آخر أوردر بربع ساعة لو عدّى 4 ساعات من غير أوردرات، أو دلوقتي لو لسه شغالة.
+function delivPeriods_(orders, pays, sinceMs, now) {
+  const cuts = pays.map(function (p) { return p.ms; }).concat([now]);
+  const out = [];
+  let from = sinceMs;
+  cuts.forEach(function (cut, ci) {
+    const os = orders.filter(function (o) { return o.ms >= from && o.ms < cut; });
+    let cur = null;
+    os.forEach(function (o) {
+      if (cur && o.ms - cur.last > DELIV_GAP_MS_) { cur.end = cur.last + DELIV_LEAD_MS_; cur.gap = true; out.push(cur); cur = null; }
+      if (!cur) cur = { start: Math.max(from, o.ms - DELIV_LEAD_MS_), first: o.ms, last: o.ms, n: 0 };
+      cur.last = o.ms; cur.n++;
+    });
+    if (cur) {
+      const isNow = ci === cuts.length - 1;
+      if (isNow && now - cur.last > DELIV_GAP_MS_) { cur.end = cur.last + DELIV_LEAD_MS_; cur.gap = true; }
+      else { cur.end = cut; cur.paid = !isNow; cur.live = isNow; }
+      out.push(cur);
+    }
+    from = cut;
+  });
+  return out;
+}
+// d: { idToken, shopId } ← { due, earned, paid, orders, periods[], payments[] }
+function delivDue_(d) {
+  const a = delivAccess_(d.idToken, String(d.shopId || ''));
+  if (a.error) return { ok: false, error: a.error };
+  const sr = req_('get', FS + '/shops/' + d.shopId);
+  if (sr.code !== 200) return { ok: false, error: 'shop' };
+  const shop = fields_(sr.json);
+  const cfg = delivCfg_(shop);
+  if (!cfg.on) return { ok: false, error: 'off' };
+  const now = Date.now();
+  const days = delivDays_(cfg.since, now);
+  const sinceMs = delivDayMs_(days[0]);
+  try {
+    const c = posConnFor_(shop);
+    if (!c) return { ok: false, error: 'noconn' };
+    const from = days[0], to = days[days.length - 1];
+    const cache = CacheService.getScriptCache();
+    const ck = 'dvFee_' + md5_(c.url + from + to + Math.floor(now / 120000));
+    const hit = cache.get(ck);
+    let orders;
+    if (hit) orders = JSON.parse(hit);
+    else {
+      orders = delivFeeRows_(posGet_(c, 'tools/bill-adds-fee?from=' + from + '&to=' + to + '&client_id=x&user_id=x&sale_point_id=x&delivery_man_id=x'))
+        .filter(function (o) { return o.ms >= sinceMs && o.ms <= now; }).map(function (o) { return { ms: o.ms, fee: o.fee, no: o.no }; });
+      const js = JSON.stringify(orders);
+      if (js.length < 95000) cache.put(ck, js, 120);
+    }
+    const pays = delivPaid_(d.shopId, days, sinceMs);
+    const paid = pays.reduce(function (t, x) { return t + x.amount; }, 0);
+    const feeSum = orders.reduce(function (t, o) { return t + o.fee; }, 0);
+    const useH = cfg.mode === 'hour' || cfg.mode === 'both', useO = cfg.mode === 'order' || cfg.mode === 'both';
+    const periods = useH ? delivPeriods_(orders, pays, sinceMs, now) : [];
+    const hours = periods.reduce(function (t, p) { return t + (p.end - p.start) / 3600000; }, 0);
+    const earned = (useH ? hours * cfg.hour * cfg.count : 0) + (useO ? orders.length * cfg.order : 0) + (cfg.mode === 'pct' ? feeSum * cfg.pct / 100 : 0);
+    // آخر أوردرات (من آخر قبض) علشان الكاشير يشوف اتحسب إزاي
+    const lastPay = pays.length ? pays[pays.length - 1].ms : sinceMs;
+    const recent = orders.filter(function (o) { return o.ms >= lastPay; });
+    return { ok: true, at: now, mode: cfg.mode, rates: { hour: cfg.hour, order: cfg.order, pct: cfg.pct, count: cfg.count }, since: days[0],
+      earned: delivR_(earned), paid: delivR_(paid), due: delivR_(earned - paid),
+      orders: orders.length, fees: delivR_(feeSum), hours: delivR_(hours),
+      recent: { from: lastPay, n: recent.length, fees: delivR_(recent.reduce(function (t, o) { return t + o.fee; }, 0)), firstMs: recent.length ? recent[0].ms : null, lastMs: recent.length ? recent[recent.length - 1].ms : null },
+      periods: periods.slice(-6).map(function (p) { return { start: p.start, end: p.end, first: p.first, n: p.n, hours: delivR_((p.end - p.start) / 3600000), paid: !!p.paid, live: !!p.live, gap: !!p.gap }; }),
+      payments: pays.slice(-6).map(function (x) { return { ms: x.ms, amount: x.amount, by: x.by, unmatched: x.unmatched }; }) };
+  } catch (e) {
+    const m = String(e.message || e);
+    return { ok: false, error: m === 'poslogin' ? 'poslogin' : m === 'posfmt' ? 'posfmt' : m === 'shifts' || m === 'entries' ? 'fs' : 'pos', detail: m.slice(0, 200) };
   }
 }
 
