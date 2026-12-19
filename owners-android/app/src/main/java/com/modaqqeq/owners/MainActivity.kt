@@ -731,9 +731,6 @@ class MainActivity : Activity() {
         if (data == null) return
         if (all.isEmpty()) { root.addView(text("مفيش محلات على الأكونت ده", 13f, MUTED)); return }
         if ("abo" in Home.cards(this)) aboHome()
-        if ("fin" in Home.cards(this)) finHome()
-        if ("removed" in Home.cards(this)) removedHome()
-        chartsHome()
 
         // نفس التحويل ممكن يكون له نسخة في كل فرع على نفس الحساب: نعدّه مرة واحدة
         val seen = HashSet<String>()
@@ -773,8 +770,13 @@ class MainActivity : Activity() {
         if ("expenses" in chosen) {
             val exps = todayShifts.flatMap { (sh, _) -> objs(j(sh, "expenses")) }
             val byKind = exps.groupBy { it.optString("kind") }.map { (k, l) -> k to l.sumOf { it.optDouble("amount") } }.sortedByDescending { it.second }.take(3)
-            tiles += tile("🧾 مصروفات النهارده", money.format(exps.sumOf { it.optDouble("amount") }) + " ج",
-                if (exps.isEmpty()) "لسه مفيش مصروفات النهارده" else "${exps.size} مصروف\n" + byKind.joinToString("\n") { "${it.first}: ${money.format(it.second)}" }, "#FF7A1A", "")
+            // مصروفات كل وردية النهارده: «وردية فلان: كذا ج»
+            val byShift = todayShifts.map { (sh, s) -> Triple(sh.optString("cashier").ifBlank { "كاشير" } + tag(s), objs(j(sh, "expenses")).sumOf { it.optDouble("amount") }, objs(j(sh, "expenses")).size) }
+                .filter { it.third > 0 }.sortedByDescending { it.second }
+            tiles += tile("🧾 المصروفات", money.format(exps.sumOf { it.optDouble("amount") }) + " ج",
+                if (exps.isEmpty()) "لسه مفيش مصروفات النهارده" else "النهارده · ${exps.size} مصروف\n" + byShift.take(4).joinToString("\n") { "وردية ${it.first}: ${money.format(it.second)}" } +
+                    (if (byShift.size > 4) "\n+ ${byShift.size - 4} وردية كمان" else "") +
+                    (if (byKind.isNotEmpty()) "\nأكبرها: " + byKind.first().let { "${it.first} ${money.format(it.second)}" } else ""), "#FF7A1A", "")
                 .apply { setOnClickListener { Expenses.setRange(this@MainActivity, "t"); go("expenses") } }
         }
         if ("diff" in chosen) {
@@ -849,6 +851,10 @@ class MainActivity : Activity() {
             tiles += tile("💼 حسابي في المحلات", "اربطه", "ليك حساب عميل في البدر بتاع محلاتك؟ اربطه وأي عملية عليه هتبانلك", "#A07CFF", "")
                 .apply { setOnClickListener { go("set_mine") } }
         }
+        if ("fin" in chosen) finTile()?.let { tiles += it }
+        if ("removed" in chosen) tiles += removedTile()
+        if ("charts" in chosen) tiles += tile("📈 الرسوم البيانية", Charts.DAYS.firstOrNull { it.first == Charts.days(this) }?.second ?: "",
+            "المبيعات طالعة ولا نازلة، عجوزات الكاشيرية، والمصروفات · دوس تشوف", "#A07CFF", "").apply { setOnClickListener { go("charts") } }
         tiles.chunked(2).forEach { pair ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(10), 0, 0) }
             pair.forEachIndexed { i, v -> row.addView(v, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i == 1) marginStart = dp(10) }) }
@@ -1446,30 +1452,16 @@ class MainActivity : Activity() {
     private fun remMulti(data: JSONObject?) = remShop(data).isEmpty() && objs(j(data, "shops")).size > 1
 
     // كارت في الرئيسية: النهارده
-    private fun removedHome() {
+    private fun removedTile(): View {
         val d = Removed.today(this)
         val l = Removed.rows(d, remShop(d))
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12)); background = round(CARD, 22)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-            addView(TextView(this@MainActivity).apply { text = "🗑️"; textSize = 22f; gravity = Gravity.CENTER
-                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.parseColor("#E53935")); alpha = 50 }
-                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) } })
-            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                addView(text("الأصناف المحذوفة من الفواتير", 15.5f, INK, true))
-                when {
-                    d == null -> addView(text("اللي الكاشير شاله من فواتير البيع · دوس تشوف", 11.5f, MUTED))
-                    l.isEmpty() -> addView(text("النهارده: مفيش حاجة اتحذفت ✓", 13.5f, "#1B7F3B", true))
-                    else -> {
-                        addView(text("النهارده: ${l.size} صنف اتحذف", 14f, "#C62828", true))
-                        val x = l[0]
-                        addView(text("آخرهم: ${x.optString("user")} · ${x.optString("item").take(30)} · ${Removed.time(x, false)}", 11.5f, MUTED))
-                    }
-                } })
-            addView(text("‹", 24f, FAINT, true))
-            setOnClickListener { Removed.setRange(this@MainActivity, "t"); go("removed"); refreshRemoved(false) }
-        })
+        return tile("🗑️ الأصناف المحذوفة", if (d == null) "—" else "${l.size} صنف",
+            when {
+                d == null -> "اللي الكاشير شاله من فواتير البيع · دوس تشوف"
+                l.isEmpty() -> "النهارده: مفيش حاجة اتحذفت ✓"
+                else -> l[0].let { x -> "النهارده\nآخرهم: ${x.optString("user")} · ${x.optString("item").take(30)} · ${Removed.time(x, false)}" }
+            }, if (l.isEmpty()) "#1B7F3B" else "#E53935", "")
+            .apply { setOnClickListener { Removed.setRange(this@MainActivity, "t"); go("removed"); refreshRemoved(false) } }
     }
 
     private fun removedPage() {
@@ -1559,29 +1551,18 @@ class MainActivity : Activity() {
     private fun finSigned(v: Double) = (if (v > 0.004) "+" else if (v < -0.004) "−" else "") + money.format(Math.abs(v)) + " ج"
 
     // كارت في الرئيسية: آخر يوم اتقفل
-    private fun finHome() {
-        val sid = finShopId(); if (sid.isEmpty()) return
+    private fun finTile(): View? {
+        val sid = finShopId(); if (sid.isEmpty()) return null
         val d = FinPos.latest(this, sid)
         val net = d?.optJSONObject("change")?.optDouble("net", 0.0) ?: 0.0
         val should = (d?.optJSONObject("profit")?.optDouble("should", 0.0) ?: 0.0) +
             (d?.let { FinPos.prices(this, sid, it.optString("day"))?.optDouble("total", 0.0) } ?: 0.0)
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12)); background = round(CARD, 22)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-            addView(TextView(this@MainActivity).apply { text = "💰"; textSize = 22f; gravity = Gravity.CENTER
-                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.parseColor(T.green)); alpha = 60 }
-                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) } })
-            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                addView(text("الموقف المالي" + (d?.let { " · " + finDayName(it.optString("day")).substringBefore(" ·") } ?: ""), 15.5f, INK, true))
-                if (d == null) addView(text("الصافي زاد أو قل ليه، يوم بيوم", 11.5f, MUTED))
-                else {
-                    addView(text((if (net >= 0) "الصافي زاد " else "الصافي قلّ ") + money.format(Math.abs(net)) + " ج", 14f, if (net >= 0) "#1B7F3B" else "#C62828", true))
-                    addView(text("المفروض كان " + (if (should >= 0) "يزيد " else "يقل ") + money.format(Math.abs(should)) + " ج · دوس تعرف ليه", 11.5f, MUTED))
-                } })
-            addView(text("‹", 24f, FAINT, true))
-            setOnClickListener { go("fin"); if (FinPos.cached(this@MainActivity, finShopId(), finDayKey()) == null) refreshFin(false) }
-        })
+        return tile("💰 الموقف المالي", if (d == null) "—" else (if (net >= 0) "+" else "-") + money.format(Math.abs(net)) + " ج",
+            if (d == null) "الصافي زاد أو قل ليه، يوم بيوم · دوس تشوف"
+            else finDayName(d.optString("day")).substringBefore(" ·") + "\n" + (if (net >= 0) "الصافي زاد" else "الصافي قلّ") +
+                "\nالمفروض كان " + (if (should >= 0) "يزيد " else "يقل ") + money.format(Math.abs(should)) + " ج",
+            if (net >= 0) "#1B7F3B" else "#E53935", "")
+            .apply { setOnClickListener { go("fin"); if (FinPos.cached(this@MainActivity, finShopId(), finDayKey()) == null) refreshFin(false) } }
     }
 
     private fun finPage() {
@@ -1827,20 +1808,6 @@ class MainActivity : Activity() {
         bg({ Charts.load(this) }) { e -> loadingCharts = false; chartsErr = e; if (say && e == null) toast("اتحدّثت ✓"); render() }
     }
     // كارت في الرئيسية بيفتح الرسوم
-    private fun chartsHome() {
-        root.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12)); background = round(CARD, 22)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-            addView(TextView(this@MainActivity).apply { text = "📈"; textSize = 22f; gravity = Gravity.CENTER
-                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.parseColor(T.violet)); alpha = 60 }
-                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) } })
-            addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                addView(text("الرسوم البيانية", 15.5f, INK, true)); addView(text("المبيعات طالعة ولا نازلة، عجوزات الكاشيرية، والمصروفات", 11.5f, MUTED)) })
-            addView(text("‹", 24f, FAINT, true))
-            setOnClickListener { go("charts") }
-        })
-    }
     private fun chartCard(title: String, sub: String, chart: View?, notes: List<Pair<String, String>> = emptyList(), legend: List<Pair<String, Int>> = emptyList()) {
         val box = card()
         box.addView(text(title, 16f, INK, true))
