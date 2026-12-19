@@ -3,11 +3,12 @@ import { CLOUD } from './cloud.js';
 import { closeRulesOf, nightState } from './closeRules.js';
 import { todayKey, toDate } from './lib';
 
-// 🛵 قبض الدليفري (shops/{id}.deliveryPay) — الحساب كله على السيرفر (apps-script/Code.gs → delivDue_):
-// الساعات من الحضور والانصراف، والأوردرات وقيمة التوصيل من «تقرير رسوم التوصيل» في برنامج البيع.
+// 🛵 قبض الدليفري (shops/{id}.deliveryPay) — الحساب كله على السيرفر (apps-script/Code.gs → delivDue_)
+// من «تقرير رسوم التوصيل» في برنامج البيع، من غير حضور وانصراف: كل فاتورة عليها رسوم توصيل = أوردر،
+// واللي بالساعة بيتحسب من قبل أول أوردر بربع ساعة لحد ساعة القبض.
 // الكاشير بتاع وردية الليل بس اللي بيصرف، ومايقدرش يصرف أكتر من المستحق. الساعات بعد الانصراف، والأوردرات في أي وقت.
 export const DELIV_MODES = { hour: 'بالساعة', order: 'بالأوردر', both: 'بالساعة والأوردر', pct: 'نسبة من قيمة التوصيل' };
-export const DELIV_DEF = { on: false, mode: 'order', hour: '', order: '', pct: '', people: [], since: '' };
+export const DELIV_DEF = { on: false, mode: 'order', hour: '', order: '', pct: '', count: 1, since: '' };
 export const delivPayOf = (shop) => ({ ...DELIV_DEF, ...(shop?.deliveryPay || {}) });
 
 // الوردية دي ليلية؟ (نفس معاد «الوردية الليلية بتفتح الساعة» اللي في شروط التقفيل)
@@ -21,12 +22,11 @@ export const delivRegOk = (shop, shift) => (shop?.registers || []).find((r) => r
 
 export const DELIV_ERR = {
   off: 'قبض الدليفري مقفول في إعدادات المحل',
-  nopeople: 'مفيش دليفري متحدد في إعدادات المحل',
   noconn: 'المحل مش مربوط ببرنامج البيع',
   poslogin: 'الدخول على برنامج البيع ما نجحش',
   posfmt: 'حساب الربط مش شايف «تقرير رسوم التوصيل» في برنامج البيع',
   pos: 'برنامج البيع مش بيرد',
-  fs: 'مش قادرين نقرا الحضور أو الورديات',
+  fs: 'مش قادرين نقرا الورديات',
   login: 'سجّل دخول تاني',
   role: 'مالكش صلاحية',
   shop: 'المحل ده مش من محلاتك',
@@ -50,3 +50,4 @@ export const delivErrText = (j) => DELIV_ERR[j?.error] || 'حصلت مشكلة �
 export const delivSoftErr = (j) => ['pos', 'poslogin', 'net', 'fs'].includes(j?.error);
 export const hm = (ms) => (ms ? new Date(ms).toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' }) : '—');
 export const dayLabel = (day) => (day === todayKey() ? 'النهارده' : day === todayKey(new Date(Date.now() - 864e5)) ? 'امبارح' : new Date(day + 'T12:00:00').toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'numeric' }));
+export const dayOfMs = (ms) => dayLabel(todayKey(new Date(ms)));

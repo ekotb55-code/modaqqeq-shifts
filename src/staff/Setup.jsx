@@ -6,7 +6,7 @@ import { Avatar, Icon, Modal, useToast } from '../ui.jsx';
 import { AVATAR_BG, INQUIRY_WALLETS, LINE_DEFAULTS, walletLinesOf, BUILTIN_EXPENSE_TYPES, DEFAULT_SHOP, MACHINE_PRESETS, REG_KIND, allOpen, isAdminRole, newRegister, newExpenseType, RATE_FROM, RATE_ON, repTopupOf, WALLETS, WALLET_MODE, walletModesOf, ROLE_LABEL, SETTLE, settleOf, WEEKDAYS, USERNAME_RE, cashierEmail, cashierPassword, changeAccountPassword, createAccount, uidByLogin, matches, normUsername, normShopName, DEFAULT_FEE_TIERS, tierFee, dateStr, flattenMachines, fmt, minutesBetween, todayKey, machineListOf, newMachine, newVault, num, pickImage, SUB_WALLETS } from '../lib';
 import { jardFixed, shiftJardOf } from '../shiftJard.js';
 import { closeRulesOf, shopOrders } from '../closeRules.js';
-import { DELIV_MODES, dayLabel, delivErrText, delivPayOf, fetchDelivDue } from '../delivPay.js';
+import { DELIV_MODES, dayOfMs, delivErrText, delivPayOf, fetchDelivDue } from '../delivPay.js';
 import { logAct } from '../activity.js';
 import { CLOUD } from '../cloud.js';
 import Workers from './Workers.jsx';
@@ -332,8 +332,7 @@ function ShopEditor({ shop, shops = [], profile }) {
       const vaults = f.vaults.filter((v) => v.name.trim()).map((v) => ({ ...v, name: v.name.trim() }));
       const vaultUpd = Object.fromEntries(Object.entries(vaultEdits).map(([id, v]) => [`vaultBalances.${id}`, num(v)]));
       const dp = f.deliveryPay;
-      const deliveryPay = { on: !!dp.on, mode: dp.mode, hour: num(dp.hour), order: num(dp.order), pct: num(dp.pct), people: (dp.people || []).filter((p) => p.uid), since: dp.since || (dp.on ? todayKey() : '') };
-      if (deliveryPay.on && !deliveryPay.people.length) { toast('اختار مين الدليفري في «قبض الدليفري»', 'err'); return; }
+      const deliveryPay = { on: !!dp.on, mode: dp.mode, hour: num(dp.hour), order: num(dp.order), pct: num(dp.pct), count: Math.max(1, Math.round(num(dp.count) || 1)), since: dp.since || (dp.on ? todayKey() : '') };
       await updateDoc(doc(db, 'shops', shop.id), { ...f, deliveryPay, inquiryFees: Object.fromEntries(Object.entries(f.inquiryFees || {}).map(([k, v]) => [k, num(v)])), registers, vaults, ...vaultUpd, machineList, machines: flattenMachines(machineList), name: f.name.trim() });
       await setDoc(doc(db, 'shopsPublic', shop.id), { name: f.name.trim() }, { merge: true });
       logAct('setup', `حفظ إعدادات محل ${f.name.trim()}`, { shopId: shop.id });
@@ -507,7 +506,7 @@ function ShopEditor({ shop, shops = [], profile }) {
 
       <CloseRulesSetup v={f.closeRules} onChange={(v) => set('closeRules', v)} />
 
-      <DeliveryPaySetup v={f.deliveryPay} onChange={(v) => set('deliveryPay', v)} pub={pub} shopId={shop.id} night={f.closeRules} dirty={dirty} />
+      <DeliveryPaySetup v={f.deliveryPay} onChange={(v) => set('deliveryPay', v)} shopId={shop.id} night={f.closeRules} dirty={dirty} />
 
       <VaultsEditor list={f.vaults} onChange={(v) => set('vaults', v)} balances={shop.vaultBalances || {}} edits={vaultEdits} onEdit={(id, v) => { setVaultEdits((x) => ({ ...x, [id]: v })); setDirty(true); }} />
 
@@ -610,14 +609,11 @@ function CloseRulesSetup({ v, onChange }) {
   );
 }
 
-// 🛵 قبض الدليفري: التطبيق بيحسب أجر الدليفري (الحضور + برنامج البيع)، والكاشير بيصرفه من التطبيق بس ومايقدرش يزوّد
-function DeliveryPaySetup({ v, onChange, pub, shopId, night, dirty }) {
+// 🛵 قبض الدليفري: التطبيق بيحسب أجر الدليفري من «تقرير رسوم التوصيل» في برنامج البيع، والكاشير بيصرفه من التطبيق بس ومايقدرش يزوّد
+function DeliveryPaySetup({ v, onChange, shopId, night, dirty }) {
   const [busy, setBusy] = useState(false);
   const [info, setInfo] = useState(null);
   const up = (patch) => { onChange({ ...v, ...patch }); setInfo(null); };
-  const people = [...(pub?.cashiers || []), ...(pub?.workers || [])].filter((p, i, a) => p.uid && !p.disabled && a.findIndex((x) => x.uid === p.uid) === i);
-  const picked = (uid) => (v.people || []).some((p) => p.uid === uid);
-  const toggle = (p) => up({ people: picked(p.uid) ? v.people.filter((x) => x.uid !== p.uid) : [...(v.people || []), { uid: p.uid, name: p.name }] });
   const test = async () => { setBusy(true); setInfo(null); setInfo(await fetchDelivDue(shopId)); setBusy(false); };
   const needHour = v.mode === 'hour' || v.mode === 'both', needOrder = v.mode === 'order' || v.mode === 'both';
   return (
@@ -625,7 +621,7 @@ function DeliveryPaySetup({ v, onChange, pub, shopId, night, dirty }) {
       <div className="spread" style={{ gap: 12, flexWrap: 'wrap' }}>
         <span className="stack" style={{ gap: 2, flex: '1 1 240px' }}>
           <h2 className="h2">🛵 قبض الدليفري</h2>
-          <span className="tiny muted" style={{ lineHeight: 1.7 }}>التطبيق بيحسب حساب الدليفري لليوم كله: الساعات من الحضور والانصراف، والأوردرات وقيمة التوصيل من «تقرير رسوم التوصيل» في برنامج البيع (كل فاتورة عليها رسوم توصيل واتعملت والدليفري حاضر). كاشير وردية الليل بس هو اللي بيصرف، ومايقدرش يصرف أكتر من المستحق. اللي بالساعة: ساعاته بتتحسب بعد ما يسجل انصراف. اللي بالأوردر أو بالنسبة: بيقبض في أي وقت على اللي عمله لحد دلوقتي، والمرة الجاية بيتخصم اللي أخده. اللي مااتصرفش بيفضل لليوم اللي بعده. لو فيه أكتر من دليفري بيطلع حساب واحد والمحل بيقسمه.</span>
+          <span className="tiny muted" style={{ lineHeight: 1.7 }}>التطبيق بيحسب حساب الدليفري من «تقرير رسوم التوصيل» في برنامج البيع: كل فاتورة عليها رسوم توصيل = أوردر، ومن غير حضور وانصراف. اللي بالأوردر أو بالنسبة: كل أوردر بيزوّد رصيده. اللي بالساعة: بنحسب إنه جه قبل أول أوردر بربع ساعة (أول أوردر 1:15 = جه 1:00)، ومشي ساعة ما الكاشير يدوس «قبض دليفري». كاشير وردية الليل بس هو اللي بيصرف، ومايقدرش يصرف أكتر من المستحق، واللي مااتصرفش بيترحّل. لو فيه أكتر من دليفري بيطلع حساب واحد والمحل بيقسمه.</span>
         </span>
         <div className="chips">
           <button type="button" className={'chip' + (v.on ? ' on' : '')} aria-pressed={!!v.on} onClick={() => up({ on: true })}>شغال</button>
@@ -640,23 +636,21 @@ function DeliveryPaySetup({ v, onChange, pub, shopId, night, dirty }) {
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {needHour && <label className="field" style={{ flex: '1 1 140px' }}>سعر الساعة (ج)<input className="input" inputMode="decimal" dir="ltr" value={v.hour} onChange={(e) => up({ hour: e.target.value })} /></label>}
+            {needHour && <label className="field" style={{ flex: '1 1 140px' }}>عدد الدليفرية<input className="input" inputMode="numeric" dir="ltr" value={v.count} onChange={(e) => up({ count: e.target.value.replace(/\D/g, '') })} /></label>}
             {needOrder && <label className="field" style={{ flex: '1 1 140px' }}>سعر الأوردر (ج)<input className="input" inputMode="decimal" dir="ltr" value={v.order} onChange={(e) => up({ order: e.target.value })} /></label>}
             {v.mode === 'pct' && <label className="field" style={{ flex: '1 1 140px' }}>النسبة من قيمة التوصيل %<input className="input" inputMode="decimal" dir="ltr" placeholder="مثلًا 70" value={v.pct} onChange={(e) => up({ pct: e.target.value })} /></label>}
             <label className="field" style={{ flex: '1 1 160px' }}>الحساب بيبدأ من يوم<input className="input" type="date" dir="ltr" value={v.since || ''} onChange={(e) => up({ since: e.target.value })} /></label>
           </div>
-          <strong className="small">مين الدليفري؟ <span className="muted" style={{ fontWeight: 400 }}>(من الكاشيرية والعمال اللي بيسجلوا حضور هنا)</span></strong>
-          <div className="chips" style={{ gap: 6 }}>
-            {people.map((p) => <button key={p.uid} type="button" className={'chip sm' + (picked(p.uid) ? ' on' : '')} onClick={() => toggle(p)}>{picked(p.uid) ? '✓ ' : ''}{p.name}</button>)}
-            {!people.length && <span className="small muted">مفيش حد لسه · ضيف الدليفري كعامل في «العمال» فوق</span>}
-          </div>
-          <span className="tiny muted" style={{ lineHeight: 1.7 }}>وردية الليل = الوردية اللي بتتفتح من الساعة {night?.nightFrom || '18:00'} (بتتغير من «🌙 الوردية الليلية بتفتح الساعة» في شروط التقفيل). الحساب بيبدأ من اليوم اللي بتشغّله فيه لو ماحددتش يوم.</span>
+          <span className="tiny muted" style={{ lineHeight: 1.7 }}>
+            {needHour && <>بالساعة: كل قبض بيقفل الفترة، والفترة الجاية بتبدأ من أول أوردر بعده. لو عدّت 4 ساعات من غير ولا أوردر ومحدش قبض، الفترة بتتقفل بعد آخر أوردر بربع ساعة. الساعات بتتضرب في عدد الدليفرية. </>}
+            وردية الليل = الوردية اللي بتتفتح من الساعة {night?.nightFrom || '18:00'} (بتتغير من «🌙 الوردية الليلية بتفتح الساعة» في شروط التقفيل). الحساب بيبدأ من اليوم اللي بتشغّله فيه لو ماحددتش يوم.
+          </span>
           <button type="button" className="btn sm soft" style={{ alignSelf: 'flex-start' }} disabled={busy || dirty} onClick={test}>{busy ? 'بنحسب…' : dirty ? 'احفظ الأول وبعدين جرّب' : 'جرّب واعرض حساب الدليفري دلوقتي'}</button>
           {info && (info.ok
             ? <div className="alert ok small" style={{ display: 'grid', gap: 4, lineHeight: 1.7 }}>
-                <strong>المستحق دلوقتي: {fmt(Math.max(0, info.due))} ج{info.due < 0 ? ` (اتصرف زيادة ${fmt(-info.due)} ج)` : ''} · اتحسب {fmt(info.earned)} · اتصرف {fmt(info.paid)}</strong>
-                {(info.days || []).map((d) => <span key={d.day}>{dayLabel(d.day)}: {d.hours} ساعة · {d.orders} أوردر · توصيل {fmt(d.fees)} ج ← {fmt(d.earned)} ج{d.forgot?.length ? ` · نسي يسجل انصراف: ${d.forgot.join('، ')}` : ''}</span>)}
-                {(info.open || []).map((p) => <span key={p.name}>⏳ {p.name} لسه حاضر</span>)}
-                {!(info.days || []).length && !(info.open || []).length && <span>مفيش حضور للدليفري من يوم {info.since}</span>}
+                <strong>المستحق دلوقتي: {fmt(Math.max(0, info.due))} ج{info.due < 0 ? ` (اتصرف زيادة ${fmt(-info.due)} ج)` : ''}</strong>
+                <span>من يوم {info.since}: {info.orders} أوردر · توصيل {fmt(info.fees)} ج{info.mode === 'hour' || info.mode === 'both' ? ` · ${info.hours} ساعة` : ''} ← اتحسب {fmt(info.earned)} ج · اتصرف {fmt(info.paid)} ج</span>
+                {(info.periods || []).map((p) => <span key={p.start}>{dayOfMs(p.start)}: {p.hours} ساعة · {p.n} أوردر</span>)}
               </div>
             : <div className="alert bad small" role="alert">{delivErrText(info)}{info.detail ? ` · ${info.detail}` : ''}</div>)}
         </>

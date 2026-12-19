@@ -164,7 +164,7 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
       if (delivOn) {
         // البرنامج مش بيرد: بيتصرف عادي ويتعلّم «لسه متطابقش» (السيرفر بيطابقه بعدين، والزيادة بتتخصم من اللي بعده)
         const st = delivStateOf(dd);
-        Object.assign(entry, { sub: (st.names || []).join(' و ') || 'الدليفري', delivDue: st.unmatched ? null : st.due, delivUnmatched: !!st.unmatched,
+        Object.assign(entry, { sub: 'الدليفري', delivDue: st.unmatched ? null : st.due, delivUnmatched: !!st.unmatched,
           note: [note.trim(), st.unmatched ? 'البرنامج مكانش بيرد · لسه متطابقش' : ''].filter(Boolean).join(' · ') });
       }
       // لو كتب مورد/موظف جديد، بنجهزه يتحفظ في إعدادات المحل
