@@ -44,7 +44,7 @@ class SendWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             }
             Result.success()
         } catch (e: Exception) {
-            if (runAttemptCount >= 8) { Store.addLog(applicationContext, src, text, "✗ مقدرناش نبعته"); Result.failure() } else Result.retry()
+            if (runAttemptCount >= 20) { Store.addLog(applicationContext, src, text, "✗ مقدرناش نبعته"); Result.failure() } else Result.retry()
         }
     }
 

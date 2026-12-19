@@ -101,6 +101,27 @@ object Store {
         }
     }
 
+    // اتبعت قبل كده؟ (بنفتكر آخر 3 أيام) — علشان لما نلف على الإشعارات اللي في الشريط منبعتش القديم تاني
+    fun sentBefore(c: Context, key: String): Boolean {
+        synchronized(this) {
+            val p = prefs(c)
+            val o = JSONObject(p.getString("sent", "{}"))
+            val now = System.currentTimeMillis()
+            if (o.has(key)) return true
+            val keep = JSONObject()
+            o.keys().forEach { k -> if (now - o.optLong(k) < 3 * 24 * 3600_000L) keep.put(k, o.optLong(k)) }
+            keep.put(key, now)
+            p.edit().putString("sent", keep.toString()).commit()
+            return false
+        }
+    }
+
+    fun hm(at: Long): String = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(at))
+
+    // «وقت الإشعار 15:42» في آخر النص: مدقق بياخد الساعة دي ويكتبها على التحويل عند الكاشير (لو الرسالة نفسها مفيهاش ساعة).
+    // من غير تاريخ علشان مدقق ميعتبروش «رسالة قديمة» ويخبيه عن المحل.
+    fun withTime(text: String, at: Long) = "$text · وقت الإشعار ${hm(at)}"
+
     private fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else (0 until length()).map { getString(it) }
 }
 
