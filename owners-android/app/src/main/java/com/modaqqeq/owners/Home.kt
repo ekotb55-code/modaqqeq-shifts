@@ -17,7 +17,7 @@ object Home {
     // ── what the owner chose ──
     val CARDS = listOf(
         "sales" to "💰 مبيعات النهارده",
-        "expenses" to "🧾 مصروفات النهارده",
+        "expenses" to "🧾 المصروفات (كل وردية صرفت كام النهارده)",
         "diff" to "⚖️ العجز والزيادة الشهر ده",
         "transfers" to "📲 وصل للمالك النهارده",
         "open" to "🧾 الورديات",
@@ -28,6 +28,7 @@ object Home {
         "abo" to "📊 تقرير أبو سمرة اليومي (لو محلك من فروع أبو سمرة)",
         "fin" to "💰 الموقف المالي (الصافي زاد أو قل ليه)",
         "removed" to "🗑️ الأصناف المحذوفة من الفواتير النهارده",
+        "charts" to "📈 الرسوم البيانية",
     )
     // الكروت الجديدة بتظهر لوحدها مرة واحدة حتى لو كان اختار كروته قبل كده
     fun cards(c: Context): Set<String> {
@@ -38,6 +39,7 @@ object Home {
         if (!p.getBoolean("added_abo", false)) { val v = saved + "abo"; p.edit().putStringSet("cards", v).putBoolean("added_abo", true).apply(); return v }
         if (!p.getBoolean("added_fin", false)) { val v = saved + "fin"; p.edit().putStringSet("cards", v).putBoolean("added_fin", true).apply(); return v }
         if (!p.getBoolean("added_removed", false)) { val v = saved + "removed"; p.edit().putStringSet("cards", v).putBoolean("added_removed", true).apply(); return v }
+        if (!p.getBoolean("added_charts", false)) { val v = saved + "charts"; p.edit().putStringSet("cards", v).putBoolean("added_charts", true).apply(); return v }
         return saved
     }
     fun setCards(c: Context, v: Set<String>) = prefs(c).edit().putStringSet("cards", v).apply()
