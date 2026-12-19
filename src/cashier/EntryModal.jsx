@@ -9,6 +9,8 @@ import { requestFromPhone } from '../phoneShot.jsx';
 import { setPhoto as addPhotoDoc, pushEvent } from '../cloud.js';
 import { WalletInPick } from './WalletIn.jsx';
 import { addDebtChange, useRepDebts } from '../repDebt.js';
+import { delivPayOf } from '../delivPay.js';
+import DeliveryPay, { delivStateOf, useDelivDue } from './DeliveryPay.jsx';
 
 const META = {
   expense: { title: 'مصروف جديد', icon: 'up' },
@@ -48,7 +50,8 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
     { id: 'advance', label: 'سلفة موظف', icon: 'person', q: 'لمين السلفة؟', subs: staff, allowNew: 'اسم تاني' },
     { id: 'shop', label: 'مصروف محل', icon: 'shop', q: 'المصروف ده على إيه؟', subs: shop.shopExpenses || [], allowNew: 'نوع جديد' },
     { id: 'wage', label: 'يومية / مرتب', icon: 'cash', q: 'لمين؟', subs: staff, allowNew: 'اسم تاني' },
-    { id: 'delivery', label: 'قبض دليفري', icon: 'truck', q: 'مين الدليفري؟', subs: staff, allowNew: 'اسم تاني' },
+    // قبض الدليفري المحسوب (إعداد المحل): التطبيق بيقول «اديله كذا» ومفيش سؤال عن الاسم
+    shop.deliveryPay?.on ? { id: 'delivery', label: 'قبض دليفري', icon: 'truck', q: '', subs: [] } : { id: 'delivery', label: 'قبض دليفري', icon: 'truck', q: 'مين الدليفري؟', subs: staff, allowNew: 'اسم تاني' },
     { id: 'refund', label: 'مرتجع لعميل', icon: 'undo', q: '', subs: [] },
     { id: 'other', label: 'حاجة تانية', icon: 'dots', q: '', subs: [] },
   ].filter((k) => !(shop.hiddenExpenseTypes || []).includes(k.id)).concat((shop.customExpenseTypes || []).filter((c) => c.label).map((c) => ({
@@ -91,6 +94,8 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
   const [inOpen, setInOpen] = useState(false); // شحن آجل وصل قبل ما يستلم (جوه رصيد الاستلام)
 
   const kd = kinds.find((k) => k.id === kind) || { id: '', label: '', q: '', subs: [] };
+  const delivOn = type === 'expense' && kind === 'delivery' && delivPayOf(shop).on;
+  const dd = useDelivDue(shop, shift, delivOn);
   const reasons = shop.incomeReasons || [];
   const today = new Date().getDay();
   const advanceDays = shop.advanceDays || [];
@@ -121,6 +126,13 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
     if (type === 'expense' && !kind) return 'اختار نوع المصروف';
     if (num(amount) <= 0) return 'اكتب المبلغ';
     if (advanceBlocked) return 'النهارده مش يوم سلف';
+    if (delivOn) {
+      const st = delivStateOf(dd);
+      if (st.block) return st.block;
+      if (st.wait) return 'استنى لما حساب الدليفري يخلص';
+      if (!st.unmatched && st.due <= 0) return 'مفيش حساب للدليفري دلوقتي';
+      if (!st.unmatched && num(amount) > st.due + 0.009) return `مينفعش تصرف أكتر من ${fmt(st.due)} ج`;
+    }
     if (type === 'expense' && kd.subs !== undefined && kd.q && !subValue) return kd.q;
     if (type === 'expense' && ['refund', 'other'].includes(kind) && !note.trim()) return kind === 'refund' ? 'اكتب رقم فاتورة البيع' : 'اكتب المصروف ده إيه';
     if (type === 'expense' && kd.needNote && !note.trim()) return 'اكتب ملاحظة';
@@ -149,6 +161,12 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
 
     if (type === 'expense') {
       Object.assign(entry, { src, kind, kindLabel: kd.label, sub: subValue || '', note: note.trim(), invoice: kind === 'supplier' ? invoice : null, newItem: sub === '__new' });
+      if (delivOn) {
+        // البرنامج مش بيرد: بيتصرف عادي ويتعلّم «لسه متطابقش» (السيرفر بيطابقه بعدين، والزيادة بتتخصم من اللي بعده)
+        const st = delivStateOf(dd);
+        Object.assign(entry, { sub: (st.names || []).join(' و ') || 'الدليفري', delivDue: st.unmatched ? null : st.due, delivUnmatched: !!st.unmatched,
+          note: [note.trim(), st.unmatched ? 'البرنامج مكانش بيرد · لسه متطابقش' : ''].filter(Boolean).join(' · ') });
+      }
       // لو كتب مورد/موظف جديد، بنجهزه يتحفظ في إعدادات المحل
       if (sub === '__new' && custom.trim()) {
         const val = custom.trim();
@@ -281,6 +299,7 @@ export default function EntryModal({ type, shop, shift, profile, onClose, balanc
               ))}
             </div>
           </div>
+          {delivOn && <DeliveryPay d={dd} amount={num(amount)} />}
           {kd.q && (
             <div className="stack" style={{ background: '#F7F6FB', borderRadius: 22, padding: '12px 14px' }}>
               <span className="spread"><span className="small muted">{kd.q}</span>

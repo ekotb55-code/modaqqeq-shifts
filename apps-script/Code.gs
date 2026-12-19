@@ -287,6 +287,7 @@ function doPost(e) {
     if (body.action === 'aboCol') return json_(aboCol_(body));
     if (body.action === 'finPos') return json_(finPos_(body));
     if (body.action === 'finPrices') return json_(finPrices_(body));
+    if (body.action === 'delivDue') return json_(delivDue_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -1820,6 +1821,196 @@ function finPrices_(d) {
   } catch (e) {
     const m = String(e.message || e);
     return { ok: false, error: m === 'poslogin' ? 'poslogin' : 'pos', detail: m.slice(0, 200) };
+  }
+}
+
+// ───────── 🛵 قبض الدليفري ─────────
+// إعداد المحل (shops/{id}.deliveryPay): { on, mode: hour|order|both|pct, hour, order, pct, people: [{uid, name}], since: 'yyyy-MM-dd' }
+// الحساب على اليوم: الساعات من الحضور والانصراف (تطبيق الورديات)، والأوردرات وقيمة التوصيل من «تقرير رسوم التوصيل» في البدر
+// (tools/bill-adds-fee): كل فاتورة رسوم التوصيل بتاعتها أكبر من صفر واتعملت والدليفري حاضر = أوردر توصيل.
+// لو فيه أكتر من دليفري: حساب واحد للكل (الساعات بتتجمع، والأوردر بيتحسب مرة واحدة)، والمحل بيقسم.
+// المستحق = كل اللي اتحسب من يوم البداية − كل اللي اتصرف (مصروفات «قبض دليفري» في الورديات). الباقي بيترحّل لوحده،
+// واللي اتصرف زيادة (لما البرنامج ماكانش بيرد) بيتخصم من اللي بعده.
+// اليوم بيتحسب لما كل اللي حضروا فيه يسجلوا انصراف. حضور من غير انصراف بعد 18 ساعة = «نسي يسجل انصراف» ومبيتحسبش.
+const DELIV_OPEN_MS_ = 18 * 3600 * 1000;
+const DELIV_MAX_DAYS_ = 30;
+function delivR_(x) { return Math.round((Number(x) || 0) * 100) / 100; }
+function delivDayOf_(ms) { return Utilities.formatDate(new Date(ms), 'Africa/Cairo', 'yyyy-MM-dd'); }
+function delivDayMs_(day) { return Utilities.parseDate(day + ' 00:00:00', 'Africa/Cairo', 'yyyy-MM-dd HH:mm:ss').getTime(); }
+function delivCfg_(shop) {
+  const c = shop.deliveryPay || {};
+  return { on: !!c.on, mode: ['hour', 'order', 'both', 'pct'].indexOf(c.mode) >= 0 ? c.mode : 'order', hour: Number(c.hour) || 0, order: Number(c.order) || 0, pct: Number(c.pct) || 0,
+    people: (c.people || []).filter(function (p) { return p && p.uid; }), since: /^\d{4}-\d{2}-\d{2}$/.test(String(c.since || '')) ? String(c.since) : '' };
+}
+function delivAccess_(idToken, shopId) {
+  const uid = uidOf_(idToken);
+  if (!uid) return { error: 'login' };
+  const ur = req_('get', FS + '/users/' + uid);
+  const u = ur.code === 200 ? fields_(ur.json) : {};
+  if (!u.role || u.disabled || u.role === 'worker') return { error: 'role' };
+  if (['admin', 'support'].indexOf(u.role) < 0 && (u.shopIds || []).indexOf(shopId) < 0) return { error: 'shop' };
+  return { uid: uid, role: u.role };
+}
+// الأيام من يوم البداية لحد النهارده (آخر 30 يوم بالكتير)
+function delivDays_(since, now) {
+  const today = delivDayOf_(now);
+  const out = [];
+  let ms = delivDayMs_(today) + 12 * 3600 * 1000;
+  for (let i = 0; i < DELIV_MAX_DAYS_; i++) {
+    const d = delivDayOf_(ms - i * 86400000);
+    if (since && d < since) break;
+    out.unshift(d);
+  }
+  return out;
+}
+// فترات الشغل لكل دليفري: كل حضور وأول انصراف بعده. اليوم = يوم الحضور.
+function delivSessions_(shopId, people, days, now) {
+  const r = req_('post', FS + ':runQuery', { structuredQuery: {
+    from: [{ collectionId: 'attendance' }],
+    where: { compositeFilter: { op: 'AND', filters: [eqF_('shopId', shopId), { fieldFilter: { field: { fieldPath: 'day' }, op: 'IN', value: { arrayValue: { values: days.map(function (d) { return { stringValue: d }; }) } } } }] } },
+    select: { fields: ['uid', 'name', 'kind', 'at', 'atLocalMs', 'day', 'fixAtMs', 'fixState'].map(function (f) { return { fieldPath: f }; }) }
+  } });
+  if (r.code !== 200) throw new Error('att');
+  const want = {};
+  people.forEach(function (p) { want[p.uid] = p.name || ''; });
+  const by = {};
+  (r.json || []).filter(function (x) { return x.document; }).forEach(function (x) {
+    const f = fields_(x.document);
+    if (!(f.uid in want) || f.fixState === 'void' || (f.kind !== 'in' && f.kind !== 'out')) return;
+    const ms = f.fixState === 'ok' && f.fixAtMs ? Number(f.fixAtMs) : (f.at ? new Date(f.at).getTime() : Number(f.atLocalMs) || 0);
+    if (!ms) return;
+    (by[f.uid] = by[f.uid] || []).push({ kind: f.kind, ms: ms, day: f.day, name: f.name || want[f.uid] });
+  });
+  const out = [];
+  Object.keys(by).forEach(function (uid) {
+    const list = by[uid].sort(function (a, b) { return a.ms - b.ms; });
+    let cur = null;
+    list.forEach(function (x) {
+      if (x.kind === 'in') { if (!cur) cur = x; return; }
+      if (cur && x.ms > cur.ms) { out.push({ uid: uid, name: cur.name, day: cur.day, inMs: cur.ms, outMs: x.ms }); cur = null; }
+    });
+    if (cur) out.push({ uid: uid, name: cur.name, day: cur.day, inMs: cur.ms, outMs: null, forgot: now - cur.ms > DELIV_OPEN_MS_ });
+  });
+  return out.filter(function (s) { return days.indexOf(s.day) >= 0; });
+}
+// «تقرير رسوم التوصيل»: الفواتير اللي ليها رسوم توصيل أكبر من صفر (الأعمدة بالاسم علشان لو الترتيب اتغير)
+function delivFeeRows_(h) {
+  const rows = finRows_(h);
+  const hi = rows.findIndex(function (r) { return r.some(function (c) { return /رسوم\s*التوصيل/.test(c); }) && r.some(function (c) { return /تاريخ/.test(c); }); });
+  if (hi < 0) throw new Error('posfmt');
+  const head = rows[hi];
+  const col = function (re) { for (let i = 0; i < head.length; i++) if (re.test(head[i])) return i; return -1; };
+  const iFee = col(/رسوم\s*التوصيل/), iDate = col(/تاريخ/), iNo = col(/رقم\s*الفاتور/), iNet = col(/صاف/);
+  const out = [];
+  rows.slice(hi + 1).forEach(function (r) {
+    if (!/^\d+$/.test(String(r[0] || '').trim()) || r.length < head.length - 1) return;
+    const fee = finNum_(r[iFee]);
+    if (!(fee > 0)) return;
+    const m = String(r[iDate] || '').match(/(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})(?::(\d{2}))?/);
+    if (!m) return;
+    const ms = Utilities.parseDate(m[1] + ' ' + m[2] + ':' + (m[3] || '00'), 'Africa/Cairo', 'yyyy-MM-dd HH:mm:ss').getTime();
+    out.push({ no: iNo >= 0 ? r[iNo] : '', ms: ms, fee: fee, net: iNet >= 0 ? finNum_(r[iNet]) : 0 });
+  });
+  return out;
+}
+// اللي اتصرف: مصروفات «قبض دليفري» في ورديات المحل من يوم البداية (مش الممسوحة)
+function delivPaid_(shopId, days, sinceMs) {
+  const months = days.map(function (d) { return d.slice(0, 7); }).filter(function (m, i, a) { return a.indexOf(m) === i; });
+  const q = req_('post', FS + ':runQuery', { structuredQuery: {
+    from: [{ collectionId: 'shifts' }],
+    where: { compositeFilter: { op: 'AND', filters: [eqF_('shopId', shopId), { fieldFilter: { field: { fieldPath: 'month' }, op: 'IN', value: { arrayValue: { values: months.map(function (m) { return { stringValue: m }; }) } } } }] } },
+    select: { fields: [{ fieldPath: 'cashierName' }] }
+  } });
+  if (q.code !== 200) throw new Error('shifts');
+  const shifts = (q.json || []).filter(function (x) { return x.document; }).map(function (x) { return { name: x.document.name, cashier: fields_(x.document).cashierName || '' }; });
+  const out = [];
+  for (let i = 0; i < shifts.length; i += 40) {
+    const part = shifts.slice(i, i + 40);
+    const res = UrlFetchApp.fetchAll(part.map(function (s) {
+      return { url: 'https://firestore.googleapis.com/v1/' + s.name + ':runQuery', method: 'post', contentType: 'application/json', headers: headers_(), muteHttpExceptions: true,
+        payload: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'entries' }], where: eqF_('kind', 'delivery') } }) };
+    }));
+    res.forEach(function (r, k) {
+      let j = null; try { j = JSON.parse(r.getContentText()); } catch (e) { j = null; }
+      if (r.getResponseCode() !== 200 || !Array.isArray(j)) throw new Error('entries');
+      j.filter(function (x) { return x.document; }).forEach(function (x) {
+        const e = fields_(x.document);
+        if (e.type !== 'expense' || e.deleted) return;
+        const ms = e.createdAtLocal ? new Date(e.createdAtLocal).getTime() : (e.createdAt ? new Date(e.createdAt).getTime() : 0);
+        if (!ms || ms < sinceMs) return;
+        out.push({ ms: ms, amount: Number(e.amount) || 0, by: e.byName || part[k].cashier, unmatched: !!e.delivUnmatched });
+      });
+    });
+  }
+  return out.sort(function (a, b) { return a.ms - b.ms; });
+}
+function delivEarn_(cfg, hours, orders, fees) {
+  const h = cfg.mode === 'hour' || cfg.mode === 'both' ? hours * cfg.hour : 0;
+  const o = cfg.mode === 'order' || cfg.mode === 'both' ? orders * cfg.order : 0;
+  const p = cfg.mode === 'pct' ? fees * cfg.pct / 100 : 0;
+  return delivR_(h + o + p);
+}
+// d: { idToken, shopId } ← { due, earned, paid, days[], open[], payments[] }
+function delivDue_(d) {
+  const a = delivAccess_(d.idToken, String(d.shopId || ''));
+  if (a.error) return { ok: false, error: a.error };
+  const sr = req_('get', FS + '/shops/' + d.shopId);
+  if (sr.code !== 200) return { ok: false, error: 'shop' };
+  const shop = fields_(sr.json);
+  const cfg = delivCfg_(shop);
+  if (!cfg.on) return { ok: false, error: 'off' };
+  if (!cfg.people.length) return { ok: false, error: 'nopeople' };
+  const now = Date.now();
+  const days = delivDays_(cfg.since, now);
+  const sinceMs = delivDayMs_(days[0]);
+  try {
+    const sessions = delivSessions_(d.shopId, cfg.people, days, now);
+    // اليوم اللي فيه حد لسه حاضر مبيتحسبش لسه
+    const openDays = {};
+    sessions.forEach(function (s) { if (!s.outMs && !s.forgot) openDays[s.day] = true; });
+    const done = sessions.filter(function (s) { return s.outMs && !openDays[s.day]; });
+    let fees = [];
+    if (cfg.mode !== 'hour' && done.length) {
+      const c = posConnFor_(shop);
+      if (!c) return { ok: false, error: 'noconn' };
+      const from = delivDayOf_(Math.min.apply(null, done.map(function (s) { return s.inMs; })));
+      const to = delivDayOf_(Math.max.apply(null, done.map(function (s) { return s.outMs; })));
+      const ck = 'dvFee_' + md5_(c.url + from + to + done.map(function (s) { return s.inMs + '-' + s.outMs; }).join(','));
+      const cache = CacheService.getScriptCache();
+      const hit = cache.get(ck);
+      if (hit) fees = JSON.parse(hit);
+      else {
+        fees = delivFeeRows_(posGet_(c, 'tools/bill-adds-fee?from=' + from + '&to=' + to + '&client_id=x&user_id=x&sale_point_id=x&delivery_man_id=x'));
+        const js = JSON.stringify(fees);
+        if (js.length < 95000) cache.put(ck, js, 1800);
+      }
+    }
+    const byDay = {};
+    done.forEach(function (s) { (byDay[s.day] = byDay[s.day] || []).push(s); });
+    const outDays = [];
+    let earned = 0;
+    days.forEach(function (day) {
+      const ss = byDay[day] || [];
+      const forgot = sessions.filter(function (s) { return s.day === day && s.forgot; }).map(function (s) { return s.name; });
+      if (!ss.length && !forgot.length) return;
+      const hours = ss.reduce(function (t, s) { return t + (s.outMs - s.inMs) / 3600000; }, 0);
+      const inWin = function (ms) { return ss.some(function (s) { return ms >= s.inMs && ms <= s.outMs; }); };
+      const mine = fees.filter(function (x) { return inWin(x.ms); });
+      const feeSum = mine.reduce(function (t, x) { return t + x.fee; }, 0);
+      const e = delivEarn_(cfg, hours, mine.length, feeSum);
+      earned += e;
+      outDays.push({ day: day, hours: delivR_(hours), orders: mine.length, fees: delivR_(feeSum), earned: e,
+        people: ss.map(function (s) { return { name: s.name, inMs: s.inMs, outMs: s.outMs }; }), forgot: forgot });
+    });
+    const pays = delivPaid_(d.shopId, days, sinceMs);
+    const paid = pays.reduce(function (t, x) { return t + x.amount; }, 0);
+    const open = sessions.filter(function (s) { return !s.outMs && !s.forgot; }).map(function (s) { return { name: s.name, inMs: s.inMs }; });
+    return { ok: true, at: now, mode: cfg.mode, rates: { hour: cfg.hour, order: cfg.order, pct: cfg.pct }, since: days[0],
+      earned: delivR_(earned), paid: delivR_(paid), due: delivR_(earned - paid), days: outDays.slice(-10), open: open,
+      payments: pays.slice(-8).map(function (x) { return { ms: x.ms, amount: x.amount, by: x.by, unmatched: x.unmatched }; }) };
+  } catch (e) {
+    const m = String(e.message || e);
+    return { ok: false, error: m === 'poslogin' ? 'poslogin' : m === 'posfmt' ? 'posfmt' : m === 'att' || m === 'shifts' || m === 'entries' ? 'fs' : 'pos', detail: m.slice(0, 200) };
   }
 }
 
