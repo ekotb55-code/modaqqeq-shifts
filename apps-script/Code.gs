@@ -1831,7 +1831,9 @@ function finPrices_(d) {
 // لو فيه أكتر من دليفري: حساب واحد للكل (الساعات بتتجمع، والأوردر بيتحسب مرة واحدة)، والمحل بيقسم.
 // المستحق = كل اللي اتحسب من يوم البداية − كل اللي اتصرف (مصروفات «قبض دليفري» في الورديات). الباقي بيترحّل لوحده،
 // واللي اتصرف زيادة (لما البرنامج ماكانش بيرد) بيتخصم من اللي بعده.
-// اليوم بيتحسب لما كل اللي حضروا فيه يسجلوا انصراف. حضور من غير انصراف بعد 18 ساعة = «نسي يسجل انصراف» ومبيتحسبش.
+// الساعات بتتحسب بعد الانصراف بس. الأوردرات وقيمة التوصيل بتتحسب في أي وقت (من الحضور لحد دلوقتي لو لسه منصرفش):
+// مثلًا 10 أوردرات = 100 اتصرفوا، وبعدها 5 كمان = 150 كله، يبقى الباقي 50.
+// حضور من غير انصراف بعد 18 ساعة = «نسي يسجل انصراف» ومبيتحسبش.
 const DELIV_OPEN_MS_ = 18 * 3600 * 1000;
 const DELIV_MAX_DAYS_ = 30;
 function delivR_(x) { return Math.round((Number(x) || 0) * 100) / 100; }
@@ -1965,17 +1967,17 @@ function delivDue_(d) {
   const sinceMs = delivDayMs_(days[0]);
   try {
     const sessions = delivSessions_(d.shopId, cfg.people, days, now);
-    // اليوم اللي فيه حد لسه حاضر مبيتحسبش لسه
-    const openDays = {};
-    sessions.forEach(function (s) { if (!s.outMs && !s.forgot) openDays[s.day] = true; });
-    const done = sessions.filter(function (s) { return s.outMs && !openDays[s.day]; });
+    // الساعات: اللي سجّل انصراف بس. الأوردرات: كمان اللي لسه حاضر (لحد دلوقتي)
+    const closed = sessions.filter(function (s) { return s.outMs; });
+    const live = sessions.filter(function (s) { return !s.outMs && !s.forgot; }).map(function (s) { return Object.assign({}, s, { outMs: now, live: true }); });
+    const done = cfg.mode === 'hour' ? [] : closed.concat(live);
     let fees = [];
-    if (cfg.mode !== 'hour' && done.length) {
+    if (done.length) {
       const c = posConnFor_(shop);
       if (!c) return { ok: false, error: 'noconn' };
       const from = delivDayOf_(Math.min.apply(null, done.map(function (s) { return s.inMs; })));
       const to = delivDayOf_(Math.max.apply(null, done.map(function (s) { return s.outMs; })));
-      const ck = 'dvFee_' + md5_(c.url + from + to + done.map(function (s) { return s.inMs + '-' + s.outMs; }).join(','));
+      const ck = 'dvFee_' + md5_(c.url + from + to + done.map(function (s) { return s.inMs + '-' + (s.live ? 'live' + Math.floor(now / 60000) : s.outMs); }).join(','));
       const cache = CacheService.getScriptCache();
       const hit = cache.get(ck);
       if (hit) fees = JSON.parse(hit);
@@ -1985,22 +1987,24 @@ function delivDue_(d) {
         if (js.length < 95000) cache.put(ck, js, 1800);
       }
     }
-    const byDay = {};
+    const byDay = {}, hDay = {};
     done.forEach(function (s) { (byDay[s.day] = byDay[s.day] || []).push(s); });
+    if (cfg.mode === 'hour' || cfg.mode === 'both') closed.forEach(function (s) { (hDay[s.day] = hDay[s.day] || []).push(s); });
     const outDays = [];
     let earned = 0;
     days.forEach(function (day) {
-      const ss = byDay[day] || [];
+      const ss = byDay[day] || [], hs = hDay[day] || [];
       const forgot = sessions.filter(function (s) { return s.day === day && s.forgot; }).map(function (s) { return s.name; });
-      if (!ss.length && !forgot.length) return;
-      const hours = ss.reduce(function (t, s) { return t + (s.outMs - s.inMs) / 3600000; }, 0);
+      if (!ss.length && !hs.length && !forgot.length) return;
+      const hours = hs.reduce(function (t, s) { return t + (s.outMs - s.inMs) / 3600000; }, 0);
       const inWin = function (ms) { return ss.some(function (s) { return ms >= s.inMs && ms <= s.outMs; }); };
       const mine = fees.filter(function (x) { return inWin(x.ms); });
       const feeSum = mine.reduce(function (t, x) { return t + x.fee; }, 0);
       const e = delivEarn_(cfg, hours, mine.length, feeSum);
       earned += e;
       outDays.push({ day: day, hours: delivR_(hours), orders: mine.length, fees: delivR_(feeSum), earned: e,
-        people: ss.map(function (s) { return { name: s.name, inMs: s.inMs, outMs: s.outMs }; }), forgot: forgot });
+        people: (ss.length ? ss : hs).concat(ss.length ? hs.filter(function (h) { return !ss.some(function (x) { return x.inMs === h.inMs && x.uid === h.uid; }); }) : [])
+          .map(function (s) { return { name: s.name, inMs: s.inMs, outMs: s.live ? null : s.outMs }; }), forgot: forgot });
     });
     const pays = delivPaid_(d.shopId, days, sinceMs);
     const paid = pays.reduce(function (t, x) { return t + x.amount; }, 0);

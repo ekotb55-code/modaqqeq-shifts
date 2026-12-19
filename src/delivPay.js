@@ -5,7 +5,7 @@ import { todayKey, toDate } from './lib';
 
 // 🛵 قبض الدليفري (shops/{id}.deliveryPay) — الحساب كله على السيرفر (apps-script/Code.gs → delivDue_):
 // الساعات من الحضور والانصراف، والأوردرات وقيمة التوصيل من «تقرير رسوم التوصيل» في برنامج البيع.
-// الكاشير بتاع وردية الليل بس اللي بيصرف، وبعد ما الدليفري يسجل انصراف، ومايقدرش يصرف أكتر من المستحق.
+// الكاشير بتاع وردية الليل بس اللي بيصرف، ومايقدرش يصرف أكتر من المستحق. الساعات بعد الانصراف، والأوردرات في أي وقت.
 export const DELIV_MODES = { hour: 'بالساعة', order: 'بالأوردر', both: 'بالساعة والأوردر', pct: 'نسبة من قيمة التوصيل' };
 export const DELIV_DEF = { on: false, mode: 'order', hour: '', order: '', pct: '', people: [], since: '' };
 export const delivPayOf = (shop) => ({ ...DELIV_DEF, ...(shop?.deliveryPay || {}) });

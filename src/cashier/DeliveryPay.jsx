@@ -52,7 +52,7 @@ export default function DeliveryPay({ d, amount }) {
       </span>
       <strong style={{ fontSize: 22, color: st.due > 0 ? '#1F6B12' : '#6B6B80' }}>{st.due > 0 ? `اديله ${fmt(st.due)} ج` : 'مفيش حساب للدليفري دلوقتي'}</strong>
       {res.due < -0.009 && <span className="small" style={{ color: '#B42318' }}>اتصرف زيادة {fmt(-res.due)} ج قبل كده · هتتخصم من الحساب الجاي</span>}
-      {(res.open || []).map((p) => <span key={p.name + p.inMs} className="small" style={{ color: '#8A5A00' }}>⏳ {p.name} لسه حاضر من {hm(p.inMs)} · حساب يومه هيظهر بعد ما يسجل انصراف</span>)}
+      {(res.open || []).map((p) => <span key={p.name + p.inMs} className="small" style={{ color: '#8A5A00' }}>⏳ {p.name} لسه حاضر من {hm(p.inMs)} · {res.mode === 'hour' ? 'حساب ساعاته هيظهر بعد ما يسجل انصراف' : res.mode === 'both' ? 'الأوردرات محسوبة لحد دلوقتي، والساعات بعد ما يسجل انصراف' : 'الأوردرات محسوبة لحد دلوقتي'}</span>)}
       {over && <span className="small" style={{ color: '#B42318', fontWeight: 700 }}>مينفعش تصرف أكتر من {fmt(st.due)} ج</span>}
       {days.length > 0 && (
         <details>
@@ -62,7 +62,7 @@ export default function DeliveryPay({ d, amount }) {
               <div key={x.day} style={{ background: 'rgba(255,255,255,.8)', borderRadius: 12, padding: '6px 10px' }}>
                 <b>{dayLabel(x.day)}: {fmt(x.earned)} ج</b>
                 {' · '}{x.hours} ساعة{res.mode !== 'hour' ? ` · ${x.orders} أوردر` : ''}{res.mode === 'pct' ? ` · توصيل ${fmt(x.fees)} ج` : ''}
-                {x.people.map((p) => <div key={p.name + p.inMs}>{p.name}: من {hm(p.inMs)} لـ {hm(p.outMs)}</div>)}
+                {x.people.map((p) => <div key={p.name + p.inMs}>{p.name}: من {hm(p.inMs)} {p.outMs ? `لـ ${hm(p.outMs)}` : 'لحد دلوقتي'}</div>)}
                 {x.forgot?.length > 0 && <div style={{ color: '#B42318' }}>نسي يسجل انصراف (مش محسوب): {x.forgot.join('، ')}</div>}
               </div>
             ))}
