@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from '../fs.js';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import { auth, db } from '../firebase';
 import { Avatar, Icon, Modal, useToast } from '../ui.jsx';
-import { AVATAR_BG, INQUIRY_WALLETS, LINE_DEFAULTS, walletLinesOf, BUILTIN_EXPENSE_TYPES, DEFAULT_SHOP, MACHINE_PRESETS, REG_KIND, allOpen, isAdminRole, newRegister, newExpenseType, RATE_FROM, RATE_ON, repTopupOf, WALLETS, WALLET_MODE, walletModesOf, ROLE_LABEL, SETTLE, settleOf, WEEKDAYS, USERNAME_RE, cashierEmail, cashierPassword, changeAccountPassword, createAccount, uidByLogin, matches, normUsername, normShopName, DEFAULT_FEE_TIERS, tierFee, dateStr, flattenMachines, fmt, minutesBetween, todayKey, machineListOf, newMachine, newVault, num, pickImage, SUB_WALLETS } from '../lib';
+import { AVATAR_BG, INQUIRY_WALLETS, LINE_DEFAULTS, walletLinesOf, walletModeOf, BUILTIN_EXPENSE_TYPES, DEFAULT_SHOP, MACHINE_PRESETS, REG_KIND, allOpen, isAdminRole, newRegister, newExpenseType, RATE_FROM, RATE_ON, repTopupOf, WALLETS, WALLET_MODE, walletModesOf, ROLE_LABEL, SETTLE, settleOf, WEEKDAYS, USERNAME_RE, cashierEmail, cashierPassword, changeAccountPassword, createAccount, uidByLogin, matches, normUsername, normShopName, DEFAULT_FEE_TIERS, tierFee, dateStr, flattenMachines, fmt, minutesBetween, todayKey, machineListOf, newMachine, newVault, num, pickImage, SUB_WALLETS } from '../lib';
 import { jardFixed, shiftJardOf } from '../shiftJard.js';
 import { closeRulesOf, shopOrders } from '../closeRules.js';
 import { DELIV_MODES, dayOfMs, delivErrText, delivPayOf, fetchDelivDue } from '../delivPay.js';
@@ -1486,10 +1486,11 @@ const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) 
 function SmsForward({ shop, shops = [], wallets, lines = null }) {
   const toast = useToast();
   const [keys, setKeys] = useState([]);
+  const [keysLoaded, setKeysLoaded] = useState(false);
   const [show, setShow] = useState(null);
   const [teach, setTeach] = useState(null); // sample text, or '' for a blank form
-  useEffect(() => onSnapshot(query(collection(db, 'smsKeys'), where('shopId', '==', shop.id)),
-    (q) => setKeys(q.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => console.warn('smsKeys', e.code)), [shop.id]);
+  useEffect(() => { setKeysLoaded(false); return onSnapshot(query(collection(db, 'smsKeys'), where('shopId', '==', shop.id)),
+    (q) => { setKeys(q.docs.map((d) => ({ id: d.id, ...d.data() }))); setKeysLoaded(true); }, (e) => console.warn('smsKeys', e.code)); }, [shop.id]);
   // روابط فروع تانية بتوصل للمحل ده كمان
   const [shared, setShared] = useState([]);
   useEffect(() => onSnapshot(query(collection(db, 'smsKeys'), where('shopIds', 'array-contains', shop.id)),
@@ -1523,6 +1524,20 @@ function SmsForward({ shop, shops = [], wallets, lines = null }) {
       if (h) updateDoc(doc(db, 'smsKeys', k.id), { holder: h }).catch(() => {});
     });
   }, [keys, people]); // eslint-disable-line react-hooks/exhaustive-deps
+  // محفظة «تبع المحل» (متحفوظة كده في الإعدادات) ومالهاش رابط: نعمل رابطها «مع موبايل المحل» لوحده،
+  // علشان «ربط موبايل المحل» في مدقق Owners يلاقيها من غير ما حد يفتكر يدوس «📱 موبايل المحل» هنا.
+  const autoMade = useRef(new Set());
+  useEffect(() => {
+    if (!keysLoaded || !CLOUD.url) return;
+    wallets.filter((w) => w.mode === 'shop' && walletModeOf(shop, w.key) === 'shop').forEach((w) => {
+      // فودافون برقمين: كفاية رابط الرقم الأول (لو الرقم التاني على موبايل تاني يتعمل بإيده)
+      const line = w.key === 'vf' && lines ? 0 : undefined;
+      const id = `${shop.id}|${w.key}`;
+      if (keys.some((x) => x.wallet === w.key) || autoMade.current.has(id)) return;
+      autoMade.current.add(id);
+      make(w, 'shop', line);
+    });
+  }, [keysLoaded, keys, wallets, lines, shop]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!wallets.length || !CLOUD.url) return null;
   const linkOf = (k) => `${CLOUD.url}?k=${k.id}`;
   const holderName = (h) => (h === 'shop' ? 'موبايل المحل' : people.find((u) => u.id === h)?.name || '');
