@@ -39,7 +39,7 @@ object Popup {
     fun show(c: Context, amount: Double, from: String, wallet: String, big: Boolean, actUrl: String) {
         val title = (if (big) "⚠️ تحويل كبير " else "💰 وصل ") + fmt.format(amount) + " ج"
         val line = listOf(if (from.isNotBlank()) "من $from" else "", wallet).filter { it.isNotBlank() }.joinToString(" · ")
-        val hint = if (from == "تجربة") "🧪 تجربة للشكل بس · مش بتتبعت للكاشير" else if (big) "أكبر من الحد · مش ظاهر للكاشير" else "ظاهر للكاشيرية دلوقتي"
+        val hint = if (from == "تجربة") "🧪 تجربة · بتظهر على شاشة الكاشير ومش بتتحسب" else if (big) "أكبر من الحد · مش ظاهر للكاشير" else "ظاهر للكاشيرية دلوقتي"
         val app = c.applicationContext
         if (!Settings.canDrawOverlays(app)) {
             Store.addLog(app, "الشباك العايم", title, "✗ مظهرش: إذن «الشباك العايم فوق التطبيقات» مقفول · طلع إشعار بداله")

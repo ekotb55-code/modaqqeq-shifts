@@ -104,6 +104,38 @@ export function WalletInCard({ sms, shop, shift, profile }) {
   );
 }
 
+// زرار «🧪 جرّب» في مدقق Owners: كارت بيقول إن التجربة وصلت (الربط شغال). مش تحويل ومش بيتحسب في أي رصيد.
+const TEST_SHOW = 10 * 60 * 1000;
+export function PhoneTestCard({ shopId, uid }) {
+  const [list, setList] = useState([]);
+  const [gone, setGone] = useState([]);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!shopId) return undefined;
+    return onSnapshot(query(collection(db, 'walletIn'), where('shopId', '==', shopId), where('status', '==', 'test')),
+      (q) => setList(q.docs.map((d) => ({ id: d.id, ...d.data() }))), () => {});
+  }, [shopId]);
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30 * 1000); return () => clearInterval(t); }, []);
+  const t = list.filter((x) => (x.atMs || 0) > Date.now() - TEST_SHOW && !gone.includes(x.id)).sort((a, b) => (b.atMs || 0) - (a.atMs || 0))[0];
+  useEffect(() => {
+    if (!uid || !t) return;
+    feed(uid, 'sms', [{ key: 'test:' + t.id, emoji: '🧪', color: '#2E7D32', title: 'وصلت تجربة من ' + (t.fromName || 'موبايل المحل'), body: 'الربط شغال ✓ · دي تجربة ومش بتتحسب', atMs: t.atMs }]);
+  }, [t?.id, uid]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!t) return null;
+  return (
+    <section className="card" style={{ background: '#E8F5E9', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span style={{ fontSize: 28 }}>🧪</span>
+        <span className="lbl" style={{ flex: 1, minWidth: 0 }}>
+          <strong style={{ fontSize: 16 }}>وصلت تجربة من {t.fromName || 'موبايل المحل'} ✓</strong>
+          <span className="tiny muted">الساعة {when(t)} · الربط شغال · دي تجربة بس ومش بتتحسب في أي رصيد</span>
+        </span>
+        <button type="button" className="btn sm soft" style={{ height: 44 }} onClick={() => setGone((g) => [...g, t.id])}>تمام</button>
+      </div>
+    </section>
+  );
+}
+
 // Same list, small, inside the "تحويل محفظة" window: pick one instead of taking a screenshot.
 export function WalletInPick({ list, onPick }) {
   if (!list?.length) return null;
