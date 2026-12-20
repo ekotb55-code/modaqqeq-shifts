@@ -481,7 +481,7 @@ class MainActivity : Activity() {
         section("💳 المحافظ اللي على الموبايل ده")
         val links = card()
         val conns = Store.conns(this)
-        if (conns.isEmpty()) links.addView(text(if (Account.mode(this).isEmpty()) "ادخل بأكونتك أو اربط موبايل المحل، والمحافظ هتيجي لوحدها." else "مفيش محافظ «مع ${if (Account.isShopPhone(this)) "موبايل المحل" else "الأكونت ده"}» في إعدادات المحل لسه.", 13f, MUTED))
+        if (conns.isEmpty()) links.addView(text(if (Account.mode(this).isEmpty()) "ادخل بأكونتك أو اربط موبايل المحل، والمحافظ هتيجي لوحدها." else "مفيش محافظ «مع ${if (Account.isShopPhone(this)) "موبايل المحل" else "الأكونت ده"}» في إعدادات المحل لسه. من تطبيق الورديات: الإعداد ← المحل ← كارت «📩 رسايل البنك» ← تحت المحفظة دوس «${if (Account.isShopPhone(this)) "📱 موبايل المحل" else "👤 اسمك"}»، وبعدها «🔄 حدّث المحافظ».", 13f, MUTED))
         val on = conns.filter { it.on }
         listOf("insta" to "انستاباي", "vf" to "فودافون كاش").forEach { (k, l) ->
             if (on.count { it.wallet.startsWith(k) } > 1) links.addView(text("⚠️ فيه أكتر من محفظة $l شغالين على الموبايل ده · نفس الإشعار هيتبعت للاتنين. اقفل اللي مش على الموبايل ده.", 12f, "#B3261E").apply { setPadding(0, dp(6), 0, 0) })
@@ -3201,7 +3201,7 @@ class MainActivity : Activity() {
                 box.addView(text("✓ اتربط بـ${d.optString("registerName")} · ${d.optString("shopName")}", 15f, "#2E7D32", true))
                 box.addView(text("٤) علّم على المحافظ اللي على الموبايل ده", 17f, bold = true).apply { setPadding(0, dp(10), 0, 0) })
                 val keys = objs(d.optJSONArray("keys") ?: JSONArray())
-                if (keys.isEmpty()) box.addView(text("مفيش محافظ «مع موبايل المحل» في إعدادات المحل لسه. ظبطها من تطبيق الورديات (الإعداد ← المحل ← رسايل البنك)، والموبايل هياخدها لوحده بعد كده.", 13f, "#8A5A00"))
+                if (keys.isEmpty()) box.addView(text("مفيش محافظ «مع موبايل المحل» في إعدادات المحل لسه. من تطبيق الورديات: الإعداد ← المحل ← كارت «📩 رسايل البنك» ← تحت المحفظة (زي فودافون كاش) دوس «📱 موبايل المحل». بعدها دوس «🔄 حدّث المحافظ» هنا.", 13f, "#8A5A00"))
                 else box.addView(text("دي محافظ المحل. علّمنا على اللي تبع «${d.optString("registerName")}»، وإنت عدّل لو فيه حاجة غلط. الموبايل هيقرا اللي متعلّم عليه بس.", 13f, MUTED))
                 keys.forEach { k ->
                     val id = k.optString("k")
