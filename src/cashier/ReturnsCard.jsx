@@ -2,43 +2,34 @@ import { useCallback, useEffect, useState } from 'react';
 import { Icon, useToast } from '../ui.jsx';
 import { fmt } from '../lib';
 import { logAct } from '../activity.js';
-import { markPrinted, returnsStoreOf, shopReturns } from '../abuReturns.js';
+import { hideReturn, markPrinted, returnsStoreOf, shopReturns } from '../abuReturns.js';
 
-// مرتجعات أبو سمرة في الوردية: أول ما الفرع يأكد مرتجع من التطبيق المجمع بيظهر هنا «تم عمل مرتجع - اطبع»،
-// والكاشير بيطبعه على برنتر المحل علشان المندوب يستلم البضاعة. ممكن يطبعه تاني.
+// مرتجعات أبو سمرة في الوردية: أول ما المرتجع يتسلم (من المندوب أو المخزن) بيظهر هنا بالكميات النهائية،
+// والكاشير يطبعه على برنتر المحل أو يخفيه. ممكن يطبعه تاني.
 // المحلات اللي مش أبو سمرة السيرفر بيرجّعلها قايمة فاضية فالكارت مابيظهرش.
 
-const EVERY = 5 * 60 * 1000; // بيسأل كل 5 دقايق وهي مفتوحة
+const EVERY = 2 * 60 * 1000; // بيسأل كل دقيقتين وهي مفتوحة
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; };
+const dayOf = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric' }) : ''; };
 
-function printReturn(r, shop, profile) {
+function printReturn(r, shop) {
   let el = document.getElementById('receipt');
   if (!el) { el = document.createElement('div'); el.id = 'receipt'; el.className = 'receipt'; document.body.appendChild(el); }
+  // ورقة مختصرة (قرار 22/12/2026): اسم الصنف والكمية بس، وفي الآخر الإجمالي شامل نسبة المخزن
   const rows = (r.lines || []).map((l) => `
-    <tr><td style="text-align:right;padding:2px 0">${esc(l.name)}</td><td>${fmt(l.qty)}</td><td>${fmt(l.price)}</td><td>${fmt(l.total)}</td></tr>`).join('');
+    <tr style="border-bottom:1px dashed #999"><td style="text-align:right;padding:3px 0">${esc(l.name)}</td><td style="font-weight:800;width:14mm">${fmt(l.qty)}</td></tr>`).join('');
   el.innerHTML = `
     <div style="font-family:Alexandria,sans-serif;text-align:center">
       <img src="./modaqqeq-logo.png" alt="" style="max-width:40mm" />
-      <div style="font-weight:800;font-size:14pt;margin:4px 0">مرتجع أبو سمرة رقم ${esc(r.no)}</div>
-      <div>الفرع: ${esc(r.store || shop.name || '')}</div>
-      <div style="font-weight:800;font-size:13pt;margin:2px 0">النوع: ${esc(r.type)}</div>
-      <div>اتعمل: ${esc(when(r.at))} · ${esc(r.by)}</div>
+      <div style="font-weight:800;font-size:14pt;margin:4px 0">مرتجع رقم ${esc(r.no)} - ${esc(r.type)}</div>
+      <div>${esc(r.store || shop.name || '')} · ${esc(dayOf(r.repDone || r.whAt || r.at))}</div>
       <hr />
-      <table style="width:100%;border-collapse:collapse;font-size:9.5pt;text-align:center">
-        <thead><tr style="border-bottom:1px solid #000"><th style="text-align:right">الصنف</th><th>ك</th><th>سعر</th><th>إجمالي</th></tr></thead>
+      <table style="width:100%;border-collapse:collapse;font-size:11pt;text-align:center">
+        <thead><tr style="border-bottom:1px solid #000"><th style="text-align:right">الصنف</th><th>الكمية</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <hr />
-      <table style="width:100%;font-size:11pt">
-        <tr><td style="text-align:right">المجموع (${esc(r.items)} صنف · ${fmt(r.qty)} قطعة)</td><td style="text-align:left">${fmt(r.sub)}</td></tr>
-        <tr><td style="text-align:right">+ نسبة المخزن ${fmt(r.rate)}%</td><td style="text-align:left">${fmt(r.rateVal)}</td></tr>
-        <tr style="font-weight:800;font-size:14pt"><td style="text-align:right">الإجمالي</td><td style="text-align:left">${fmt(r.total)} ج</td></tr>
-      </table>
-      <hr />
-      <div>طبعه: ${esc(profile.name)} · ${esc(new Date().toLocaleString('ar-EG'))}</div>
-      <div style="margin-top:8mm;text-align:right">توقيع المندوب المستلم: ..................</div>
-      <div style="margin-top:6mm;text-align:right">توقيع الكاشير: ..................</div>
+      <div style="display:flex;justify-content:space-between;font-weight:800;font-size:15pt;margin-top:6px"><span>الإجمالي</span><span>${fmt(r.total)} ج</span></div>
     </div>`;
   document.body.classList.add('print-receipt');
   const done = () => { document.body.classList.remove('print-receipt'); window.removeEventListener('afterprint', done); };
@@ -77,7 +68,7 @@ export default function ReturnsCard({ shop, shift, profile }) {
   const old = list.filter((r) => r.prints > 0);
 
   const print = async (r) => {
-    printReturn(r, shop, profile);
+    printReturn(r, shop);
     setBusy(r.id);
     try {
       const j = await markPrinted(store, r.id, profile.name);
@@ -89,17 +80,31 @@ export default function ReturnsCard({ shop, shift, profile }) {
     setBusy('');
   };
 
+  const hide = async (r) => {
+    if (!window.confirm(`تخفي مرتجع رقم ${r.no} من غير ما تطبعه؟ مش هيظهر هنا تاني.`)) return;
+    setBusy(r.id);
+    try {
+      await hideReturn(store, r.id, profile.name);
+      setList((l) => l.filter((x) => x.id !== r.id));
+      logAct('returnHide', `أخفى مرتجع أبو سمرة رقم ${r.no} (${r.type}) من غير طباعة`, { shopId: shift.shopId, shiftId: shift.id });
+    } catch (e) {
+      toast(`المرتجع ما اتخفاش: ${e.message}`, 'err');
+    }
+    setBusy('');
+  };
+
   const row = (r, again) => (
     <div key={r.id} className="feed-row">
       <span className="stack" style={{ gap: 0, minWidth: 0 }}>
         <span style={{ fontSize: 16, fontWeight: 700 }}>مرتجع رقم {r.no} · {r.type}</span>
-        <span className="tiny muted">{r.items} صنف · {fmt(r.qty)} قطعة · {when(r.at)} · {r.by}{again ? ` · اتطبع ${r.prints} مرة` : ''}</span>
+        <span className="tiny muted">{r.items} صنف · {fmt(r.qty)} قطعة · {r.rep ? `استلمه المندوب ${r.rep}` : 'استلمه المخزن'} {when(r.repDone || r.whAt)}{again ? ` · اتطبع ${r.prints} مرة` : ''}</span>
       </span>
       <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <span style={{ fontSize: 17, fontWeight: 800, whiteSpace: 'nowrap' }}>{fmt(r.total)} ج</span>
         <button type="button" className={again ? 'btn soft sm' : 'btn sm'} style={again ? undefined : { background: '#D9480F', color: '#fff' }} disabled={busy === r.id} onClick={() => print(r)}>
           <Icon d="print" size={18} />{again ? 'اطبع تاني' : 'اطبع'}
         </button>
+        {!again && <button type="button" className="btn soft sm" disabled={busy === r.id} onClick={() => hide(r)}>إخفاء</button>}
       </span>
     </div>
   );
@@ -107,10 +112,10 @@ export default function ReturnsCard({ shop, shift, profile }) {
   return (
     <section className={'card ' + (fresh.length ? 'tint-orange' : '')} data-tour="abu-returns" style={{ gap: 6 }}>
       <div className="spread">
-        <h2 style={{ fontSize: 17, fontWeight: 700 }}>{fresh.length ? `↩️ تم عمل مرتجع · اطبعه (${fresh.length})` : '↩️ مرتجعات أبو سمرة'}</h2>
+        <h2 style={{ fontSize: 17, fontWeight: 700 }}>{fresh.length ? `↩️ مرتجع اتسلم · اطبعه (${fresh.length})` : '↩️ مرتجعات أبو سمرة'}</h2>
         <button type="button" className="icon-btn" aria-label="تحديث المرتجعات" title="تحديث" onClick={load}><Icon d="refresh" size={18} /></button>
       </div>
-      {fresh.length > 0 && <span className="small muted">اطبع المرتجع على برنتر المحل وسلّمه للمندوب مع البضاعة.</span>}
+      {fresh.length > 0 && <span className="small muted">المرتجع اتسلم من المحل. اطبع الورقة على برنتر المحل، أو دوس «إخفاء» لو مش محتاجها.</span>}
       {fresh.map((r) => row(r, false))}
       {old.length > 0 && (
         <>

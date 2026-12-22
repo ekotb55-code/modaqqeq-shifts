@@ -23,7 +23,9 @@ async function call(action, data, timeoutMs = 45000) {
   return j;
 }
 
-// المرتجعات اللي لسه ما اتطبعتش + اللي اتطبعت آخر 3 أيام (بأصنافها)
+// المرتجعات اللي اتسلمت ولسه ما اتطبعتش + اللي اتطبعت آخر 3 أيام (بأصنافها) - من غير اللي اتخفى
 export const shopReturns = (store) => call('retShift', { store });
 // الكاشير طبع (أو طبع تاني)
+// الكاشير أخفى المرتجع من غير طباعة
+export const hideReturn = (store, id, by) => call('retHide', { store, id, by });
 export const markPrinted = (store, id, by) => call('retPrinted', { store, id, by });
