@@ -8,7 +8,7 @@ import { hideReturn, markPrinted, returnsStoreOf, shopReturns } from '../abuRetu
 // والكاشير يطبعه على برنتر المحل أو يخفيه. ممكن يطبعه تاني.
 // المحلات اللي مش أبو سمرة السيرفر بيرجّعلها قايمة فاضية فالكارت مابيظهرش.
 
-const EVERY = 2 * 60 * 1000; // بيسأل كل دقيقتين وهي مفتوحة
+const EVERY = 5 * 60 * 1000; // بيسأل كل 5 دقايق وهي مفتوحة (ضغط السيرفر)
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; };
 const dayOf = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric' }) : ''; };
