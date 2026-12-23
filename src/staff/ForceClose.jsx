@@ -47,7 +47,7 @@ export default function ForceClose({ shift, fullShop, shop, entries, profile, on
         bills: emptyBills(), drawerTotal: typed('drawer'), side: shop?.noSide ? 0 : typed('side'),
         machines: machines.map((m) => ({ ...m, value: typed(machineKey(m)) })),
         walletsTyped, walletModes: walletModesOf(shop),
-        keepDrawer: 'shop', keepSide: 'stay', forcedCount: true,
+        keepDrawer: 'shop', keepSide: 'stay', forcedCount: true, moveRule: 1,
       };
       const b = writeBatch(db);
       b.update(doc(db, 'shifts', shift.id), { status: 'submitted', submittedAt: serverTimestamp(), submittedAtLocal: nowIso, forced: true, forcedBy: profile.name, handover });

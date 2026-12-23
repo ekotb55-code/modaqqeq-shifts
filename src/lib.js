@@ -495,6 +495,34 @@ const r2 = (v) => Math.round(v * 100) / 100;
 // التقفيل بيثبّت القاعدة على الوردية (feeRule) علشان ماتتغيرش بعدين.
 export const feeRuleOf = (shift) => (shift?.feeRule === 1 || shift?.feeRule === 2 ? shift.feeRule : shift?.closedAt ? 1 : 2);
 
+// ── تحويل داخلي بين حسابات نفس المكنة (23 ديسمبر 2026) ──
+// كاش أوت نزل 3,800 والرئيسي زاد 3,800 → رصيد اتنقل جوه المكنة: مفيش خدمة عليه ومفيش أثر على الدرج.
+// التسليمات الجديدة عليها handover.moveRule = 1، فالمقفول قبل كده حسابه مابيتغيّرش.
+// الترتيب: تعديل المحاسب ← المبلغين زي بعض بالظبط (لوحده من غير سؤال) ← إجابة الكاشير وقت التسليم.
+// handover.machineMoves[اسم المكنة] = { amount, by: 'cashier' | 'staff', name }
+export function resolveMachineMove(hnd, machine, rows) {
+  const down = r2(rows.reduce((a, x) => a + (x.raw < 0 ? -x.raw : 0), 0));
+  const up = r2(rows.reduce((a, x) => a + (x.raw > 0 ? x.raw : 0), 0));
+  const cap = Math.min(down, up);
+  if (!(cap > 0)) return null;
+  const exact = down === up;
+  const ans = hnd?.machineMoves?.[machine] || null;
+  const clamp = (v) => r2(Math.max(0, Math.min(cap, num(v))));
+  let amount = 0, source = 'none';
+  if (ans?.by === 'staff') { amount = clamp(ans.amount); source = 'staff'; }
+  else if (exact && hnd?.moveRule === 1) { amount = cap; source = 'auto'; }
+  else if (ans) { amount = clamp(ans.amount); source = 'cashier'; }
+  // المبلغ بيتشال من اللي نزل ومن اللي زاد بنفس القيمة
+  const adj = {};
+  let l = amount, h = amount;
+  rows.forEach((x) => {
+    if (x.raw < 0) { const t = Math.min(l, -x.raw); adj[x.key] = r2(-t); l = r2(l - t); }
+    if (x.raw > 0) { const t = Math.min(h, x.raw); adj[x.key] = r2(t); h = r2(h - t); }
+  });
+  const names = (f) => rows.filter(f).map((x) => x.account).join(' + ');
+  return { machine, down, up, cap, exact, amount, source, by: ans?.name || '', adj, from: names((x) => x.raw < 0), to: names((x) => x.raw > 0), sig: rows.map((x) => x.raw).join('|'), pct: rows.some((x) => x.pct) };
+}
+
 // Full shift computation. `sales` is the POS sales number (accountant only); pass null if unknown.
 export function computeShift(shift, allEntries, shop, sales = null) {
   const feeRule = feeRuleOf(shift);
@@ -555,11 +583,32 @@ export function computeShift(shift, allEntries, shop, sales = null) {
   // Machines: the reading tells us how much the balance moved by itself (card / service sales).
   const machines = [];
   let machineCash = 0, machineFees = 0;
+  const machineMoves = [];
+  const moveAdj = {};
+  if (hnd) {
+    const byMachine = {};
+    Object.values(safes).filter((s) => s.key.startsWith('m:')).forEach((s) => {
+      const live = (shop?.machines || []).find((x) => machineKey(x) === s.key);
+      const cfg = rm(rcv.machines, s.key) || rm(hnd.machines, s.key) || live || {};
+      const read = rm(hnd.machines, s.key);
+      const has = !!read && read.value !== null && read.value !== undefined;
+      const name = cfg.machine || s.label.split(' · ')[0];
+      (byMachine[name] ||= []).push({
+        key: s.key, account: cfg.account || s.label, has, raw: has ? r2(num(read.value) - s.open - s.inn + s.out) : 0,
+        affects: cfg.inCash !== false, pct: !!num(cfg.svcPct ?? live?.svcPct) || (!!num(cfg.ratePct) && (cfg.rateOn ?? live?.rateOn) !== 'customer'),
+      });
+    });
+    Object.entries(byMachine).forEach(([name, rows]) => {
+      if (rows.length < 2 || rows.some((x) => !x.has || !x.affects)) return;
+      const mv = resolveMachineMove(hnd, name, rows);
+      if (mv) { machineMoves.push(mv); Object.assign(moveAdj, mv.adj); }
+    });
+  }
   Object.values(safes).filter((s) => s.key.startsWith('m:')).forEach((s) => {
     const cfg = rm(rcv.machines, s.key) || rm(hnd?.machines, s.key) || (shop?.machines || []).find((x) => machineKey(x) === s.key) || {};
     const closeRead = hnd ? rm(hnd.machines, s.key) : null;
     const close = closeRead && closeRead.value !== null && closeRead.value !== undefined ? num(closeRead.value) : null;
-    const sales = close === null ? null : r2(close - s.open - s.inn + s.out);
+    const sales = close === null ? null : r2(close - s.open - s.inn + s.out - num(moveAdj[s.key]));
     const rate = num(cfg.ratePct);
     const live0 = (shop?.machines || []).find((x) => machineKey(x) === s.key);
     // Customer pays the % (Fawry cash-out): the POS invoice is 100, the cashier charges 102 on the card,
@@ -634,7 +683,7 @@ export function computeShift(shift, allEntries, shop, sales = null) {
   const handCash = hnd ? num(hnd.drawerTotal) + num(hnd.side) : 0;
   const outCash = r2(expenses + topups + repPays + withdraws);
   return {
-    safes, machines, machineGroups: groupMachines(machines), drawer, side, sales: salesN, hasSales, machineCash: r2(machineCash), machineFees: r2(machineFees), liqFees: r2(liqFees), walletCash: r2(walletCash), walletInfo,
+    safes, machines, machineMoves, machineGroups: groupMachines(machines), drawer, side, sales: salesN, hasSales, machineCash: r2(machineCash), machineFees: r2(machineFees), liqFees: r2(liqFees), walletCash: r2(walletCash), walletInfo,
     drawerDiff, sideDiff, diff,
     income, expenses, transfers, insta, vf, topups, creditTopups, repPays, withdraws, liquidations, xferIn, xferOut, recvCash, handCash, outCash,
     expected: drawer.expected === null ? null : r2(drawer.expected + side.expected),

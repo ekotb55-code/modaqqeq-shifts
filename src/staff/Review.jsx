@@ -371,6 +371,17 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
       toast('المبلغ اتعدّل والحساب اتحدّث'); setFix(null);
     } catch (err) { console.error(err); toast('مش قادرين نعدّل', 'err'); }
   };
+  // تحويل داخلي بين حسابات نفس المكنة: المحاسب يكتبه أو يعدّله أو يلغيه (0)
+  const saveMachineMove = async (mv, amount) => {
+    try {
+      await updateDoc(doc(db, 'shifts', shift.id), {
+        'handover.machineMoves': { ...(hnd.machineMoves || {}), [mv.machine]: { amount, by: 'staff', name: profile.name, at: new Date().toISOString() } },
+        ...logFix(`تحويل داخلي في ${mv.machine} (من ${mv.from} لـ ${mv.to})`, mv.amount, amount),
+      });
+      logAct('fix', `عدّل التحويل الداخلي في ${mv.machine} من ${fmt(mv.amount)} لـ ${fmt(amount)} ج · وردية ${shift.cashierName}`, { shopId: shift.shopId, shiftId: shift.id });
+      toast('التحويل اتسجل والحساب اتحدّث');
+    } catch (err) { console.error(err); toast('مش قادرين نحفظ', 'err'); }
+  };
   // A photo marked "not matching": put the right number where the cashier typed it.
   const fixPhoto = async (p, values) => {
     logAct('fix_photo', `عدّل رقم صورة «${p.label}» لـ ${values.map((v) => fmt(num(v))).join(' + ')} ج · وردية ${shift.cashierName}`, { shopId: shift.shopId, shiftId: shift.id });
@@ -614,6 +625,9 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
 
       {rcv.diffFromPrev && <div className="alert warn small">الكاشير عدّل في أرقام الاستلام{shift.receiveEdits ? ` (${shift.receiveEdits} مرة بعد ما بدأ)` : ''} · اللي قبله سلّم درج {fmt(rcv.prevDrawerTotal)} وجانبي {fmt(rcv.prevSide)}، وهو استلم درج {fmt(rcv.drawerTotal)} وجانبي {fmt(rcv.side)}</div>}
       <Statements c={sum} shift={shift} shop={shop} />
+      {canReview && !shareMode && ['submitted', 'reviewing'].includes(status) && sum.machineMoves.filter((x) => x.pct).map((x) => (
+        <MachineMoveFix key={`${x.machine}|${x.sig}|${x.amount}|${x.source}`} mv={x} onSave={(v) => saveMachineMove(x, v)} />
+      ))}
       {dupTransfers.length > 0 && (
         <div className="alert warn small" style={{ lineHeight: 1.8 }}>
           <strong>⚠️ تحويلات بنفس المبلغ · راجع الأسماء</strong>
@@ -855,8 +869,8 @@ function systemMoves(shift, sum, cashierSafe) {
     if (w.sales) list.push({ id: 'w:' + w.key, title: `فرق ${w.label}`, from: w.sales < 0 ? w.label : cashierSafe, to: w.sales < 0 ? cashierSafe : w.label, amount: Math.abs(w.sales) });
     if (w.smsFees) list.push({ id: 'wf:' + w.key, title: `مقابل خدمة ${w.label}`, from: 'إيراد مقابل خدمة', to: w.label, amount: w.smsFees });
   });
-  (sum.machineGroups || []).filter((g) => g.affects && g.sales).forEach((g) => {
-    list.push({ id: 'm:' + g.machine, title: `فرق ${g.machine} الإجمالي`, from: g.sales < 0 ? g.machine : cashierSafe, to: g.sales < 0 ? cashierSafe : g.machine, amount: Math.abs(g.sales) });
+  (sum.machineGroups || []).filter((g) => g.affects && (g.sales || g.svc || g.fee)).forEach((g) => {
+    if (g.sales) list.push({ id: 'm:' + g.machine, title: `فرق ${g.machine} الإجمالي`, from: g.sales < 0 ? g.machine : cashierSafe, to: g.sales < 0 ? cashierSafe : g.machine, amount: Math.abs(g.sales) });
     if (g.svc) list.push({ id: 's:' + g.machine, title: `مقابل خدمة ${g.machine} (${fmt(g.svcPct)}%)`, from: 'إيراد مقابل خدمة', to: cashierSafe, amount: g.svc });
     if (g.fee) list.push({ id: 'f:' + g.machine, title: `مصاريف ${g.machine} (${fmt(g.rate)}%)`, from: cashierSafe, to: 'مصروف', amount: g.fee });
   });
@@ -879,6 +893,30 @@ function BillsCompare({ rcv, hnd }) {
           </tbody>
         </table>
       </div>
+    </section>
+  );
+}
+
+function MachineMoveFix({ mv, onSave }) {
+  const [val, setVal] = useState(String(mv.amount || mv.cap));
+  const [busy, setBusy] = useState(false);
+  const v = Math.round(num(val) * 100) / 100;
+  const bad = val.trim() === '' || v < 0 || v > mv.cap;
+  const save = async (x) => { setBusy(true); await onSave(x); setBusy(false); };
+  return (
+    <section className="card no-print" style={{ gap: 10, background: '#E6F4FF' }}>
+      <h2 className="h2">🔁 تحويل بين حسابات {mv.machine}</h2>
+      <span className="small" style={{ lineHeight: 1.8 }}>
+        {mv.from} نزل <b>{fmt(mv.down)}</b> و{mv.to} زاد <b>{fmt(mv.up)}</b>. {mv.amount > 0
+          ? <>متسجل منهم <b>{fmt(mv.amount)} ج</b> تحويل داخلي من غير خدمة.</>
+          : 'لو ده رصيد اتنقل جوه المكنة سجّله تحويل، علشان مايتحسبش عليه خدمة.'}
+      </span>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input className="input" inputMode="decimal" style={{ flex: '1 1 140px', maxWidth: 220, height: 46, fontWeight: 700 }} value={val} onChange={(e) => setVal(e.target.value)} aria-label="مبلغ التحويل الداخلي" />
+        <button type="button" className="btn blue sm" disabled={busy || bad || (v === mv.amount && mv.source !== 'none')} onClick={() => save(v)}>سجّله تحويل داخلي</button>
+        {mv.amount > 0 && <button type="button" className="btn soft sm" disabled={busy} onClick={() => save(0)}>مش تحويل · ألغيه</button>}
+      </div>
+      {bad && <span className="tiny" style={{ color: '#9B1C1C', fontWeight: 700 }}>اكتب مبلغ لحد {fmt(mv.cap)} ج</span>}
     </section>
   );
 }

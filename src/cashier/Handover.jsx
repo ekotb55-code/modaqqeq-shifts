@@ -63,7 +63,18 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
   const drawerTotal = billsTotal(bills);
   const calc = computeShift(shift, entries, shop);
   const filled = machines.some((_, i) => String(mvals[i]).trim() !== '');
-  const preview = filled ? computeShift({ ...shift, handover: { machines: machines.map((m, i) => ({ ...m, value: String(mvals[i]).trim() === '' ? null : num(mvals[i]) })) } }, entries, shop) : null;
+  // تحويل بين حسابات نفس المكنة (كاش أوت ↔ رئيسي): لو المبلغين زي بعض بيتسجل لوحده، ولو مختلفين بنسأل الكاشير.
+  // الإجابة مربوطة بالأرقام (sig): لو عدّل رصيد المكنة بنسأله تاني.
+  const [moveAns, setMoveAns] = useDraft(dkey, 'moveAns', {});
+  const machinesTyped = { moveRule: 1, machines: machines.map((m, i) => ({ ...m, value: String(mvals[i] ?? '').trim() === '' ? null : num(mvals[i]) })) };
+  const moveAsks = filled ? computeShift({ ...shift, handover: machinesTyped }, entries, shop).machineMoves.filter((x) => x.pct && !x.exact) : [];
+  const moveOk = (x) => {
+    const a = moveAns[x.machine];
+    if (!a || a.sig !== x.sig) return false;
+    return a.yes === false || (a.yes === true && num(a.amt) > 0 && num(a.amt) <= x.cap);
+  };
+  const machineMoves = Object.fromEntries(moveAsks.filter(moveOk).map((x) => [x.machine, { amount: moveAns[x.machine].yes ? num(moveAns[x.machine].amt) : 0, by: 'cashier', name: profile.name }]));
+  const preview = filled ? computeShift({ ...shift, handover: { moveRule: 1, machineMoves, machines: machines.map((m, i) => ({ ...m, value: String(mvals[i]).trim() === '' ? null : num(mvals[i]) })) } }, entries, shop) : null;
   const feeGroups = preview ? preview.machineGroups.filter((g) => g.affects && g.sales && g.rateFrom === 'cashier' && g.fee) : [];
   const expSide = calc.side.expected;
   
@@ -92,7 +103,7 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
   const [sentToPhone, setSentToPhone] = useState(false);
   
   useRemoteDraft(profile.id, dkey, (v, ph) => {
-    ['bills', 'side', 'mvals', 'keepDrawer', 'keepSide', 'wtyped', 'wopen'].forEach((k) => { if (v[k] !== undefined) ({ bills: setBills, side: setSide, mvals: setMvals, keepDrawer: setKeepDrawer, keepSide: setKeepSide, wtyped: setWtyped, wopen: setWopen })[k](v[k]); });
+    ['bills', 'side', 'mvals', 'keepDrawer', 'keepSide', 'wtyped', 'wopen', 'moveAns'].forEach((k) => { if (v[k] !== undefined) ({ bills: setBills, side: setSide, mvals: setMvals, keepDrawer: setKeepDrawer, keepSide: setKeepSide, wtyped: setWtyped, wopen: setWopen, moveAns: setMoveAns })[k](v[k]); });
     if (ph.photos) setPhotos((p) => ({ ...ph.photos, ...p }));
     if (ph.wphotos) setWphotos((p) => ({ ...ph.wphotos, ...p }));
     toast('الأرقام اللي اتكتبت على الكمبيوتر وصلت هنا · صوّر وسلّم');
@@ -100,7 +111,7 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
   
   const sendToPhone = async () => {
     try {
-      await saveRemoteDraft(profile.id, dkey, { bills, side, mvals, keepDrawer, keepSide, wtyped, wopen }, { photos, wphotos });
+      await saveRemoteDraft(profile.id, dkey, { bills, side, mvals, keepDrawer, keepSide, wtyped, wopen, moveAns }, { photos, wphotos });
       logAct('to_phone', 'حفظ أرقام التسليم من الكمبيوتر علشان يكمّل الصور من الموبايل', { shopId: shop.id, shiftId: shift.id });
       setSentToPhone(true);
     } catch (e) { console.error(e); toast('مش قادرين نحفظ، اتأكد من النت', 'err'); }
@@ -135,6 +146,8 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
     if (String(mvals[i] ?? '').trim() === '') missingItems.push(`رصيد ${m.machine}`);
   });
 
+  moveAsks.forEach((x) => { if (!moveOk(x)) missingItems.push(`جاوب على سؤال التحويل في ${x.machine}`); });
+
   // فحص صور المكن بطريقة ذكية بالعدد بدل الأسماء
   if (machines.length > 0) {
     const uploadedPhotosCount = Object.values(photos).filter(Boolean).length;
@@ -166,6 +179,8 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
       walletsTyped: Object.fromEntries(shopWallets.map((w) => [w.key, wSum(w.key)])),
       walletsTypedParts: Object.fromEntries(shopWallets.filter((w) => linesOf(w.key)).map((w) => [w.key, walletPartsOf(wtyped, w.key, linesOf(w.key))])),
       walletModes: walletModesOf(shop),
+      moveRule: 1,
+      ...(Object.keys(machineMoves).length ? { machineMoves } : {}),
       ...(needJard && jard ? { jard } : {}),
       ...(needRules ? { closeRules: { ...rules.data, review: !!rules.review } } : {}),
       walletsOpenFix: Object.fromEntries(shopWallets.filter((w) => needsOpen(w.key)).map((w) => [w.key, num(wopen[w.key])])),
@@ -309,6 +324,26 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
           </div>
         </section>
       )}
+      {moveAsks.map((x) => {
+        const a = moveAns[x.machine]?.sig === x.sig ? moveAns[x.machine] : {};
+        const set = (p) => setMoveAns({ ...moveAns, [x.machine]: { ...a, ...p, sig: x.sig } });
+        const over = a.yes && num(a.amt) > x.cap;
+        return (
+          <section key={x.machine} className="card" style={{ gap: 12, background: moveOk(x) ? '#E2FAB0' : '#FFE3A3' }}>
+            <h2 className="h2">🔁 حوّلت رصيد من {x.from} لـ {x.to} في {x.machine}؟</h2>
+            <div className="chips">
+              <button type="button" className={'chip' + (a.yes === true ? ' on' : '')} onClick={() => set({ yes: true })}>أيوه، حوّلت</button>
+              <button type="button" className={'chip' + (a.yes === false ? ' on' : '')} onClick={() => set({ yes: false })}>لأ، محوّلتش</button>
+            </div>
+            {a.yes === true && (
+              <label className="field" style={{ maxWidth: 320 }}>حوّلت كام؟
+                <input className="input" inputMode="decimal" style={{ height: 56, fontSize: 22, fontWeight: 700 }} value={a.amt ?? ''} onChange={(e) => set({ amt: e.target.value })} placeholder="المبلغ" />
+              </label>
+            )}
+            {over && <span className="small" style={{ color: '#9B1C1C', fontWeight: 700 }}>المبلغ أكبر من اللي اتحرك على المكنة · آخره {fmt(x.cap)} ج</span>}
+          </section>
+        );
+      })}
       {feeGroups.length > 0 && (
         <section className="card" style={{ background: '#FFE4E4', gap: 8 }}>
           <h2 className="h2">مصاريف المكن</h2>

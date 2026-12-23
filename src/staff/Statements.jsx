@@ -127,6 +127,10 @@ export default function Statements({ c, shift, shop, showDrawer = true }) {
           {c.machineGroups.map((g) => (
             <span key={g.machine} className="tiny"><b>{g.machine}</b> · {g.rate ? `نسبة ${fmt(g.rate)}% ${RATE_FROM[g.rateFrom] || ''}` : 'من غير نسبة'}{g.svcPct ? ` · مقابل خدمة ${fmt(g.svcPct)}% على العميل` : ''} · {SETTLE[g.settle] || ''}</span>
           ))}
+          {(c.machineMoves || []).filter((x) => x.amount > 0).map((x) => (
+            <span key={'mv' + x.machine} className="small" style={{ fontWeight: 700 }}>🔁 تحويل داخلي في {x.machine}: {fmt(x.amount)} ج من {x.from} لـ {x.to} · من غير خدمة ومش مؤثر على الدرج
+              <span className="tiny muted" style={{ fontWeight: 500 }}> ({x.source === 'auto' ? 'المبلغين زي بعض بالظبط' : x.source === 'staff' ? `كتبه المحاسب${x.by ? ` ${x.by}` : ''}` : 'الكاشير قال وقت التسليم'})</span></span>
+          ))}
           {c.liqFees > 0 && <span className="tiny" style={{ fontWeight: 700 }}>مصاريف تسييل في الوردية: {fmt(c.liqFees)} ج</span>}
         </section>
       )}
