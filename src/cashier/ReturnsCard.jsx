@@ -13,6 +13,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const when = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; };
 const dayOf = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric' }) : ''; };
 
+// لسه ما اتطبعش، أو المندوب أظهره تاني بعد آخر طباعة
+const asked = (r) => !!r.shown && r.shown > (r.lastPrint || '');
+const isFresh = (r) => !r.prints || asked(r);
+
 function printReturn(r, shop) {
   let el = document.getElementById('receipt');
   if (!el) { el = document.createElement('div'); el.id = 'receipt'; el.className = 'receipt'; document.body.appendChild(el); }
@@ -44,28 +48,44 @@ export default function ReturnsCard({ shop, shift, profile }) {
   const [off, setOff] = useState(false); // السيرفر لسه مش شغال: نبطّل نسأل
   const [busy, setBusy] = useState('');
   const [showOld, setShowOld] = useState(false);
+  const [abo, setAbo] = useState(false); // فرع من أبو سمرة (السيرفر بيقول): زرار التحديث يفضل ظاهر حتى من غير مرتجعات
+  const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     if (!store || off) return;
     try {
       const j = await shopReturns(store);
       setList(j.list || []);
+      setAbo(!!j.abo);
+      return j;
     } catch (e) {
       if (e.notReady) setOff(true);
+      throw e;
     }
   }, [store, off]);
 
   useEffect(() => {
-    load();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, EVERY);
-    const vis = () => { if (document.visibilityState === 'visible') load(); };
+    const quiet = () => load().catch(() => {});
+    quiet();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') quiet(); }, EVERY);
+    const vis = () => { if (document.visibilityState === 'visible') quiet(); };
     document.addEventListener('visibilitychange', vis);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
   }, [load]);
 
-  if (!store || off || list.length === 0) return null;
-  const fresh = list.filter((r) => !r.prints);
-  const old = list.filter((r) => r.prints > 0);
+  // الكاشير داس تحديث بإيده (المندوب واقف قدامه مستني الورقة)
+  const refresh = async () => {
+    setLoading(true);
+    try {
+      const j = await load();
+      if (j && !(j.list || []).some(isFresh)) toast('مفيش مرتجع جديد يتطبع');
+    } catch (e) { toast(`ماقدرناش نحدّث المرتجعات: ${e.message}`, 'err'); }
+    setLoading(false);
+  };
+
+  if (!store || off || (list.length === 0 && !abo)) return null;
+  const fresh = list.filter(isFresh);
+  const old = list.filter((r) => !isFresh(r));
 
   const print = async (r) => {
     printReturn(r, shop);
@@ -98,6 +118,7 @@ export default function ReturnsCard({ shop, shift, profile }) {
       <span className="stack" style={{ gap: 0, minWidth: 0 }}>
         <span style={{ fontSize: 16, fontWeight: 700 }}>مرتجع رقم {r.no} · {r.type}</span>
         <span className="tiny muted">{r.items} صنف · {fmt(r.qty)} قطعة · {r.rep ? `استلمه المندوب ${r.rep}` : 'استلمه المخزن'} {when(r.repDone || r.whAt)}{again ? ` · اتطبع ${r.prints} مرة` : ''}</span>
+        {!again && asked(r) && <span className="tiny" style={{ color: '#D9480F', fontWeight: 700 }}>🖨️ المندوب طلب طباعته{r.prints ? ` · اتطبع قبل كده ${r.prints} مرة` : ''}</span>}
       </span>
       <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <span style={{ fontSize: 17, fontWeight: 800, whiteSpace: 'nowrap' }}>{fmt(r.total)} ج</span>
@@ -113,7 +134,7 @@ export default function ReturnsCard({ shop, shift, profile }) {
     <section className={'card ' + (fresh.length ? 'tint-orange' : '')} data-tour="abu-returns" style={{ gap: 6 }}>
       <div className="spread">
         <h2 style={{ fontSize: 17, fontWeight: 700 }}>{fresh.length ? `↩️ مرتجع اتسلم · اطبعه (${fresh.length})` : '↩️ مرتجعات أبو سمرة'}</h2>
-        <button type="button" className="icon-btn" aria-label="تحديث المرتجعات" title="تحديث" onClick={load}><Icon d="refresh" size={18} /></button>
+        <button type="button" className="btn soft sm" disabled={loading} onClick={refresh}><Icon d="refresh" size={18} />{loading ? 'بيحدّث…' : 'تحديث المرتجعات'}</button>
       </div>
       {fresh.length > 0 && <span className="small muted">المرتجع اتسلم من المحل. اطبع الورقة على برنتر المحل، أو دوس «إخفاء» لو مش محتاجها.</span>}
       {fresh.map((r) => row(r, false))}
