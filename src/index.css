@@ -222,6 +222,8 @@ img { max-width: 100%; }
   body.print-receipt * { visibility: hidden !important; }
   body.print-receipt .receipt, body.print-receipt .receipt * { visibility: visible !important; }
   body.print-receipt .receipt { display: block !important; position: absolute; top: 0; right: 0; width: 72mm; font-size: 12pt; color: #000; padding: 4mm; }
+  body.print-receipt:has(.ret-paper) { zoom: 1 !important; } /* تصغير الموبايل ما يطبّقش على الورقة */
+  body.print-receipt .receipt.ret-paper { left: 0; right: 0; width: 100%; max-width: 76mm; margin: 0 auto; padding: 3mm; box-sizing: border-box; }
   .receipt img { height: 30px; }
 }
 

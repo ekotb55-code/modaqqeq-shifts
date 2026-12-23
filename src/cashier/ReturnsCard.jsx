@@ -20,14 +20,16 @@ const isFresh = (r) => !r.prints || asked(r);
 function printReturn(r, shop) {
   let el = document.getElementById('receipt');
   if (!el) { el = document.createElement('div'); el.id = 'receipt'; el.className = 'receipt'; document.body.appendChild(el); }
+  el.className = 'receipt ret-paper'; // في نص الورقة مهما كان عرضها
   // ورقة مختصرة (قرار 22/12/2026): اسم الصنف والكمية بس، وفي الآخر الإجمالي شامل نسبة المخزن
   const rows = (r.lines || []).map((l) => `
     <tr style="border-bottom:1px dashed #999"><td style="text-align:right;padding:3px 0">${esc(l.name)}</td><td style="font-weight:800;width:14mm">${fmt(l.qty)}</td></tr>`).join('');
   el.innerHTML = `
     <div style="font-family:Alexandria,sans-serif;text-align:center">
-      <img src="./modaqqeq-logo.png" alt="" style="max-width:40mm" />
+      <img src="./modaqqeq-logo.png" alt="" style="width:56mm;max-width:90%;height:auto" />
       <div style="font-weight:800;font-size:14pt;margin:4px 0">مرتجع رقم ${esc(r.no)} - ${esc(r.type)}</div>
       <div>${esc(r.store || shop.name || '')} · ${esc(dayOf(r.repDone || r.whAt || r.at))}</div>
+      ${r.rep ? `<div style="font-weight:800;font-size:13pt;margin-top:3px">المندوب: ${esc(r.rep)}</div>` : ''}
       <hr />
       <table style="width:100%;border-collapse:collapse;font-size:11pt;text-align:center">
         <thead><tr style="border-bottom:1px solid #000"><th style="text-align:right">الصنف</th><th>الكمية</th></tr></thead>
@@ -36,7 +38,7 @@ function printReturn(r, shop) {
       <div style="display:flex;justify-content:space-between;font-weight:800;font-size:15pt;margin-top:6px"><span>الإجمالي</span><span>${fmt(r.total)} ج</span></div>
     </div>`;
   document.body.classList.add('print-receipt');
-  const done = () => { document.body.classList.remove('print-receipt'); window.removeEventListener('afterprint', done); };
+  const done = () => { el.className = 'receipt'; document.body.classList.remove('print-receipt'); window.removeEventListener('afterprint', done); };
   window.addEventListener('afterprint', done);
   setTimeout(() => { window.print(); setTimeout(done, 1000); }, 50);
 }
