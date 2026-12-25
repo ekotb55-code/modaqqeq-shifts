@@ -288,6 +288,7 @@ function doPost(e) {
     if (body.action === 'finPos') return json_(finPos_(body));
     if (body.action === 'finPrices') return json_(finPrices_(body));
     if (body.action === 'delivDue') return json_(delivDue_(body));
+    if (body.action === 'asst') return json_(asst_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -295,7 +296,7 @@ function doGet(e) {
   if (e && e.parameter && e.parameter.a === 'personal') return json_(personalFromNote_(e.parameter.g, e.parameter.t));
   if (e && e.parameter && e.parameter.a === 'allow') return json_(e.parameter.t === actToken_('allow:' + e.parameter.s + ':' + e.parameter.u) ? allowEarly_(e.parameter.s, e.parameter.u) : { ok: false, error: 'bad token' });
   if (e && e.parameter && e.parameter.k && e.parameter.t) return json_(sms_(e.parameter.k, e.parameter.t));
-  return json_({ ok: true, app: 'modaqqeq-shifts' });
+  return json_({ ok: true, app: 'modaqqeq-shifts', asst: 1 });
 }
 
 // ───────── رسايل البنك من موبايل صاحب المحل ─────────
@@ -1986,6 +1987,108 @@ function delivDue_(d) {
     const m = String(e.message || e);
     return { ok: false, error: m === 'poslogin' ? 'poslogin' : m === 'posfmt' ? 'posfmt' : m === 'shifts' || m === 'entries' ? 'fs' : 'pos', detail: m.slice(0, 200) };
   }
+}
+
+// ───────── «مساعد مدقق» (شاشة المساعد في إدارة أبو سمرة) — قراية بس ─────────
+// سيرفر المساعد بيطلب من هنا بيانات فروع أبو سمرة بس: الورديات، فواتير المشتريات، المرتجعات، ونسب التحصيل.
+// المفتاح: تاب «_مساعد مدقق» في شيت «دليل الموظفين» (سيرفر المساعد بيكتبه، وهنا بيتقرا). ومبيرجعش أسماء موظفين الدعم.
+// d: { key, kind, names: [فروع أبو سمرة], from, to, no, ids }
+function asstKey_() {
+  const c = CacheService.getScriptCache(); let k = c.get('asstKey');
+  if (!k) { const sh = posSS_().getSheetByName('_مساعد مدقق'); k = sh ? String(sh.getRange(1, 1).getValue()).trim() : ''; if (k.length >= 32) c.put('asstKey', k, 600); }
+  return k.length >= 32 ? k : '';
+}
+function asstDays_(from, to) {
+  const ok = /^\d{4}-\d{2}-\d{2}$/, l = [];
+  if (!ok.test(from) || !ok.test(to) || from > to) throw new Error('الفترة غلط');
+  for (let t = Date.parse(from + 'T12:00:00Z'); t <= Date.parse(to + 'T12:00:00Z'); t += 864e5) { l.push(new Date(t).toISOString().slice(0, 10)); if (l.length > 93) throw new Error('الفترة طويلة. أقصى حاجة 3 شهور'); }
+  return l;
+}
+// محلات أبو سمرة في الورديات: مطابقة بالاسم كامل بس (من غير تخمين) علشان محل عميل تاني ما يدخلش
+function asstShops_(names) {
+  const c = CacheService.getScriptCache(); let all = JSON.parse(c.get('asstShops') || 'null');
+  if (!all) {
+    const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'shops' }], select: { fields: ['name', 'purchasesName', 'posName'].map(function (f) { return { fieldPath: f }; }) }, limit: 500 } });
+    if (q.code !== 200) throw new Error('الورديات مش بترد دلوقتي');
+    all = (q.json || []).filter(function (x) { return x.document; }).map(function (x) { const f = fields_(x.document); return { id: x.document.name.split('/').pop(), name: f.name || '', key: posKey_(f.posName || f.purchasesName || f.name), key2: f.posName ? '' : posKey_(f.name) }; });
+    const s = JSON.stringify(all); if (s.length < 95000) c.put('asstShops', s, 1800);
+  }
+  return names.map(function (n) { const k = posKey_(n), l = all.filter(function (s) { return k && (s.key === k || s.key2 === k); }); return l.length ? { branch: n, ids: l.map(function (s) { return s.id; }) } : null; }).filter(Boolean);
+}
+// استعلامات كتير مع بعض على فايربيز
+function asstQ_(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i += 40) UrlFetchApp.fetchAll(list.slice(i, i + 40).map(function (q) { return { url: q.url || FS + ':runQuery', method: 'post', contentType: 'application/json', headers: headers_(), muteHttpExceptions: true, payload: JSON.stringify({ structuredQuery: q.q }) }; })).forEach(function (r) {
+    if (r.getResponseCode() !== 200) { console.error('asst ' + r.getContentText().slice(0, 300)); throw new Error('الورديات مش بترد دلوقتي'); }
+    out.push((JSON.parse(r.getContentText()) || []).filter(function (x) { return x.document; }).map(function (x) { return Object.assign(fields_(x.document), { _id: x.document.name.split('/').pop(), _name: x.document.name }); }));
+  });
+  return out;
+}
+function asstShifts_(d) {
+  const days = asstDays_(d.from, d.to), sh = asstShops_(d.names), n = sh.reduce(function (t, s) { return t + s.ids.length; }, 0);
+  if (n * days.length > 450) throw new Error('الفترة كبيرة على عدد الفروع ده. لكل الفروع أقصى حاجة حوالي ' + Math.max(1, Math.floor(450 / n)) + ' يوم');
+  const qs = [], own = [];
+  sh.forEach(function (s) { s.ids.forEach(function (id) { for (let i = 0; i < days.length; i += 30) ['shifts', 'reviews'].forEach(function (col) {
+    own.push([s.branch, col]);
+    qs.push({ q: { from: [{ collectionId: col }], select: { fields: (col === 'shifts' ? ['no', 'day', 'cashierName', 'registerName', 'status', 'diff', 'openedAtLocal', 'submittedAt', 'closedAt', 'forced', 'handover.drawerTotal', 'handover.side'] : ['sales', 'totals']).map(function (f) { return { fieldPath: f }; }) },
+      where: { compositeFilter: { op: 'AND', filters: [eqF_('shopId', id), { fieldFilter: { field: { fieldPath: 'day' }, op: 'IN', value: strArr_(days.slice(i, i + 30)) } }] } } } });
+  }); }); });
+  const res = asstQ_(qs), rv = {}, rows = [];
+  res.forEach(function (l, i) { if (own[i][1] === 'reviews') l.forEach(function (x) { rv[x._id] = x; }); });
+  res.forEach(function (l, i) { if (own[i][1] === 'shifts') l.forEach(function (x) { const r = rv[x._id] || {}, t = r.totals || {}, h = x.handover || {}; rows.push({ branch: own[i][0], no: x.no || '', day: x.day || '', cashier: x.cashierName || '', reg: x.registerName || '', open: x.openedAtLocal || '', sent: x.submittedAt || '', closed: x.closedAt || '', status: x.status || '', forced: !!x.forced, diff: x.status === 'closed' && typeof x.diff === 'number' ? x.diff : null, sales: typeof r.sales === 'number' ? r.sales : null, exp: t.expenses == null ? null : t.expenses, inc: t.income == null ? null : t.income, insta: t.insta == null ? null : t.insta, vf: t.vf == null ? null : t.vf, cash: x.handover ? (Number(h.drawerTotal) || 0) + (Number(h.side) || 0) : null }); }); });
+  rows.sort(function (a, b) { return a.branch < b.branch ? -1 : a.branch > b.branch ? 1 : a.open < b.open ? -1 : 1; });
+  return { rows: rows, linked: sh.map(function (s) { return s.branch; }) };
+}
+// عمليات وردية واحدة برقمها
+function asstShift_(d) {
+  const no = Number(d.no); if (!no) throw new Error('رقم الوردية ناقص');
+  const s = asstQ_([{ q: { from: [{ collectionId: 'shifts' }], where: { fieldFilter: { field: { fieldPath: 'no' }, op: 'EQUAL', value: { integerValue: String(no) } } }, limit: 2 } }])[0][0];
+  const b = s && asstShops_(d.names).filter(function (x) { return x.ids.indexOf(s.shopId) >= 0; })[0];
+  if (!b) throw new Error('مفيش وردية بالرقم ده في فروع أبو سمرة');
+  const L = { expense: 'مصروف', income: 'إيراد', transfer: 'تحويل من عميل', topup: 'شحن رصيد مكنة', repPay: 'سداد لمندوب', move: 'نقل بين الدرجين', liquidate: 'تسييل / تحويل', withdraw: 'سحب لصاحب المحل', xfer_out: 'فلوس لكاشير تاني', xfer_in: 'فلوس من كاشير تاني' };
+  const W = { drawer: 'درج الكاشير', side: 'الدرج الجانبي' };
+  const e = asstQ_([{ url: 'https://firestore.googleapis.com/v1/' + s._name + ':runQuery', q: { from: [{ collectionId: 'entries' }], limit: 1000 } }])[0];
+  return { branch: b.branch, cashier: s.cashierName || '', day: s.day || '', status: s.status || '', diff: s.status === 'closed' && typeof s.diff === 'number' ? s.diff : null,
+    rows: e.map(function (x) { return { at: x.createdAtLocal || x.createdAt || '', type: L[x.type] || x.type || '', what: [x.kindLabel, x.sub, x.reason, x.note, x.toName || x.fromName].filter(Boolean).join(' · '), from: W[x.src || x.from] || WALLET_NAMES_[x.src || x.wallet || x.from] || '', amount: Number(x.amount) || 0, deleted: !!x.deleted, why: x.deleteReason || '' }; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; }) };
+}
+function asstDay_(v) { if (!v) return ''; const t = new Date(v); return isNaN(t) ? '' : Utilities.formatDate(t, 'Africa/Cairo', 'yyyy-MM-dd'); }
+function asstInvoices_(d) {
+  asstDays_(d.from, d.to);
+  const ss = purSS_(), want = {}, t = purRows_(ss, 'الفواتير'), ids = {}, one = String(d.no || '').trim(); let last = '';
+  d.names.forEach(function (n) { want[posKey_(n)] = n; });
+  const rows = t.rows.map(function (r) { return purObj_(t, r); }).filter(function (x) {
+    const day = asstDay_(x.createdAt); if (day > last) last = day;
+    x.branch = want[posKey_(x.store)]; x.day = day;
+    return x.branch && (one ? x.number === one || x.systemNo === one : day >= d.from && day <= d.to);
+  }).slice(-6000);
+  rows.forEach(function (x) { ids[x.id] = x; });
+  const out = { last: last, rows: rows.map(function (x) { return { branch: x.branch, day: x.day, supplier: x.supplier, number: x.number, sys: x.systemNo, count: x.count, total: x.total, typed: x.typedTotal, status: x.status, done: x.doneAt, balance: x.balance, reject: x.rejectReason, rejects: x.rejectCount, up: x.priceUps, down: x.priceDowns, note: [x.notes, x.totalNote, x.reviewNotes].filter(Boolean).join(' · ') }; }) };
+  if (d.items) {
+    const l = purRows_(ss, 'أصناف الفواتير'), g = function (r, c) { return c in l.m ? r[l.m[c]] : ''; }, num = function (v) { return v === '' || v == null || isNaN(Number(v)) ? null : Number(v); };
+    out.items = l.rows.filter(function (r) { return ids[String(g(r, 'id الفاتورة'))]; }).slice(-20000).map(function (r) { const x = ids[String(g(r, 'id الفاتورة'))]; return { branch: x.branch, day: x.day, supplier: x.supplier, sys: x.systemNo, name: String(g(r, 'اسم الصنف')), barcode: String(g(r, 'الباركود')), isNew: !!g(r, 'صنف جديد'), qty: num(g(r, 'عدد القطع')), price: num(g(r, 'سعر القطعة')), total: num(g(r, 'الإجمالي')), oldPrice: num(g(r, 'سعر الشراء القديم')), oldSale: num(g(r, 'سعر البيع القديم')), sale: num(g(r, 'سعر البيع الجديد')) }; });
+    delete out.rows;
+  }
+  return out;
+}
+function asstReturns_(d) {
+  asstDays_(d.from, d.to);
+  const want = {}; d.names.forEach(function (n) { want[posKey_(n)] = n; });
+  const j = aboCall_('retDList', { from: d.from, to: d.to, withLines: !!d.items }), rows = [], items = [];
+  (j.list || []).forEach(function (x) {
+    const b = want[posKey_(x.store)]; if (!b) return; const day = asstDay_(x.at);
+    rows.push({ branch: b, day: day, no: x.no, type: x.type, items: x.items, qty: x.qty, sub: x.sub, rate: x.rateVal, total: x.total, status: x.wh, okAt: x.whAt, wh: x.posId, br: x.brNo, note: x.note });
+    (x.lines || []).forEach(function (l) { items.push({ branch: b, day: day, no: x.no, type: x.type, name: l.name, barcode: l.barcode, qty: l.qty, price: l.price, total: l.total }); });
+  });
+  return d.items ? { items: items } : { rows: rows };
+}
+function asst_(d) {
+  try {
+    const k = asstKey_(); if (!k || String(d.key || '') !== k) return { ok: false, error: 'asstkey' };
+    d.names = (Array.isArray(d.names) ? d.names : []).map(String).filter(Boolean).slice(0, 100); d.from = String(d.from || ''); d.to = String(d.to || '');
+    const F = { shifts: asstShifts_, shift: asstShift_, invoices: asstInvoices_, returns: asstReturns_, pcts: function () { const j = aboCall_('colInit', {}), w = {}; d.names.forEach(function (n) { Object.keys(j.pcts || {}).forEach(function (s) { if (posKey_(s) === posKey_(n)) w[n] = Number(j.pcts[s]) || null; }); }); return { pcts: w, def: Number(j.def) || 90 }; } };
+    if (!Object.prototype.hasOwnProperty.call(F, d.kind)) return { ok: false, error: 'kind' };
+    return Object.assign({ ok: true }, F[d.kind](d));
+  } catch (e) { const m = String(e.message || e); console.error('asst ' + d.kind + ': ' + m); return { ok: false, error: m === 'nosheet' ? 'شيت الفواتير مش متشارك مع سيرفر الورديات' : /^[\u0600-\u06FF]/.test(m) ? m : 'البيانات مش متاحة دلوقتي' }; }
 }
 
 // ───────── أدوات ─────────
