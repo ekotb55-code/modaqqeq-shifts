@@ -243,6 +243,8 @@ class MainActivity : Activity() {
         if (mode0 == "user" && !unlocked) { pinPage("unlock"); return }
         val mode = Account.mode(this)
         appBar()
+        // 📲 فيه نسخة أحدث: كارت كبير فوق الصفحة لحد ما يحدّث
+        if (Updater.available(this) && page in listOf("home", "menu", "transfers", "purchases")) root.addView(updateCard())
         when (page) { "menu" -> { menuPage(); return }; "set_account" -> { setAccount(); return }; "set_link" -> { setLink(); return }; "set_screen" -> { setScreen(); return }; "set_users" -> { setUsers(); return }; "set_mine" -> { setMine(); return }; "set_notify" -> { setNotify(); return } }
 
         // صلاحية مقفولة؟ تنبيه صغير يفتح ☰ · بس لو الموبايل ده فعلًا بيقرا محافظ
@@ -313,6 +315,21 @@ class MainActivity : Activity() {
         bar.addView(top)
     }
 
+    private fun updateCard() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(18), dp(16), dp(18), dp(16))
+        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.parseColor("#0F7B4F"), Color.parseColor("#1B9C67"))).apply { cornerRadius = dp(24).toFloat() }
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+        addView(text("📲 فيه تحديث جديد", 20f, "#FFFFFF", true))
+        addView(text("نسخة ${Updater.latestName(this@MainActivity)} جاهزة · بياخد دقيقة، وبياناتك والدخول زي ما هم", 13f, "#E6FFFFFF"))
+        addView(Button(this@MainActivity).apply {
+            text = "حدّث دلوقتي"; isAllCaps = false; textSize = 18f; stateListAnimator = null; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.parseColor("#0B5E3C"))
+            background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(Color.WHITE) }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(58)).apply { topMargin = dp(12) }
+            setOnClickListener { Updater.start(this@MainActivity) }
+        })
+        setOnClickListener { Updater.start(this@MainActivity) }
+    }
+
     // ☰ الإعدادات: ٤ أقسام
     private fun menuPage() {
         val mode = Account.mode(this)
@@ -359,8 +376,8 @@ class MainActivity : Activity() {
         })
         root.addView(text("مدقق Owners · نسخة ${packageManager.getPackageInfo(packageName, 0).versionName}", 11f, FAINT).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, 0) })
         // 🔄 دوّر على تحديث بإيدك
-        root.addView(text(if (Updater.available(this)) "📲 فيه تحديث جديد · دوس هنا" else "🔄 دوّر على تحديث", 13f, BLUE, true).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)); setOnClickListener { Updater.check(this@MainActivity, true) } })
+        root.addView((if (Updater.available(this)) button("📲 حدّث دلوقتي") { Updater.start(this) } else button("🔄 دوّر على تحديث", false) { Updater.check(this, true) })
+            .apply { textSize = 16f; layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(12) } })
     }
 
     // المشاركة: الرابط (واتساب والكلام) أو ملف التطبيق نفسه (بلوتوث والمشاركة القريبة، من غير نت)
