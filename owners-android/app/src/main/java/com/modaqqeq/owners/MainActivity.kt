@@ -441,6 +441,8 @@ class MainActivity : Activity() {
     private fun menuPage() {
         val mode = Account.mode(this)
         val items = listOfNotNull(
+            if (Asst.offer(this)) Triple("asst_guide", "🤖 إزاي تسأل المساعد", "شرح سريع وأسئلة جاهزة تجرّبها") else null,
+            if (mode == "user") Triple("news", "🎁 إيه الجديد", "الحاجات اللي زادت في التطبيق") else null,
             Triple("set_account", "👤 الأكونت", if (mode == "shop") "موبايل المحل · فك الربط" else "الصورة، الرقم السري، البصمة، والخروج"),
             Triple("set_link", "🔗 الربط", "الصلاحيات، المحافظ، موبايل المحل، والسجل"),
             if (mode == "user") Triple("set_screen", "🎨 الشاشة", "الشكل والألوان، الكروت، وحدود التنبيهات") else null,
@@ -452,8 +454,6 @@ class MainActivity : Activity() {
             if (mode == "user") Triple("fin", "💰 الموقف المالي", "الصافي زاد أو قل ليه: المفروض كان يزيد كام، والمصروفات خدت كام") else null,
             if (mode == "user" && AboReport.has(this)) Triple("abo", "📊 تقرير أبو سمرة اليومي", "مبيعات كل فرع والمفروض يتحصّل واتحصّل كام") else null,
             if (mode == "user" && Account.role(this) in listOf("owner", "manager")) Triple("set_users", "👥 الأكونتات", "اعمل أكونت مدير لفرع من فروعك") else null,
-            if (Asst.offer(this)) Triple("asst_guide", "🤖 إزاي تسأل المساعد", "شرح سريع وأسئلة جاهزة تجرّبها") else null,
-            if (mode == "user") Triple("news", "🎁 إيه الجديد", "الحاجات اللي زادت في التطبيق") else null,
         )
         root.addView(zoomCard())
         val tints = listOf(T.main, T.violet, T.orange, T.green)
