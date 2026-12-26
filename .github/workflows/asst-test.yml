@@ -16,6 +16,7 @@ jobs:
           mkdir -p out; cd owners-android
           S=app/src/main; J=$S/java/com/modaqqeq/owners
           sed -i 's/if (savedInstanceState != null || !Asst.on(this))/Lock.set(this, "123456"); if (savedInstanceState != null)/; s/stoppedAt > 2 \* 60_000/stoppedAt > 3_000/; s/if (Account.mode(this) != "user") { finish(); return }//; s/val (url, err) = Asst.link(this)/val (url, err) = Pair<String?, String?>("http:\/\/10.0.2.2:8099\/?o=1#t=aaaaaaaaaaaaaaaaaaaaaaaaaaaa", null)/; s/if (Asst.isPage(r.url))/if (r.url.host == "10.0.2.2")/' $J/AsstActivity.kt
+          sed -i 's/if (page == "shoplink" \&\& mode0/if (true) { appBar(); menuPage(); return }; if (page == "shoplink" \&\& mode0/; s/if (mode0.isEmpty() \&\& page != "set_link"/if (false \&\& page != "set_link"/' $J/MainActivity.kt; grep -c 'if (true) { appBar' $J/MainActivity.kt
           sed -i '/android:name=".AsstActivity"/{n;s/false/true/}; s/android:allowBackup="false"/android:allowBackup="false" android:usesCleartextTraffic="true"/' $S/AndroidManifest.xml
           gradle --no-daemon :app:assembleRelease 2>&1 | tail -20
           cp app/build/outputs/apk/release/app-release.apk ../app.apk

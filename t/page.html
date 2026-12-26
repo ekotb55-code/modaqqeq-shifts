@@ -37,14 +37,14 @@ input{height:48px;width:100%;border:1px solid #98A2B3;border-radius:10px;padding
 <div id="demo" hidden><span id="demoText">نسخة تجربة: الأرقام كلها وهمية</span><button id="swap" type="button">شوف شاشة المدير</button></div>
 <header id="top">
   <button id="back" type="button" hidden aria-label="رجوع"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-  <button id="aa" type="button" hidden aria-label="حجم الكلام" aria-expanded="false">أأ</button>
+  <button id="aa" type="button" hidden aria-label="تكبير وتصغير" aria-expanded="false">أأ</button>
   <span class="mark"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1769C4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/><path d="m7.8 10.6 1.9 1.9 3.6-3.8" stroke="#0F7B4F"/></svg></span>
   <h1>مساعد مدقق<small id="who">مساعد ذكاء اصطناعي من مدقق</small></h1>
   <button id="fresh" type="button" hidden aria-label="سؤال جديد"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>سؤال جديد</span></button>
   <button id="past" type="button" hidden aria-label="سجل الأسئلة"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 12a8.500 8.500 0 1 0 2.600-6.100L3.500 8.500"/><path d="M3.500 3.500v5h5M12 7.500V12l3 2"/></svg><span>السجل</span></button>
   <button id="wallet" type="button" hidden aria-label="الرصيد والحركات"><b class="n" id="bal"></b><span id="balSub"></span></button>
 </header>
-<div id="zoom" hidden><span>حجم الكلام</span><button id="zm" type="button" aria-label="صغّر">−</button><b class="n" id="zv" aria-live="polite">100%</b><button id="zp" type="button" aria-label="كبّر">+</button></div>
+<div id="zoom" hidden><span>حجم الشاشة</span><button id="zm" type="button" aria-label="صغّر">−</button><b class="n" id="zv" aria-live="polite">100%</b><button id="zp" type="button" aria-label="كبّر">+</button></div>
 
 <style>
 #login{flex:1;overflow:auto;display:grid;place-items:center;padding:20px}
@@ -110,7 +110,7 @@ input{height:48px;width:100%;border:1px solid #98A2B3;border-radius:10px;padding
 .mv{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:9px 0}.mv span:first-child{overflow-wrap:anywhere}
 .ph{display:grid;gap:4px;text-align:start;padding:12px 14px;border-radius:12px;font-weight:400;width:100%;line-height:1.55}.ph b{font-weight:600;overflow-wrap:anywhere}.who{display:flex;gap:8px;flex-wrap:wrap}.who button{border-radius:99px;min-height:40px}.who .on{background:var(--navy);color:#fff;border-color:var(--navy)}
 .code{font-size:30px;font-weight:700;letter-spacing:3px;justify-self:start}
-/* جوه تطبيق مدقق Owners: زرار رجوع وحجم الكلام */
+/* جوه تطبيق مدقق Owners: زرار رجوع وتكبير وتصغير */
 #in,#sb,#login form,#chips{zoom:var(--z,1)}#t{font-size:calc(17px*var(--z,1))}
 #back,#aa{background:transparent;border-color:#4A6483;color:#fff;padding:0 10px;min-width:44px;flex:none;display:grid;place-items:center}
 #zoom{display:flex;align-items:center;justify-content:center;gap:12px;background:#fff;border-bottom:1px solid var(--line);padding:8px 12px}#zoom b{min-width:56px;text-align:center}#zoom button{min-width:52px;font-size:20px;padding:0 10px}
@@ -192,13 +192,13 @@ $('of').onsubmit = async e => {
   } catch (x) { $('oe').textContent = x.message; } finally { $('ob').disabled = false; }
 };
 
-/* ---------- جوه تطبيق Owners: رجوع، وحجم الكلام، ودخول جديد لو الجلسة خلصت ---------- */
+/* ---------- جوه تطبيق Owners: رجوع، وتكبير وتصغير، ودخول جديد لو الجلسة خلصت ---------- */
 if (APP) {
   document.body.classList.add('app'); $('back').hidden = $('aa').hidden = false; $('back').onclick = () => { if (!self.__mdqBack()) APP.close(); };
   self.__mdqBack = () => { if (!$('zoom').hidden) { $('aa').click(); return true; } if (me && !$('side').hidden) { show('chat'); return true; } return false; };
-  let z = 0; try { z = Number(localStorage.getItem('mdq-ask-zoom')); } catch (e) {}
-  const set = (v, keep) => { z = Math.min(1.6, Math.max(0.8, Math.round(v * 10) / 10)); document.documentElement.style.setProperty('--z', z); $('zv').textContent = Math.round(z * 100) + '%'; $('zm').disabled = z <= 0.8; $('zp').disabled = z >= 1.6; if (keep) try { localStorage.setItem('mdq-ask-zoom', z); } catch (e) {} };
-  set(z || Math.min(1.4, APP.fontScale() || 1)); $('zm').onclick = () => set(z - 0.1, true); $('zp').onclick = () => set(z + 0.1, true);
+  const base = Math.min(1.4, APP.fontScale() || 1); let z = 100;
+  const set = (v, keep) => { z = Math.min(140, Math.max(80, v)); document.documentElement.style.setProperty('--z', Math.round(base * z) / 100); $('zv').textContent = z + '%'; $('zm').disabled = z <= 80; $('zp').disabled = z >= 140; if (keep) APP.setZoom(z); };
+  set(APP.zoom()); $('zm').onclick = () => set(z - 10, true); $('zp').onclick = () => set(z + 10, true);
   $('aa').onclick = () => { const off = $('zoom').hidden = !$('zoom').hidden; $('aa').setAttribute('aria-expanded', String(!off)); };
   appOn.ticket = async t => { try { await ownIn({ ticket: t }); $('oe').textContent = ''; } catch (x) { $('oe').textContent = x.message; } };
 }
