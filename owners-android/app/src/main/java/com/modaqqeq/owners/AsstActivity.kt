@@ -91,7 +91,7 @@ class AsstActivity : Activity() {
         val w = try { WebView(this) } catch (e: Exception) { showCover("حدّث «Android System WebView» من متجر جوجل وجرّب تاني"); return }
         w.settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true
-            textZoom = 100   // حجم الكلام من زرار «أأ» جوه الصفحة، وبيبدأ من حجم خط الموبايل
+            textZoom = 100   // الحجم بتظبطه الصفحة: إعداد التطبيق (Zoom.kt) × حجم خط الموبايل
             allowFileAccess = false; allowContentAccess = false
             setSupportZoom(false)
         }
@@ -204,6 +204,9 @@ class AsstActivity : Activity() {
         @JavascriptInterface fun ready() { ui.post { hideCover() } }
         @JavascriptInterface fun close() { ui.post { finish() } }
         @JavascriptInterface fun fontScale(): Float = resources.configuration.fontScale
+        // نفس حجم التطبيق (Zoom.kt)
+        @JavascriptInterface fun zoom(): Int = Zoom.get(this@AsstActivity)
+        @JavascriptInterface fun setZoom(pct: Int) = Zoom.set(this@AsstActivity, pct)
         @JavascriptInterface fun canMic(): Boolean = SpeechRecognizer.isRecognitionAvailable(this@AsstActivity)
         @JavascriptInterface fun micStart(id: String, lang: String) { ui.post { micAsk(id, lang) } }
         @JavascriptInterface fun micStop() { ui.post { this@AsstActivity.micStop() } }

@@ -49,8 +49,33 @@ class MainActivity : Activity() {
     private val ON_LIGHT = Themes.ON_LIGHT; private val ON_LIGHT2 = Themes.ON_LIGHT2
     private fun col(h: String) = Themes.adapt(T, h)
 
+    // 🔎 التكبير والتصغير (Zoom.kt): بيتطبّق على الشاشة كلها وهي بتتفتح
+    private var zoomNow = 100
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        zoomNow = Zoom.get(base)
+        Zoom.config(base)?.let { applyOverrideConfiguration(it) }
+    }
+    private fun rezoom() { carry = if (unlocked) page else null; recreate() }
+    private fun zoomCard() = card().apply {
+        orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL
+        addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            addView(text("🔎 حجم الشاشة", 16f, INK, true)); addView(text("بيكبّر ويصغّر التطبيق والمساعد", 12f, MUTED)) })
+        fun step(t: String, say: String, by: Int) = button(t, false) { Zoom.set(this@MainActivity, zoomNow + by); if (Zoom.get(this@MainActivity) != zoomNow) rezoom() }.apply {
+            textSize = 20f; contentDescription = say; isEnabled = zoomNow + by in Zoom.MIN..Zoom.MAX; alpha = if (isEnabled) 1f else 0.4f
+            minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }
+        addView(step("−", "صغّر", -10))
+        addView(text("$zoomNow%", 15f, INK, true).apply { gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(dp(56), -2) })
+        addView(step("+", "كبّر", 10))
+    }
+    companion object {
+        // الصفحة اللي كان واقف عليها وهو بيغيّر الحجم (والقفل مفتوح)، علشان مايطلبش الرقم السري تاني
+        private var carry: String? = null
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        carry?.let { unlocked = true; page = it }; carry = null
         Popup.channel(this)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(16), dp(6), dp(16), dp(32)) }
         bar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
@@ -129,6 +154,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (stoppedAt > 0 && System.currentTimeMillis() - maxOf(stoppedAt, AsstActivity.lastSeen) > 2 * 60_000) { unlocked = false; bioAsked = false }
+        if (zoomNow != Zoom.get(this)) { rezoom(); return }   // اتغيّر من جوه المساعد
         render()
         // المحافظ بتتحدّث لوحدها كل ما التطبيق يتفتح (لو عدّى عشر دقايق)
         if (Account.mode(this).isNotEmpty() && System.currentTimeMillis() - Account.lastSync(this) > 10 * 60_000) bg({ Account.sync(this) }) { render() }
@@ -336,6 +362,7 @@ class MainActivity : Activity() {
             if (mode == "user" && AboReport.has(this)) Triple("abo", "📊 تقرير أبو سمرة اليومي", "مبيعات كل فرع والمفروض يتحصّل واتحصّل كام") else null,
             if (mode == "user" && Account.role(this) in listOf("owner", "manager")) Triple("set_users", "👥 الأكونتات", "اعمل أكونت مدير لفرع من فروعك") else null,
         )
+        root.addView(zoomCard())
         val tints = listOf(T.main, T.violet, T.orange, T.green)
         items.forEachIndexed { i, (k, t, d) ->
             root.addView(LinearLayout(this).apply {
