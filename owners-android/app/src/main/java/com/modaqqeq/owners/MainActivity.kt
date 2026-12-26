@@ -135,7 +135,21 @@ class MainActivity : Activity() {
         // أرقام الصفحة الرئيسية: لو آخر تحديث أقدم من دقيقتين
         if (Account.mode(this) == "user" && System.currentTimeMillis() - (Home.cached(this)?.optLong("at") ?: 0) > 2 * 60_000) refreshHome(false)
         if (Account.mode(this) == "user" && page == "transfers" && System.currentTimeMillis() - (Transfers.cached(this)?.optLong("at") ?: 0) > 60_000) refreshTransfers(false)
+        if (Asst.stale(this)) bg({ Asst.check(this) }) { render() }
         Updater.onResume(this)
+    }
+
+    // ── 🤖 مساعد مدقق (للي مدقق فعّله له) ──
+    private var openingAsst = false
+    private fun openAsst() {
+        if (openingAsst) return
+        openingAsst = true; toast("بيفتح المساعد…")
+        var url: String? = null
+        bg({ val (u, e) = Asst.link(this); url = u; e }) { e ->
+            openingAsst = false
+            val u = url
+            if (u == null) toast(e ?: "جرّب تاني") else if (!Asst.open(this, u)) toast("مفيش متصفح على الموبايل")
+        }
     }
 
     private var loadingHome = false
@@ -760,6 +774,7 @@ class MainActivity : Activity() {
         // 📊 الملخصات
         val chosen = Home.cards(this)
         val tiles = mutableListOf<View>()
+        if (Asst.on(this)) tiles += tile("🤖 مساعد مدقق", "اسأل", "بالصوت أو بالكتابة عن محلاتك · مبيعات وعجز ومخزون", "#1565D8", "").apply { setOnClickListener { openAsst() } }
         val rev = shops.flatMap { objs(j(it, "reviews")) }
         if ("sales" in chosen) {
             val known = rev.filter { !it.isNull("sales") }

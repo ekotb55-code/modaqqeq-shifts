@@ -1996,6 +1996,7 @@ function delivDue_(d) {
 // سيرفر المساعد بيطلب من هنا بيانات فروع أبو سمرة بس: الورديات، فواتير المشتريات، المرتجعات، ونسب التحصيل.
 // المفتاح: تاب «_مساعد مدقق» في شيت «دليل الموظفين» (سيرفر المساعد بيكتبه، وهنا بيتقرا). ومبيرجعش أسماء موظفين الدعم.
 // d: { key, kind, names: [فروع أبو سمرة], from, to, no, ids }
+// أصحاب المحلات (26/12): مع uid بيرجع محلات الشخص ده بس، مهما كانت الأسامي اللي في الطلب. who = مين صاحب الدخول، owners = قايمة الأونرز للمدير.
 function asstKey_() {
   const c = CacheService.getScriptCache(); let k = c.get('asstKey');
   if (!k) { const sh = posSS_().getSheetByName('_مساعد مدقق'); k = sh ? String(sh.getRange(1, 1).getValue()).trim() : ''; if (k.length >= 32) c.put('asstKey', k, 600); }
@@ -2008,14 +2009,42 @@ function asstDays_(from, to) {
   return l;
 }
 // محلات أبو سمرة في الورديات: مطابقة بالاسم كامل بس (من غير تخمين) علشان محل عميل تاني ما يدخلش
-function asstShops_(names) {
-  const c = CacheService.getScriptCache(); let all = JSON.parse(c.get('asstShops') || 'null');
+function asstAll_() {
+  const c = CacheService.getScriptCache(); let all = JSON.parse(c.get('asstShops2') || 'null');
   if (!all) {
     const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'shops' }], select: { fields: ['name', 'purchasesName', 'posName'].map(function (f) { return { fieldPath: f }; }) }, limit: 500 } });
     if (q.code !== 200) throw new Error('الورديات مش بترد دلوقتي');
-    all = (q.json || []).filter(function (x) { return x.document; }).map(function (x) { const f = fields_(x.document); return { id: x.document.name.split('/').pop(), name: f.name || '', key: posKey_(f.posName || f.purchasesName || f.name), key2: f.posName ? '' : posKey_(f.name) }; });
-    const s = JSON.stringify(all); if (s.length < 95000) c.put('asstShops', s, 1800);
+    all = (q.json || []).filter(function (x) { return x.document; }).map(function (x) { const f = fields_(x.document); return { id: x.document.name.split('/').pop(), name: f.name || '', pur: f.purchasesName || '', key: posKey_(f.posName || f.purchasesName || f.name), key2: f.posName ? '' : posKey_(f.name) }; });
+    const s = JSON.stringify(all); if (s.length < 95000) c.put('asstShops2', s, 1800);
   }
+  return all;
+}
+// محلات أونر أو مدير فرع واحد من فايربيز على طول: لازم يكون شغال. الاسم اللي متكرر عنده بياخد رقم
+let ASST_OWN = null;
+function asstOwner_(uid) {
+  if (!/^[A-Za-z0-9]{10,128}$/.test(String(uid || ''))) throw new Error('الأكونت مش معروف');
+  const ur = req_('get', FS + '/users/' + uid), u = ur.code === 200 ? fields_(ur.json) : {};
+  if (['owner', 'manager'].indexOf(u.role) < 0 || u.disabled) throw new Error('الأكونت ده مش أونر ولا مدير فرع، أو موقوف');
+  return { uid: String(uid), name: u.name || '', role: u.role, shops: asstLabel_(asstAll_().filter(function (s) { return (u.shopIds || []).indexOf(s.id) >= 0; })) };
+}
+function asstLabel_(l) { const n = {}; return l.map(function (s) { const b = s.name || s.pur || 'محل'; n[b] = (n[b] || 0) + 1; return { id: s.id, name: n[b] > 1 ? b + ' (' + n[b] + ')' : b, raw: s.name, pur: s.pur }; }); }
+function asstOut_(o) { return { uid: o.uid, name: o.name, role: o.role, shops: o.shops.map(function (s) { return { id: s.id, name: s.name, pur: s.pur }; }) }; }
+function asstOwners_() {
+  const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'users' }], select: { fields: ['name', 'role', 'disabled', 'shopIds'].map(function (f) { return { fieldPath: f }; }) }, where: { fieldFilter: { field: { fieldPath: 'role' }, op: 'IN', value: strArr_(['owner', 'manager']) } }, limit: 1000 } });
+  if (q.code !== 200) throw new Error('الورديات مش بترد دلوقتي');
+  const all = asstAll_();
+  return { owners: (q.json || []).filter(function (x) { return x.document; }).map(function (x) { const u = fields_(x.document); return u.disabled ? null : asstOut_({ uid: x.document.name.split('/').pop(), name: u.name || '', role: u.role, shops: asstLabel_(all.filter(function (s) { return (u.shopIds || []).indexOf(s.id) >= 0; })) }); }).filter(function (o) { return o && o.shops.length; }) };
+}
+// اسم المحل في شيت المشتريات والمرتجعات ← الاسم اللي المساعد بيستعمله
+function asstWant_(names) {
+  const w = {};
+  if (ASST_OWN) ASST_OWN.shops.forEach(function (s) { if (names.indexOf(s.name) >= 0) w[posKey_(s.pur || s.raw)] = s.name; });
+  else names.forEach(function (n) { w[posKey_(n)] = n; });
+  delete w['']; return w;
+}
+function asstShops_(names) {
+  if (ASST_OWN) return ASST_OWN.shops.filter(function (s) { return names.indexOf(s.name) >= 0; }).map(function (s) { return { branch: s.name, ids: [s.id] }; });
+  const all = asstAll_();
   return names.map(function (n) { const k = posKey_(n), l = all.filter(function (s) { return k && (s.key === k || s.key2 === k); }); return l.length ? { branch: n, ids: l.map(function (s) { return s.id; }) } : null; }).filter(Boolean);
 }
 // استعلامات كتير مع بعض على فايربيز
@@ -2047,7 +2076,7 @@ function asstShift_(d) {
   const no = Number(d.no); if (!no) throw new Error('رقم الوردية ناقص');
   const s = asstQ_([{ q: { from: [{ collectionId: 'shifts' }], where: { fieldFilter: { field: { fieldPath: 'no' }, op: 'EQUAL', value: { integerValue: String(no) } } }, limit: 2 } }])[0][0];
   const b = s && asstShops_(d.names).filter(function (x) { return x.ids.indexOf(s.shopId) >= 0; })[0];
-  if (!b) throw new Error('مفيش وردية بالرقم ده في فروع أبو سمرة');
+  if (!b) throw new Error('مفيش وردية بالرقم ده في الفروع دي');
   const L = { expense: 'مصروف', income: 'إيراد', transfer: 'تحويل من عميل', topup: 'شحن رصيد مكنة', repPay: 'سداد لمندوب', move: 'نقل بين الدرجين', liquidate: 'تسييل / تحويل', withdraw: 'سحب لصاحب المحل', xfer_out: 'فلوس لكاشير تاني', xfer_in: 'فلوس من كاشير تاني' };
   const W = { drawer: 'درج الكاشير', side: 'الدرج الجانبي' };
   const e = asstQ_([{ url: 'https://firestore.googleapis.com/v1/' + s._name + ':runQuery', q: { from: [{ collectionId: 'entries' }], limit: 1000 } }])[0];
@@ -2057,8 +2086,7 @@ function asstShift_(d) {
 function asstDay_(v) { if (!v) return ''; const t = new Date(v); return isNaN(t) ? '' : Utilities.formatDate(t, 'Africa/Cairo', 'yyyy-MM-dd'); }
 function asstInvoices_(d) {
   asstDays_(d.from, d.to);
-  const ss = purSS_(), want = {}, t = purRows_(ss, 'الفواتير'), ids = {}, one = String(d.no || '').trim(); let last = '';
-  d.names.forEach(function (n) { want[posKey_(n)] = n; });
+  const ss = purSS_(), want = asstWant_(d.names), t = purRows_(ss, 'الفواتير'), ids = {}, one = String(d.no || '').trim(); let last = '';
   const rows = t.rows.map(function (r) { return purObj_(t, r); }).filter(function (x) {
     const day = asstDay_(x.createdAt); if (day > last) last = day;
     x.branch = want[posKey_(x.store)]; x.day = day;
@@ -2075,7 +2103,7 @@ function asstInvoices_(d) {
 }
 function asstReturns_(d) {
   asstDays_(d.from, d.to);
-  const want = {}; d.names.forEach(function (n) { want[posKey_(n)] = n; });
+  const want = asstWant_(d.names);
   const j = aboCall_('retDList', { from: d.from, to: d.to, withLines: !!d.items }), rows = [], items = [];
   (j.list || []).forEach(function (x) {
     const b = want[posKey_(x.store)]; if (!b) return; const day = asstDay_(x.at);
@@ -2088,7 +2116,11 @@ function asst_(d) {
   try {
     const k = asstKey_(); if (!k || String(d.key || '') !== k) return { ok: false, error: 'asstkey' };
     d.names = (Array.isArray(d.names) ? d.names : []).map(String).filter(Boolean).slice(0, 100); d.from = String(d.from || ''); d.to = String(d.to || '');
-    const F = { shifts: asstShifts_, shift: asstShift_, invoices: asstInvoices_, returns: asstReturns_, pcts: function () { const j = aboCall_('colInit', {}), w = {}; d.names.forEach(function (n) { Object.keys(j.pcts || {}).forEach(function (s) { if (posKey_(s) === posKey_(n)) w[n] = Number(j.pcts[s]) || null; }); }); return { pcts: w, def: Number(j.def) || 90 }; } };
+    ASST_OWN = null;
+    if (d.kind === 'who') return Object.assign({ ok: true }, asstOut_(asstOwner_(uidOf_(d.idToken))));
+    if (d.kind === 'owners') return Object.assign({ ok: true }, asstOwners_());
+    if (d.uid !== undefined) { ASST_OWN = asstOwner_(d.uid); if (d.kind === 'mine') return Object.assign({ ok: true }, asstOut_(ASST_OWN)); }
+    const F = { shifts: asstShifts_, shift: asstShift_, invoices: asstInvoices_, returns: asstReturns_, pcts: function () { const j = aboCall_('colInit', {}), w = {}, want = asstWant_(d.names); Object.keys(j.pcts || {}).forEach(function (s) { const n = want[posKey_(s)]; if (n) w[n] = Number(j.pcts[s]) || null; }); return { pcts: w, def: Number(j.def) || 90 }; } };
     if (!Object.prototype.hasOwnProperty.call(F, d.kind)) return { ok: false, error: 'kind' };
     return Object.assign({ ok: true }, F[d.kind](d));
   } catch (e) { const m = String(e.message || e); console.error('asst ' + d.kind + ': ' + m); return { ok: false, error: m === 'nosheet' ? 'شيت الفواتير مش متشارك مع سيرفر الورديات' : /^[\u0600-\u06FF]/.test(m) ? m : 'البيانات مش متاحة دلوقتي' }; }
