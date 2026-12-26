@@ -277,6 +277,7 @@ function doPost(e) {
     if (body.action === 'linkShown') return json_(linkShown_(body));
     if (body.action === 'linkDone') return json_(linkDone_(body));
     if (body.action === 'linkKeys') return json_(linkKeys_(body));
+    if (body.action === 'phoneTest') return json_(phoneTest_(body));
     if (body.action === 'purchases') return json_(purchases_(body));
     if (body.action === 'purchase') return json_(purchase_(body));
     if (body.action === 'pimage') return json_(purImage_(body));
@@ -798,6 +799,44 @@ function phoneKeys_(deviceId, token) {
     return sel.indexOf(k.k) >= 0 || (seen.indexOf(k.k) < 0 && sug.indexOf(k.wallet) >= 0);
   });
   return { ok: true, shopName: shop.name || p.shopName || '', register: p.register || 'main', registerName: regName_(shop, p.register) || p.registerName || MAIN_REG_NAME_, keys: keys };
+}
+// زرار «🧪 جرّب» في مدقق Owners: تجربة بتظهر على شاشة الكاشير في المحل (كارت «وصلت تجربة») من غير ما تتحسب في أي رصيد.
+// بتتسجل في walletIn بحالة test ومن غير dir، فلا بتدخل في حساب المحافظ ولا في التحويلات اللي الكاشير بيأكدها.
+function phoneTest_(b) {
+  let shopIds = [], who = '', wallet = '';
+  if (b.deviceId) {
+    const r = phoneKeys_(String(b.deviceId), String(b.token || ''));
+    if (!r.ok) return r;
+    const p = fields_(req_('get', FS + '/shopPhones/' + b.deviceId).json || {});
+    shopIds = [p.shopId];
+    who = 'موبايل المحل' + (r.registerName ? ' · ' + r.registerName : '');
+    wallet = (r.keys[0] || {}).wallet || '';
+  } else if (b.shopId && b.token) {
+    const r = shopKeys_(String(b.shopId), String(b.token), '');
+    if (!r.ok) return r;
+    shopIds = [String(b.shopId)];
+    who = 'موبايل المحل';
+    wallet = (r.keys[0] || {}).wallet || '';
+  } else {
+    const uid = uidOf_(b.idToken);
+    if (!uid) return { ok: false, error: 'login' };
+    const ur = req_('get', FS + '/users/' + uid);
+    const u = ur.code === 200 ? fields_(ur.json) : {};
+    if (!u.role || u.disabled) return { ok: false, error: 'role' };
+    const keys = keysWhere_([eqF_('holder', uid)]);
+    keys.forEach(function (k) { if (k.shopId && shopIds.indexOf(k.shopId) < 0) shopIds.push(k.shopId); });
+    who = 'موبايل ' + (u.name || 'صاحب المحل');
+    wallet = (keys[0] || {}).wallet || '';
+  }
+  if (!shopIds.length) return { ok: false, error: 'nokeys' };
+  const now = new Date();
+  let saved = 0;
+  shopIds.forEach(function (sid) {
+    const r = req_('post', FS + '/walletIn?documentId=' + encodeURIComponent(sid + '_test' + now.getTime()), { fields: toFields_({
+      shopId: sid, status: 'test', src: 'test', wallet: wallet, amount: 1, fromName: who, atMs: now.getTime(), day: Utilities.formatDate(now, 'Africa/Cairo', 'yyyy-MM-dd') }) });
+    if (r.code === 200) saved++;
+  });
+  return saved ? { ok: true, shops: saved } : { ok: false, error: 'save' };
 }
 // ───────── المشتريات لصاحب المحل ─────────
 // من شيت «فواتير المشتريات» بتاع لوحة الدعم (متشارك مع الحساب ده مشاهدة بس) — من غير ما نلمس مشروع «دليل الموظفين».

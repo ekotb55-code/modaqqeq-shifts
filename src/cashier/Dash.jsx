@@ -12,7 +12,7 @@ import { Incoming, SendModal } from './Transfers.jsx';
 import EntryModal from './EntryModal.jsx';
 import { logAct } from '../activity.js';
 import { photoSrc } from '../cloud.js';
-import { ClaimModal, WalletInCard, useWalletIn } from './WalletIn.jsx';
+import { ClaimModal, PhoneTestCard, WalletInCard, useWalletIn } from './WalletIn.jsx';
 import ReturnsCard from './ReturnsCard.jsx';
 
 export function entryTitle(e) {
@@ -136,6 +136,7 @@ export default function Dash({ shop, shift, entries, deleted = [], incoming = []
 
       <Incoming list={incoming} shop={shop} shift={shift} profile={profile} />
 
+      <PhoneTestCard shopId={shift.shopId} uid={profile.id} />
       <WalletInCard sms={sms} shop={shop} shift={shift} profile={profile} />
       <WalletSmsCard shift={shift} shop={shop} />
       <ReturnsCard shop={shop} shift={shift} profile={profile} />

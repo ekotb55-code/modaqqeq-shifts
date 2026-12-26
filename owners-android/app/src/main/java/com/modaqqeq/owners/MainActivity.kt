@@ -486,7 +486,10 @@ class MainActivity : Activity() {
         permRow(perms, "يفضل شغال في الخلفية (من غير توفير البطارية)", pm.isIgnoringBatteryOptimizations(packageName)) { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
         perms.addView(text("لو التليفون قالك «إعداد مقيّد»: افتح «معلومات التطبيق» ← النقط التلاتة فوق ← «السماح بالإعدادات المقيّدة»، وارجع فعّل تاني.", 12f, "#8A5A00").apply { setPadding(0, dp(10), 0, dp(4)) })
         val b2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
-        b2.addView(button("🧪 جرّب الشباك", false) { Popup.show(this, 1.0, "تجربة", "انستاباي", false, ""); Handler(Looper.getMainLooper()).postDelayed({ render() }, 800) }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        b2.addView(button("🧪 جرّب", false) {
+            Popup.show(this, 1.0, "تجربة", "انستاباي", false, ""); Handler(Looper.getMainLooper()).postDelayed({ render() }, 800)
+            bg({ Account.sendTest(this) }) { e -> toast(e ?: "✓ التجربة اتبعتت · بص على شاشة الكاشير في المحل") }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
         b2.addView(button("معلومات التطبيق", false) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
         perms.addView(b2)
         root.addView(perms)

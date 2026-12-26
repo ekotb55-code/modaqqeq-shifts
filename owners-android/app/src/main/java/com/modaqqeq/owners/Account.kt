@@ -101,6 +101,30 @@ object Account {
         return err
     }
 
+    // زرار «🧪 جرّب»: تجربة بتظهر على شاشة الكاشير في المحل (مش بتتحسب). على سيرفر «مدقق الورديات» الجديد.
+    private const val TEST_SERVER = "https://script.google.com/macros/s/AKfycbyR23Yqm3vSyiGTD-d4Nn3CQ2NBM-N7xNxKlBIYqfsyVlI7bWVf9NvSAFrr2GxEiCCs/exec"
+    fun sendTest(c: Context): String? {
+        val p = prefs(c)
+        val body = when (mode(c)) {
+            "user" -> {
+                val t = try { idToken(c) } catch (e: Exception) { return "مفيش نت · جرّب تاني" } ?: return "ادخل بأكونتك تاني"
+                JSONObject().put("action", "phoneTest").put("idToken", t)
+            }
+            "shop" -> if (deviceId(c).isNotBlank()) JSONObject().put("action", "phoneTest").put("deviceId", deviceId(c)).put("token", deviceToken(c))
+                else JSONObject().put("action", "phoneTest").put("shopId", p.getString("shopId", "")).put("token", p.getString("token", ""))
+            else -> return "اربط الموبايل الأول"
+        }
+        val j = try { JSONObject(Net.post(TEST_SERVER, body.toString())) } catch (e: Exception) { return "مفيش نت · جرّب تاني" }
+        if (j.optBoolean("ok")) return null
+        return when (j.optString("error")) {
+            "unknown action" -> "السيرفر لسه ما اتحدّثش · التجربة ظهرت هنا بس"
+            "unpaired" -> "موبايل المحل مش مربوط · اربطه تاني"
+            "nokeys" -> "مفيش محافظ على الموبايل ده لسه"
+            "login" -> "ادخل بأكونتك تاني"
+            else -> "مقدرناش نبعت التجربة · جرّب تاني"
+        }
+    }
+
     // ── bring the wallets from Modaqqeq ──
     fun sync(c: Context): String? {
         val p = prefs(c)

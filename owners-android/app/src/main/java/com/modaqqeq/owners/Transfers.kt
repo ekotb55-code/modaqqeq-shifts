@@ -30,7 +30,7 @@ object Transfers {
             ids.forEach { id ->
                 val s = Home.get(token, "shops/$id") ?: return@forEach
                 shops.put(JSONObject().put("id", id).put("name", s.optString("name")))
-                Home.query(token, "walletIn", Home.eq("shopId", id), inDays).filter { it.optString("status") != "auto" && it.optString("dir") != "out" && Home.mineWallet(s, it, uid) }.forEach { list.put(it) }
+                Home.query(token, "walletIn", Home.eq("shopId", id), inDays).filter { it.optString("status") != "auto" && it.optString("status") != "test" && it.optString("dir") != "out" && Home.mineWallet(s, it, uid) }.forEach { list.put(it) }
             }
             prefs(c).edit().putString("last", JSONObject().put("at", now).put("shops", shops).put("list", list).toString()).apply()
             null
