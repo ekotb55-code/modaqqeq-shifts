@@ -1,0 +1,37 @@
+set -x
+A=com.modaqqeq.owners; mkdir -p out
+python3 t/mock.py t/page.html > out/mock.log 2>&1 &
+sleep 2
+js(){ curl -s --data-binary "$1" http://127.0.0.1:8099/set; sleep "${2:-3}"; }
+shot(){ adb exec-out screencap -p > out/$1.png; }
+adb logcat -c
+adb install -r app.apk
+adb shell pm grant $A android.permission.CAMERA
+adb shell am start -W -n $A/.AsstActivity; sleep 12; shot 1-open
+js "document.documentElement.scrollWidth+'/'+innerWidth+' h='+innerHeight+' z='+document.documentElement.style.getPropertyValue('--z')+' mic='+MdqApp.canMic()+' speech='+!!self.webkitSpeechRecognition"
+js "document.getElementById('t').value='مبيعات امبارح';document.getElementById('send').click()" 5; shot 2-answer
+js "document.getElementById('zoom').hidden&&document.getElementById('aa').click();document.getElementById('zp').click()" 2; shot 3-zoom
+adb shell input keyevent BACK; sleep 2; js "'zoomHidden='+document.getElementById('zoom').hidden"
+js "[...document.querySelectorAll('button')].find(b=>b.textContent=='حمّل إكسل').click()" 8; shot 4-save
+adb shell ls -la /sdcard/Download | tee out/download.txt
+adb shell input keyevent BACK; sleep 2
+js "[...document.querySelectorAll('button')].find(b=>b.textContent=='اطبع أو PDF').click()" 10; shot 5-print
+adb shell input keyevent BACK; sleep 3
+js "[...document.querySelectorAll('button')].find(b=>b.textContent=='اسمع الرد').click()" 5; shot 6-tts
+js "document.getElementById('mic').click()" 4; shot 7-micperm
+adb shell pm grant $A android.permission.RECORD_AUDIO; adb shell input keyevent BACK; sleep 2
+js "document.getElementById('mic').click()" 4; shot 8-mic
+js "document.getElementById('t').placeholder"
+js "document.querySelector('#t').focus()" 1; adb shell wm size
+W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); X=${W%x*}; Y=${W#*x}
+adb shell input tap $((X/2)) $((Y*82/100)); sleep 3; shot 9-keyboard
+adb shell input keyevent BACK; sleep 1
+adb shell settings put system user_rotation 1; adb shell settings put system accelerometer_rotation 0; sleep 4; shot 10-rotate
+js "'q='+document.querySelectorAll('.q').length"
+adb shell settings put system user_rotation 0; sleep 3
+adb shell input tap $((X/2)) $((Y*82/100)); sleep 1
+js "location.href='https://example.com/'" 6; adb shell dumpsys activity activities | grep -m3 ResumedActivity | tee out/ext.txt; shot 11-ext
+adb shell am start -n $A/.AsstActivity; sleep 3
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 3; adb shell dumpsys activity activities | grep -m3 ResumedActivity | tee out/after-back.txt
+adb logcat -d -s AndroidRuntime:E chromium:W > out/crash.txt
+true
