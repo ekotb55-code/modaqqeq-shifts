@@ -8,6 +8,9 @@ adb logcat -c
 adb install -r app.apk
 adb shell pm grant $A android.permission.CAMERA
 adb shell am start -W -n $A/.AsstActivity; sleep 12; shot 1-open
+adb logcat -d > /tmp/full.txt; grep -nE 'modaqqeq|DEBUG  |libc  |AndroidRuntime|WebViewFactory|cr_|lowmemory' /tmp/full.txt | tail -200 > out/diag.txt
+# لو اتقفل في أول فتحة بعد تشغيل المحاكي، نفتحه تاني
+if ! adb shell dumpsys activity activities | grep ResumedActivity | grep -q AsstActivity; then echo REOPENED >> out/diag.txt; adb shell am start -W -n $A/.AsstActivity; sleep 12; shot 1b-open; fi
 js "document.documentElement.scrollWidth+'/'+innerWidth+' h='+innerHeight+' z='+document.documentElement.style.getPropertyValue('--z')+' mic='+MdqApp.canMic()+' speech='+!!self.webkitSpeechRecognition"
 js "document.getElementById('t').value='مبيعات امبارح';document.getElementById('send').click()" 5; shot 2-answer
 js "document.getElementById('zoom').hidden&&document.getElementById('aa').click();document.getElementById('zp').click()" 2; shot 3-zoom
