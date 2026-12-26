@@ -61,9 +61,10 @@ function tick() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return;
   try {
+    // الأول: مابيصرفش من حد الطلبات، فبيشتغل حتى لو الحد خلصان (الإشعارات ساعتها بتقف بخطأ)
+    try { sharePhotosOnce_(); } catch (e) { console.log('sharePhotos: ' + e); }
     sendNotifications_();
     movePhotos_(now.getTime() + 25000);
-    sharePhotosOnce_();
   } finally { lock.releaseLock(); }
 }
 
@@ -221,19 +222,21 @@ function subFolder_(root, name) {
 // فالتطبيق بيجيب الصورة من Drive مباشرة من غير ما يكلّم السكريبت = مابتصرفش من حد جوجل اليومي، وبتفتح أسرع.
 // لو جوجل رفض التشيير (إعدادات الحساب) مفيش مشكلة: التطبيق بيرجع يجيبها من السكريبت زي الأول.
 function shareLink_(folder) {
-  try { folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); return true; } catch (e) { return false; }
+  try { folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); return true; }
+  catch (e) { console.log('تشيير فولدر الصور اترفض: ' + e); return false; }
 }
 function sharePhotosOnce_() {
   const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('PHOTOS_SHARED') === '1') return;
-  const tries = Number(props.getProperty('PHOTOS_SHARE_TRIES') || 0);
-  if (tries >= 5) return; // اترفض 5 مرات: نبطّل نحاول
+  // بنراجع مرة في اليوم: لو التشيير اتشال أو اترفض قبل كده نعمله تاني
+  const day = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd');
+  if (props.getProperty('PHOTOS_SHARE_DAY') === day) return;
+  props.setProperty('PHOTOS_SHARE_DAY', day);
   const root = DriveApp.getFolderById(props.getProperty('FOLDER'));
-  let ok = shareLink_(root);
+  const open = function (f) { try { return f.getSharingAccess() === DriveApp.Access.ANYONE_WITH_LINK || shareLink_(f); } catch (e) { return shareLink_(f); } };
+  let ok = open(root);
   const it = root.getFolders();
-  while (it.hasNext()) ok = shareLink_(it.next()) && ok;
-  if (ok) props.setProperty('PHOTOS_SHARED', '1');
-  else props.setProperty('PHOTOS_SHARE_TRIES', String(tries + 1));
+  while (it.hasNext()) ok = open(it.next()) && ok;
+  props.setProperty('PHOTOS_SHARED', ok ? '1' : '0');
 }
 
 // كل يوم الساعة 4 الصبح: نمسح فولدرات الشهور القديمة
@@ -296,7 +299,7 @@ function doGet(e) {
   if (e && e.parameter && e.parameter.a === 'personal') return json_(personalFromNote_(e.parameter.g, e.parameter.t));
   if (e && e.parameter && e.parameter.a === 'allow') return json_(e.parameter.t === actToken_('allow:' + e.parameter.s + ':' + e.parameter.u) ? allowEarly_(e.parameter.s, e.parameter.u) : { ok: false, error: 'bad token' });
   if (e && e.parameter && e.parameter.k && e.parameter.t) return json_(sms_(e.parameter.k, e.parameter.t));
-  return json_({ ok: true, app: 'modaqqeq-shifts', asst: 1 });
+  return json_({ ok: true, app: 'modaqqeq-shifts', asst: 1, photosShared: PropertiesService.getScriptProperties().getProperty('PHOTOS_SHARED') === '1' });
 }
 
 // ───────── رسايل البنك من موبايل صاحب المحل ─────────

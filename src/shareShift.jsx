@@ -16,9 +16,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fileBase = (shift, shopName) => ['وردية', shift.no || '', shopName || '', shift.day || ''].filter(Boolean).join('-').replace(/[\\/:*?"<>|\s]+/g, '-');
 export const shareTitle = (shift, shopName) => `وردية${shift.no ? ` رقم ${shift.no}` : ''}${shopName ? ` · ${shopName}` : ''} · ${shift.cashierName || ''} · ${dateStr(shift.openedAt || shift.openedAtLocal)}`;
 
-// مستني الصور تخلص تحميل (أو تفشل) — بحد أقصى 25 ثانية
+// مستني الصور تخلص تحميل (أو تفشل) — بحد أقصى 45 ثانية (الصور بتتحمّل اتنين اتنين)
 async function waitReady(node) {
-  const until = Date.now() + 25000;
+  const until = Date.now() + 45000;
   while (Date.now() < until) {
     const dataReady = node.querySelector('[data-share-ready="1"]');
     const loading = [...node.querySelectorAll('.img-wait')].some((x) => !x.textContent)

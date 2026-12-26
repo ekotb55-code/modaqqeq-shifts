@@ -34,14 +34,52 @@ export function parsePtr(src) {
 }
 // لينك الصورة على Drive (بيشتغل لما فولدر الصور يبقى «أي حد معاه اللينك»)
 export const driveImgUrl = (id) => `https://lh3.googleusercontent.com/d/${id}=w1600`;
-// لو Drive المباشر فشل كذا مرة ورا بعض (الفولدر مش متشيّر، أو جوجل قافله) بنبطّل نجرّبه ساعة ونروح للسكريبت على طول
-let directFails = 0;
-const directOff = () => { try { return Number(localStorage.getItem('mdq-drive-off') || 0) > Date.now(); } catch { return false; } };
-export function directFailed() {
-  directFails += 1;
-  if (directFails >= 3) { try { localStorage.setItem('mdq-drive-off', String(Date.now() + 3600000)); } catch { /* ignore */ } directFails = 0; }
+const driveThumbUrl = (id) => `https://drive.google.com/thumbnail?id=${id}&sz=w1600`;
+
+// ── طابور تحميل: صورتين بس في نفس الوقت (كل الصور مرة واحدة بتخلّي جوجل يرفضها) ──
+function makeQueue(max) {
+  const waiting = [];
+  let running = 0;
+  const next = () => {
+    while (running < max && waiting.length) {
+      const { job, res, rej } = waiting.shift();
+      running += 1;
+      Promise.resolve().then(job).then(res, rej).finally(() => { running -= 1; next(); });
+    }
+  };
+  return (job) => new Promise((res, rej) => { waiting.push({ job, res, rej }); next(); });
 }
-export function directWorked() { directFails = 0; }
+const driveQueue = makeQueue(2);
+const scriptQueue = makeQueue(2);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+// لو Drive فشل كذا صورة ورا بعض: بنفضل نجرّبه مع كل صورة، بس مرة واحدة من غير استنى
+let driveFails = 0;
+// بيجرّب عنوان ورا عنوان لحد ما واحد ينجح؛ tryUrl بترمي خطأ لو فشلت
+async function driveTry(id, tryUrl) {
+  const urls = driveFails >= 3 ? [driveImgUrl(id)] : [driveImgUrl(id), driveThumbUrl(id), driveImgUrl(id)];
+  let last;
+  for (let i = 0; i < urls.length; i += 1) {
+    if (isOffline()) throw new Error('Failed to fetch');
+    if (i === 2) await pause(1500);
+    try { const v = await tryUrl(urls[i]); driveFails = 0; return v; } catch (e) {
+      last = e;
+      if (/timeout/.test(String(e?.message))) break; // النت بطيء: التكرار مش هيفيد
+    }
+  }
+  driveFails += 1;
+  throw last;
+}
+// بيحمّل الصورة من Drive كصورة عادية ويرجّع اللينك اللي اشتغل
+const loadImg = (url) => new Promise((res, rej) => {
+  const im = new Image();
+  const t = setTimeout(() => { im.onload = null; im.onerror = null; im.src = ''; rej(new Error('timeout')); }, 30000);
+  im.referrerPolicy = 'no-referrer';
+  im.onload = () => { clearTimeout(t); res(url); };
+  im.onerror = () => { clearTimeout(t); rej(new Error('drive')); };
+  im.src = url;
+});
 
 // ── الصور اللي اتفتحت قبل كده بتتحفظ على الجهاز (IndexedDB): تتفتح تاني من غير نت ومن غير طلبات ──
 const IDB_MAX = 120; // آخر 120 صورة بس
@@ -90,7 +128,9 @@ async function idbPut(key, data) {
 export function photoErrReason(err) {
   const m = String(err?.message || err || '');
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'offline';
-  if (/too many times|quota|Service invoked|Bandwidth/i.test(m)) return 'quota';
+  // ضغط لحظي (طلبات كتير في نفس الوقت) غير الحد اليومي اللي بيستنى 24 ساعة
+  if (/short time|per second|simultaneous|Bandwidth|rate limit/i.test(m)) return 'busy';
+  if (/too many times|quota|Service invoked/i.test(m)) return 'quota';
   if (/^deleted/.test(m)) return 'deleted';
   if (/^denied/.test(m)) return 'denied';
   if (/^(no file|bad request)/.test(m)) return 'missing';
@@ -103,23 +143,31 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeo
 
 // بيرجع صورة أي «fs:…» كـ data (للمشاركة PDF/صورة، وكاحتياطي لما Drive المباشر مايفتحش):
 // 1) من الجهاز  2) من Drive على طول  3) من السكريبت (بيصرف طلب من حد جوجل)
+// skipDrive: لسه مجرّبين Drive حالًا وفشل، فنروح للسكريبت على طول
 const cache = new Map();
-export function fetchPhoto(src) {
+export function fetchPhoto(src, { skipDrive = false } = {}) {
   if (!src || !src.startsWith('fs:')) return Promise.resolve(src);
   const { path, driveId } = parsePtr(src);
   if (cache.has(path)) return cache.get(path);
   const p = (async () => {
     const saved = await idbGet(path);
     if (saved) return saved;
-    const id = driveId || (await refDriveId(path));
-    if (id && typeof id === 'object') { idbPut(path, id.data); return id.data; } // الصورة لسه في Firebase
-    if (id && !directOff()) {
-      try {
-        const r = await withTimeout(fetch(driveImgUrl(id), { mode: 'cors', credentials: 'omit' }), 30000);
-        if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) { const d = await blobToData(await r.blob()); idbPut(path, d); return d; }
-      } catch { /* نكمّل بالسكريبت */ }
+    if (!skipDrive) {
+      const id = driveId || (await refDriveId(path));
+      if (id && typeof id === 'object') { idbPut(path, id.data); return id.data; } // الصورة لسه في Firebase
+      if (id) {
+        try {
+          const d = await driveQueue(() => driveTry(id, async (url) => {
+            const r = await withTimeout(fetch(url, { mode: 'cors', credentials: 'omit' }), 30000);
+            if (!r.ok || !/^image\//.test(r.headers.get('content-type') || '')) throw new Error('drive ' + r.status);
+            return blobToData(await r.blob());
+          }));
+          idbPut(path, d);
+          return d;
+        } catch { /* نكمّل بالسكريبت */ }
+      }
     }
-    return scriptPhoto(path);
+    return scriptQueue(() => scriptPhoto(path));
   })();
   cache.set(path, p);
   p.catch(() => cache.delete(path));
@@ -147,17 +195,23 @@ async function refDriveId(path) {
   } catch { return ''; }
 }
 
-// للعرض على الشاشة: لينك يتحط في <img> على طول لو نعرفه، أو data
-// mode: 'direct' = لينك Drive (لو فشل في <img> نرجع لـ fetchPhoto)
-export async function photoForView(src) {
+// للعرض على الشاشة: لينك Drive بعد ما نتأكد إنه فتح، أو data
+// alive: لو الشاشة اتقفلت قبل ما الدور ييجي، الصورة مابتتحمّلش
+export async function photoForView(src, alive = () => true) {
   if (!src || !src.startsWith('fs:')) return { src, direct: false };
   const { path, driveId } = parsePtr(src);
   const saved = await idbGet(path);
   if (saved) return { src: saved, direct: false };
   const id = driveId || (await refDriveId(path));
   if (id && typeof id === 'object') return { src: id.data, direct: false };
-  if (id && !directOff()) return { src: driveImgUrl(id), direct: true };
-  return { src: await fetchPhoto(src), direct: false };
+  if (id) {
+    try {
+      const url = await driveQueue(() => (alive() ? driveTry(id, loadImg) : null));
+      return { src: url, direct: !!url };
+    } catch { /* Drive مافتحش: نروح للسكريبت */ }
+  }
+  if (!alive()) return { src: null, direct: false };
+  return { src: await fetchPhoto(src, { skipDrive: !!id }), direct: false };
 }
 export function forgetPhoto(src) { if (src?.startsWith('fs:')) cache.delete(parsePtr(src).path); }
 
