@@ -20,6 +20,9 @@ object Zoom {
         val d = if (s < 1f) s else minOf(s, maxOf(1f, now.smallestScreenWidthDp / 300f))
         return Configuration().apply {
             densityDpi = (now.densityDpi * d).roundToInt()
+            // المقاس بالـdp لازم يتغيّر مع الكثافة، وإلا الرسايل (AlertDialog) بتطلع أعرض من الشاشة
+            screenWidthDp = (now.screenWidthDp / d).roundToInt(); screenHeightDp = (now.screenHeightDp / d).roundToInt()
+            smallestScreenWidthDp = (now.smallestScreenWidthDp / d).roundToInt()
             fontScale = minOf(now.fontScale * s / d, maxOf(2f, now.fontScale))
         }
     }
