@@ -126,6 +126,7 @@ class InvoiceWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         runCatching { Loads.watch(applicationContext) }   // طلبات التحميل والتفريغ اللي اتعتمدت
         runCatching { MyAccounts.watch(applicationContext) }   // عمليات على حسابك في المحلات
         runCatching { Removed.watch(applicationContext) }   // الكاشير حذف صنف من فاتورة بيع
+        runCatching { News.watch(applicationContext) }   // نسخة جديدة من التطبيق نزلت
         Result.success()
     }
 }

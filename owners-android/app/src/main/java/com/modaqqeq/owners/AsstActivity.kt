@@ -59,6 +59,7 @@ class AsstActivity : Activity() {
     private var lockView: View? = null
     private val ui = Handler(Looper.getMainLooper())
     private var stoppedAt = 0L
+    private var question: String? = null   // سؤال جاهز من صفحة الشرح: بيتكتب في الخانة، وهو اللي يدوس «اسأل»
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
@@ -72,6 +73,7 @@ class AsstActivity : Activity() {
         setContentView(box)
         // أندرويد قفل التطبيق في الخلفية ورجّعه: نرجع للرئيسية علشان القفل
         if (savedInstanceState != null || !Asst.on(this)) { finish(); return }
+        question = intent.getStringExtra("q")
         start()
     }
 
@@ -201,7 +203,7 @@ class AsstActivity : Activity() {
 
     // ── اللي الصفحة بتطلبه من التطبيق (بينادوا من خيط تاني، فكله بيرجع لخيط الشاشة) ──
     private inner class Bridge {
-        @JavascriptInterface fun ready() { ui.post { hideCover() } }
+        @JavascriptInterface fun ready() { ui.post { hideCover(); question?.let { tell("ask", it) }; question = null } }
         @JavascriptInterface fun close() { ui.post { finish() } }
         @JavascriptInterface fun fontScale(): Float = resources.configuration.fontScale
         // نفس حجم التطبيق (Zoom.kt)
@@ -406,6 +408,6 @@ class AsstActivity : Activity() {
         private const val REQ_CAM = 32
         private const val REQ_PICK = 33
         private const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        fun open(c: Context) = c.startActivity(Intent(c, AsstActivity::class.java))
+        fun open(c: Context, q: String? = null) = c.startActivity(Intent(c, AsstActivity::class.java).putExtra("q", q))
     }
 }

@@ -33,9 +33,18 @@ object Updater {
     fun current(c: Context): Long = c.packageManager.getPackageInfo(c.packageName, 0).let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong() }
 
     // آخر نسخة معروفة على GitHub (من آخر مرة دوّرنا)
-    private fun latest(c: Context) = prefs(c).getLong("code", 0)
+    fun latest(c: Context) = prefs(c).getLong("code", 0)
     fun latestName(c: Context) = prefs(c).getString("name", "").orEmpty()
     fun available(c: Context) = latest(c) > current(c)
+    // الحاجات اللي في النسخة الجديدة (assets/news.json بتاعها)
+    fun newsJson(c: Context) = prefs(c).getString("news", "").orEmpty()
+
+    private fun fetch(c: Context) = runCatching {
+        val j = JSONObject(Net.get(INFO))
+        prefs(c).edit().putLong("code", j.optLong("code")).putString("name", j.optString("name")).putString("news", j.optJSONArray("news")?.toString().orEmpty()).putLong("at", System.currentTimeMillis()).apply()
+    }.isSuccess
+    // من الخلفية: من غير أي شاشة
+    fun refresh(c: Context, every: Long) { if (System.currentTimeMillis() - prefs(c).getLong("at", 0) > every) fetch(c) }
 
     private var checkingAt = 0L                     // وقت بداية آخر «بيدوّر» · لو علّق أكتر من دقيقة بنبدأ من جديد
     private var dlg: AlertDialog? = null
@@ -68,10 +77,7 @@ object Updater {
         checkingAt = System.currentTimeMillis()
         if (manual) toast(a, "بيدوّر على تحديث…")
         Thread {
-            val ok = runCatching {
-                val j = JSONObject(Net.get(INFO))
-                prefs(a).edit().putLong("code", j.optLong("code")).putString("name", j.optString("name")).putLong("at", System.currentTimeMillis()).apply()
-            }.isSuccess
+            val ok = fetch(a)
             a.runOnUiThread {
                 checkingAt = 0L
                 if (a.isFinishing) return@runOnUiThread
@@ -95,8 +101,9 @@ object Updater {
     private fun ask(a: Activity) {
         if (showing()) return
         val name = latestName(a).ifBlank { latest(a).toString() }
-        dlg = AlertDialog.Builder(a).setTitle("📲 فيه تحديث جديد")
-            .setMessage("نسخة $name جاهزة.\nالتحديث بياخد دقيقة، وبياناتك والدخول بيفضلوا زي ما هم.")
+        val news = News.comingText(a)
+        dlg = AlertDialog.Builder(a).setTitle("🎉 تحديث جديد نزل")
+            .setMessage((if (news.isBlank()) "" else "هيزيد عندك:\n$news\n\n") + "نسخة $name جاهزة.\nالتحديث بياخد دقيقة، وبياناتك والدخول بيفضلوا زي ما هم.")
             .setPositiveButton("حدّث دلوقتي") { _, _ -> dlg = null; download(a) }
             .setNegativeButton("بعدين") { _, _ -> prefs(a).edit().putLong("laterCode", latest(a)).putLong("laterUntil", System.currentTimeMillis() + LATER).apply() }
             .setCancelable(true).show()

@@ -41,7 +41,11 @@ jobs:
           gh release view owners-latest >/dev/null 2>&1 || gh release create owners-latest --title "مدقق Owners" --notes "آخر نسخة من تطبيق مدقق Owners (أندرويد)"
           gh release upload owners-latest modaqqeq-owners.apk --clobber
           # رقم النسخة (نفس اللي في build.gradle.kts) · التطبيق بيقراه علشان يعرف إن فيه تحديث. بيترفع بعد الـAPK.
-          echo "{\"code\":$GITHUB_RUN_NUMBER,\"name\":\"1.0.$GITHUB_RUN_NUMBER\"}" > owners-version.json
+          # ومعاه آخر قوايم «إيه الجديد»، علشان اللي لسه محدّثش يعرف هيزيد عنده إيه.
+          NEWS=owners-android/app/src/main/assets/news.json
+          OLD=$(gh release download owners-latest -p owners-version.json -O - 2>/dev/null | jq -r '.news[0].id // 0' || echo 0)
+          if [ "$(jq '.releases[0].id' $NEWS)" -le "${OLD:-0}" ]; then echo "::warning::النسخة دي مالهاش قايمة جديدة في news.json، فالأونرز مش هيشوفوا «إيه الجديد»"; fi
+          jq -c --argjson n "$GITHUB_RUN_NUMBER" '{code: $n, name: "1.0.\($n)", news: .releases[:8]}' $NEWS > owners-version.json
           gh release upload owners-latest owners-version.json --clobber
       - uses: actions/upload-artifact@v4
         with:

@@ -14,6 +14,13 @@ object Asst {
     private fun boss(c: Context) = Account.mode(c) == "user" && Account.role(c) in listOf("owner", "manager")
     fun on(c: Context) = boss(c) && prefs(c).getString("for", "") == Account.email(c) && prefs(c).getBoolean("on", false)
 
+    // نعرّفه بالمساعد: اللي متفعّل عنده، والأونر اللي لسه (مدير الفرع مايقدرش يفعّله لنفسه)
+    fun offer(c: Context) = on(c) || (Account.mode(c) == "user" && Account.role(c) == "owner")
+    // كارت التعريف في الرئيسية: لحد ما يفتح الشرح أو يقفله. ولو المساعد اتفعّل بعدها يظهر مرة تانية
+    private fun introKey(c: Context) = "intro_" + (if (on(c)) "on_" else "off_") + Account.email(c)
+    fun intro(c: Context) = offer(c) && !prefs(c).getBoolean(introKey(c), false)
+    fun introDone(c: Context) = prefs(c).edit().putBoolean(introKey(c), true).apply()
+
     // متفعّل ولا لأ: مرة كل نص ساعة بالكتير
     fun stale(c: Context) = boss(c) &&
         (prefs(c).getString("for", "") != Account.email(c) || System.currentTimeMillis() - prefs(c).getLong("at", 0) > 30 * 60_000)

@@ -166,7 +166,93 @@ class MainActivity : Activity() {
     }
 
     // ── 🤖 مساعد مدقق (للي مدقق فعّله له) ──
-    private fun openAsst() = AsstActivity.open(this)
+    private fun openAsst(q: String? = null) = AsstActivity.open(this, q)
+
+    private fun fill(c: LinearLayout, title: String, sub: String, btn: String, go: () -> Unit) = c.apply {
+        addView(text(title, 20f, "#FFFFFF", true)); addView(text(sub, 14f, "#F2FFFFFF").apply { setPadding(0, dp(4), 0, 0) })
+        if (btn.isNotEmpty()) addView(Button(this@MainActivity).apply {
+            text = btn; isAllCaps = false; textSize = 16f; stateListAnimator = null; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.parseColor("#0E2A47"))
+            background = GradientDrawable().apply { cornerRadius = dp(99).toFloat(); setColor(Color.WHITE) }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(12) }; setOnClickListener { go() }
+        })
+    }
+    private fun banner(a: String, b: String) = card().apply {
+        layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(18), dp(16), dp(18), dp(16))
+        background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.parseColor(a), Color.parseColor(b))).apply { cornerRadius = dp(24).toFloat() }
+    }
+
+    // كارت الرئيسية: لحد ما يشوف الشرح أو يقول «مش دلوقتي»
+    private fun asstIntro() = fill(banner("#0E2A47", "#1769C4"), if (Asst.on(this)) "🤖 عندك مساعد بيرد على أسئلتك" else "🤖 تعرف «مساعد مدقق»؟", "اسأله بصوتك أو بالكتابة: مين عنده عجز؟ محلي باع كام امبارح؟ ويرد عليك بالأرقام.", "وريني إزاي") { go("asst_guide") }.apply {
+        addView(text("مش دلوقتي", 14f, "#FFFFFF", true).apply { gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(6)); setOnClickListener { Asst.introDone(this@MainActivity); render() } })
+    }
+
+    // ── 🤖 إزاي تسأل المساعد ──
+    private fun asstGuide() {
+        val on = Asst.on(this); Asst.introDone(this)
+        root.addView(fill(banner("#0E2A47", "#1769C4"), "🤖 اسأل عن محلك زي ما بتكلم حد", "مساعد ذكاء اصطناعي بيدوّر في أرقام محلاتك ويرد عليك بالكلام. بيقرا بس، ومابيغيّرش حاجة في محلك.",
+            if (on) "افتح المساعد" else "") { openAsst() })
+        if (!on) root.addView(card().apply {
+            background = round("#FFF4E0", 24)
+            addView(text("لسه مش متفعّل على أكونتك", 16f, "#8A5A00", true))
+            addView(text("كلم إدارة مدقق تفعّله وتشحن لك رصيد. أول ما يتفعّل هتلاقي كارت «مساعد مدقق» في الرئيسية.", 14f, "#8A5A00").apply { setPadding(0, dp(4), 0, 0) })
+        })
+        section("إزاي تسأل")
+        root.addView(card().apply {
+            listOf("افتح «مساعد مدقق» من الرئيسية" to "بيدخل بأكونتك على طول، من غير باسورد.",
+                "اكتب سؤالك، أو دوس المايك واتكلم" to "اتكلم عادي زي ما بتكلم حد، وبعدين دوس «اسأل».",
+                "كمّل على نفس الكلام" to "قول «طب وأول امبارح؟» وهو فاكر إنت بتسأل عن إيه.").forEachIndexed { i, (t, d) ->
+                addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(if (i == 0) 0 else 14), 0, 0)
+                    addView(TextView(this@MainActivity).apply { text = "${i + 1}"; textSize = 15f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE); background = round(BLUE, 99)
+                        layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(12) } })
+                    addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                        addView(text(t, 15f, INK, true)); addView(text(d, 13f, MUTED)) })
+                })
+            }
+        })
+        val shop = objs(j(Home.cached(this), "shops")).firstOrNull()?.optString("name").orEmpty()
+        val at = if (shop.isBlank()) "المحل" else "محل $shop"
+        section("السؤال الواضح رده أحسن")
+        root.addView(card().apply {
+            addView(text("قول اسم المحل والمدة", 15f, INK, true))
+            addView(text("✗ المبيعات كام؟", 14.5f, "#B3261E").apply { setPadding(0, dp(8), 0, 0) })
+            addView(text("✓ مبيعات $at امبارح كام؟", 14.5f, "#1B7F3B", true).apply { setPadding(0, dp(4), 0, 0) })
+        })
+        fun examples(t: String, l: List<String>) {
+            section(t)
+            l.forEach { q -> root.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14)); background = round(CARD, 20)
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+                addView(text(q, 15f, INK).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+                if (on) { addView(text("جرّبه", 13.5f, BLUE, true).apply { setPadding(0, 0, dp(12), 0) }); setOnClickListener { openAsst(q) } }
+            }) }
+        }
+        if (on) root.addView(text("دوس على أي سؤال من دول يتكتب لك في المساعد، وإنت دوس «اسأل».", 13.5f, MUTED).apply { setPadding(dp(6), dp(18), dp(6), 0) })
+        examples("عن الورديات والكاشيرية", listOf("هات ورديات امبارح لكل محلاتي، والعجز والزيادة في كل وردية", "مين الكاشيرية اللي عندهم عجز آخر 7 أيام؟ رتبهم من الأكبر", "مصروفات الورديات آخر 7 أيام"))
+        examples("عن البيع والأرباح (لو سيستم البيع بتاع محلك مربوط بمدقق)", listOf("مبيعات امبارح ل$at", "مجمل الربح ل$at من أول الشهر للنهارده", "ليه الموقف المالي ل$at اتغير عن امبارح؟"))
+        section("قبل ما تبدأ")
+        root.addView(card().apply {
+            listOf("💬 بيرد بالكلام. لو عايز ملف قوله «ابعتهالي إكسل».", "💳 كل سؤال بيتخصم من رصيدك، والرصيد ظاهر فوق في المساعد.", "🕘 أسئلتك القديمة في زرار «السجل».", "🔍 ممكن يغلط. راجع أي رقم مهم من السيستم قبل ما تعتمد عليه.")
+                .forEachIndexed { i, t -> addView(text(t, 14f, INK).apply { setPadding(0, dp(if (i == 0) 0 else 10), 0, 0) }) }
+        })
+    }
+
+    // ── 🎁 إيه الجديد: لوحدها بعد التحديث (اللي زاد بس)، ومن ☰ (كله) ──
+    private var newsFresh: List<News.Release> = emptyList()
+    private fun newsPage() {
+        val hot = newsFresh.isNotEmpty()
+        val ver = packageManager.getPackageInfo(packageName, 0).versionName
+        root.addView(if (hot) fill(banner("#0F7B4F", "#1B9C67"), "🎉 التطبيق اتحدّث", "إنت دلوقتي على نسخة $ver. دي الحاجات اللي زادت:", "") {} else text("إنت على نسخة $ver", 13.5f, MUTED).apply { setPadding(dp(6), dp(14), dp(6), 0) })
+        (if (hot) newsFresh else News.all(this)).flatMap { it.items }.forEach { n ->
+            root.addView(card().apply {
+                orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+                addView(TextView(this@MainActivity).apply { text = n.icon; textSize = 22f; gravity = Gravity.CENTER; background = round(CHIP, 16); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) } })
+                addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    addView(text(n.title, 16f, INK, true)); addView(text(n.text, 14f, MUTED).apply { setPadding(0, dp(2), 0, 0) })
+                    if (n.go in SUB_TITLE) addView(button(n.btn.ifBlank { "افتح" }, false) { go(n.go) }.apply { minHeight = 0; minimumHeight = 0; layoutParams = LinearLayout.LayoutParams(-2, dp(46)).apply { topMargin = dp(10) }; setPadding(dp(22), 0, dp(22), 0) }) })
+            })
+        }
+        root.addView(button(if (hot) "تمام، يلا" else "رجوع للرئيسية", hot) { go("home") }.apply { textSize = 16f; layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) } })
+    }
 
     private var loadingHome = false
     private var homeErr: String? = null
@@ -202,12 +288,13 @@ class MainActivity : Activity() {
     private var page = "home"
     private fun go(p: String) {
         if (p == "set_mine" && page != "set_mine") mineSugAsked = false   // كل مرة تفتح الربط يبدأ من الأسماء المتحفوظة
+        if (p == "home" || p == "menu") newsFresh = emptyList()
         page = p; render(); (root.parent as? ScrollView)?.scrollTo(0, 0)
         root.alpha = 0.3f; root.animate().alpha(1f).setDuration(180).start()
     }
     @Deprecated("back")
     private val SUB = mapOf("menu" to "home", "purchase" to "purchases", "loads" to "home", "load" to "loads", "shift" to "shifts", "shifts" to "home", "history" to "shifts", "expenses" to "home", "diffs" to "home", "reviews" to "home", "wallets" to "home",
-        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home", "charts" to "home", "fin" to "home", "removed" to "home", "set_notify" to "menu")
+        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home", "charts" to "home", "fin" to "home", "removed" to "home", "set_notify" to "menu", "news" to "home", "asst_guide" to "home")
     private var shiftBack = "shifts"
     private val SUB_TITLE = mapOf("menu" to ("الإعدادات" to "اختار القسم"), "shoplink" to ("📱 ربط موبايل المحل" to "مرة واحدة · المدير أو الأونر بس"), "purchase" to ("فاتورة مشتريات" to "كل اللي متسجّل عليها"),
         "loads" to ("🚚 التحميل والتفريغ" to "طلبات المناديب وحالتها"), "load" to ("طلب تحميل / تفريغ" to "الشيت وصورة السيستم جنب بعض"),
@@ -216,7 +303,8 @@ class MainActivity : Activity() {
         "set_account" to ("👤 الأكونت" to "الصورة والقفل والخروج"), "set_link" to ("🔗 الربط" to "الصلاحيات والمحافظ والسجل"), "set_screen" to ("🎨 الشاشة" to "الشكل والكروت والتنبيهات"), "set_users" to ("👥 الأكونتات" to "مديرين لفروعك"),
         "mine" to ("💼 حسابي في المحلات" to "كل اللي اتسجّل على حسابك في الورديات"), "set_mine" to ("💼 اربط حسابك" to "اسمك في عملاء كل محل"),
         "abo" to ("📊 تقرير أبو سمرة اليومي" to "المبيعات والمفروض يتحصّل لكل فرع"), "charts" to ("📈 الرسوم البيانية" to "المبيعات والعجز والمصروفات بالرسم"), "fin" to ("💰 الموقف المالي" to "الصافي زاد أو قل ليه، يوم بيوم"),
-        "removed" to ("🗑️ الأصناف المحذوفة" to "اللي الكاشير شاله من فواتير البيع"), "set_notify" to ("🔔 الإشعارات" to "إيه اللي يطلعلك شباك وإيه لأ"))
+        "removed" to ("🗑️ الأصناف المحذوفة" to "اللي الكاشير شاله من فواتير البيع"), "set_notify" to ("🔔 الإشعارات" to "إيه اللي يطلعلك شباك وإيه لأ"),
+        "news" to ("🎁 إيه الجديد" to "الحاجات اللي زادت في التطبيق"), "asst_guide" to ("🤖 إزاي تسأل المساعد" to "شرح سريع وأسئلة جاهزة"))
     override fun onBackPressed() { if (Account.mode(this).isEmpty() && page == "set_link") { go("home"); return }; (if (page == "shift") shiftBack else SUB[page])?.let { go(it) } ?: if (page != "home") go("home") else super.onBackPressed() }
 
     // الموبايل ده محتاج صلاحيات القراية؟ لأ لو «مش بيقرا محافظ» أو مفيش ولا محفظة شغالة عليه (أونر أو مدير مش موصّل)
@@ -258,10 +346,12 @@ class MainActivity : Activity() {
         if (mode0 == "user" && !Lock.has(this)) { pinPage("set"); return }
         if (mode0 == "user" && !unlocked) { pinPage("unlock"); return }
         val mode = Account.mode(this)
+        // أول فتحة بعد التحديث: إيه اللي زاد. مش بتقطع عليه لو فاتح من إشعار على صفحة تانية
+        if (mode == "user" && page == "home") News.fresh(this).let { if (it.isNotEmpty()) { newsFresh = it; page = "news"; News.seen(this) } }
         appBar()
         // 📲 فيه نسخة أحدث: كارت كبير فوق الصفحة لحد ما يحدّث
         if (Updater.available(this) && page in listOf("home", "menu", "transfers", "purchases")) root.addView(updateCard())
-        when (page) { "menu" -> { menuPage(); return }; "set_account" -> { setAccount(); return }; "set_link" -> { setLink(); return }; "set_screen" -> { setScreen(); return }; "set_users" -> { setUsers(); return }; "set_mine" -> { setMine(); return }; "set_notify" -> { setNotify(); return } }
+        when (page) { "menu" -> { menuPage(); return }; "set_account" -> { setAccount(); return }; "set_link" -> { setLink(); return }; "set_screen" -> { setScreen(); return }; "set_users" -> { setUsers(); return }; "set_mine" -> { setMine(); return }; "set_notify" -> { setNotify(); return }; "news" -> { newsPage(); return }; "asst_guide" -> { asstGuide(); return } }
 
         // صلاحية مقفولة؟ تنبيه صغير يفتح ☰ · بس لو الموبايل ده فعلًا بيقرا محافظ
         if (needsPerms() && !allOk()) root.addView(card().apply {
@@ -335,7 +425,8 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(dp(18), dp(16), dp(18), dp(16))
         background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(Color.parseColor("#0F7B4F"), Color.parseColor("#1B9C67"))).apply { cornerRadius = dp(24).toFloat() }
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
-        addView(text("📲 فيه تحديث جديد", 20f, "#FFFFFF", true))
+        addView(text("🎉 تحديث جديد نزل", 20f, "#FFFFFF", true))
+        News.comingText(this@MainActivity).let { if (it.isNotBlank()) addView(text("هيزيد عندك:\n$it", 14.5f, "#FFFFFF", true).apply { setPadding(0, dp(6), 0, dp(6)) }) }
         addView(text("نسخة ${Updater.latestName(this@MainActivity)} جاهزة · بياخد دقيقة، وبياناتك والدخول زي ما هم", 13f, "#E6FFFFFF"))
         addView(Button(this@MainActivity).apply {
             text = "حدّث دلوقتي"; isAllCaps = false; textSize = 18f; stateListAnimator = null; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.parseColor("#0B5E3C"))
@@ -361,6 +452,8 @@ class MainActivity : Activity() {
             if (mode == "user") Triple("fin", "💰 الموقف المالي", "الصافي زاد أو قل ليه: المفروض كان يزيد كام، والمصروفات خدت كام") else null,
             if (mode == "user" && AboReport.has(this)) Triple("abo", "📊 تقرير أبو سمرة اليومي", "مبيعات كل فرع والمفروض يتحصّل واتحصّل كام") else null,
             if (mode == "user" && Account.role(this) in listOf("owner", "manager")) Triple("set_users", "👥 الأكونتات", "اعمل أكونت مدير لفرع من فروعك") else null,
+            if (Asst.offer(this)) Triple("asst_guide", "🤖 إزاي تسأل المساعد", "شرح سريع وأسئلة جاهزة تجرّبها") else null,
+            if (mode == "user") Triple("news", "🎁 إيه الجديد", "الحاجات اللي زادت في التطبيق") else null,
         )
         root.addView(zoomCard())
         val tints = listOf(T.main, T.violet, T.orange, T.green)
@@ -776,6 +869,7 @@ class MainActivity : Activity() {
 
         val at = data?.optLong("at") ?: 0
         hero(at, shops)
+        if (Asst.intro(this)) root.addView(asstIntro())
         if (data == null) return
         if (all.isEmpty()) { root.addView(text("مفيش محلات على الأكونت ده", 13f, MUTED)); return }
         if ("abo" in Home.cards(this)) aboHome()
