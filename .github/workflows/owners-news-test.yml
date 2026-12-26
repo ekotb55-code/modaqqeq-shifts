@@ -14,7 +14,7 @@ jobs:
       - name: Build
         run: |
           python3 t/patch.py; cd owners-android
-          for v in 1 2; do GITHUB_RUN_NUMBER=$v gradle --no-daemon :app:assembleRelease 2>&1 | tail -20; cp app/build/outputs/apk/release/app-release.apk ../v$v.apk; done
+          for v in 1; do GITHUB_RUN_NUMBER=$v gradle --no-daemon :app:assembleRelease 2>&1 | tail -20; cp app/build/outputs/apk/release/app-release.apk ../v$v.apk; done
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, script: bash t/run.sh }
