@@ -15,15 +15,10 @@ js "document.documentElement.scrollWidth+'/'+innerWidth+' h='+innerHeight+' z='+
 js "document.getElementById('t').value='مبيعات امبارح';document.getElementById('send').click()" 5; shot 2-answer
 js "document.getElementById('zoom').hidden&&document.getElementById('aa').click();document.getElementById('zp').click()" 2; shot 3-zoom
 adb shell input keyevent BACK; sleep 2; js "'zoomHidden='+document.getElementById('zoom').hidden"
-js "[...document.querySelectorAll('button')].find(b=>b.textContent=='حمّل إكسل').click()" 8; shot 4-save
-adb shell ls -la /sdcard/Download | tee out/download.txt
-adb shell input keyevent BACK; sleep 2
-js "[...document.querySelectorAll('button')].find(b=>b.textContent=='اطبع أو PDF').click()" 10; shot 5-print
-adb shell input keyevent BACK; sleep 3
-js "[...document.querySelectorAll('button')].find(b=>b.textContent=='اسمع الرد').click()" 5; shot 6-tts
 js "document.getElementById('mic').click()" 4; shot 7-micperm
-adb shell pm grant $A android.permission.RECORD_AUDIO; adb shell input keyevent BACK; sleep 2
-js "document.getElementById('mic').click()" 4; shot 8-mic
+adb shell input tap 540 1230; sleep 3; shot 8-mic
+js "document.getElementById('t').placeholder+' | on='+document.getElementById('mic').className" 6
+js "document.getElementById('t').placeholder+' | on='+document.getElementById('mic').className" 2
 js "document.getElementById('t').placeholder"
 js "document.querySelector('#t').focus()" 1; adb shell wm size
 W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); X=${W%x*}; Y=${W#*x}
@@ -34,7 +29,13 @@ js "'q='+document.querySelectorAll('.q').length"
 adb shell settings put system user_rotation 0; sleep 3
 adb shell input tap $((X/2)) $((Y*82/100)); sleep 1
 js "location.href='https://example.com/'" 6; adb shell dumpsys activity activities | grep -m3 ResumedActivity | tee out/ext.txt; shot 11-ext
-adb shell am start -n $A/.AsstActivity; sleep 3
+adb shell input keyevent BACK; sleep 5; shot 12-lock
+adb shell input text 111111; adb shell input tap $((X/2)) $((Y*50/100)); sleep 1
+adb shell uiautomator dump /sdcard/u.xml >/dev/null; adb shell cat /sdcard/u.xml | grep -o 'text="[^"]*"[^>]*bounds="[^"]*"' | sed 's/resource-id.*bounds/ bounds/' | tee out/lock-ui.txt
+B=$(grep 'افتح' out/lock-ui.txt | head -1 | grep -o '\[[0-9]*,[0-9]*\]' | tr -d '[]' | tr ',\n' '  '); set -- $B
+adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 3; shot 13-wrong
+adb shell input text 123456; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 3; shot 14-unlocked
+js "'q='+document.querySelectorAll('.q').length"
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 3; adb shell dumpsys activity activities | grep -m3 ResumedActivity | tee out/after-back.txt
 adb logcat -d -s AndroidRuntime:E chromium:W > out/crash.txt
 true
