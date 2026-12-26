@@ -4,7 +4,7 @@ python3 t/mock.py t/page.html > out/mock.log 2>&1 &
 sleep 2
 js(){ curl -s --data-binary "$1" http://127.0.0.1:8099/set; sleep "${2:-3}"; }
 shot(){ adb exec-out screencap -p > out/$1.png; }
-adb logcat -c
+adb logcat -G 16M; adb logcat -c
 adb install -r app.apk
 adb shell pm grant $A android.permission.CAMERA
 adb shell am start -W -n $A/.AsstActivity; sleep 12; shot 1-open
@@ -17,6 +17,7 @@ js "document.getElementById('zoom').hidden&&document.getElementById('aa').click(
 adb shell input keyevent BACK; sleep 2; js "'zoomHidden='+document.getElementById('zoom').hidden"
 js "document.getElementById('mic').click()" 4; shot 7-micperm
 adb shell input tap 540 1230; sleep 3; shot 8-mic
+for k in 1 2 3 4 5 6; do sleep 1; adb shell dumpsys activity activities | grep -m1 topResumed; done > out/focus.txt
 js "document.getElementById('t').placeholder+' | on='+document.getElementById('mic').className" 6
 js "document.getElementById('t').placeholder+' | on='+document.getElementById('mic').className" 2
 js "document.getElementById('t').placeholder"
@@ -37,5 +38,5 @@ adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 3; shot 13-wrong
 adb shell input text 123456; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 3; shot 14-unlocked
 js "'q='+document.querySelectorAll('.q').length"
 adb shell input keyevent BACK; sleep 1; adb shell input keyevent BACK; sleep 3; adb shell dumpsys activity activities | grep -m3 ResumedActivity | tee out/after-back.txt
-adb logcat -d -s AndroidRuntime:E chromium:W > out/crash.txt
+adb logcat -b crash -d > out/crash.txt; adb logcat -d | grep -E 'modaqqeq|ActivityTaskManager|SpeechRecog|FATAL|Fatal' | tail -150 > out/diag2.txt
 true
