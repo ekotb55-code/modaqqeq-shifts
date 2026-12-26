@@ -128,7 +128,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (stoppedAt > 0 && System.currentTimeMillis() - stoppedAt > 2 * 60_000) { unlocked = false; bioAsked = false }
+        if (stoppedAt > 0 && System.currentTimeMillis() - maxOf(stoppedAt, AsstActivity.lastSeen) > 2 * 60_000) { unlocked = false; bioAsked = false }
         render()
         // المحافظ بتتحدّث لوحدها كل ما التطبيق يتفتح (لو عدّى عشر دقايق)
         if (Account.mode(this).isNotEmpty() && System.currentTimeMillis() - Account.lastSync(this) > 10 * 60_000) bg({ Account.sync(this) }) { render() }
@@ -140,17 +140,7 @@ class MainActivity : Activity() {
     }
 
     // ── 🤖 مساعد مدقق (للي مدقق فعّله له) ──
-    private var openingAsst = false
-    private fun openAsst() {
-        if (openingAsst) return
-        openingAsst = true; toast("بيفتح المساعد…")
-        var url: String? = null
-        bg({ val (u, e) = Asst.link(this); url = u; e }) { e ->
-            openingAsst = false
-            val u = url
-            if (u == null) toast(e ?: "جرّب تاني") else if (!Asst.open(this, u)) toast("مفيش متصفح على الموبايل")
-        }
-    }
+    private fun openAsst() = AsstActivity.open(this)
 
     private var loadingHome = false
     private var homeErr: String? = null

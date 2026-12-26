@@ -1,14 +1,11 @@
 package com.modaqqeq.owners
 
-import android.app.Activity
 import android.content.Context
 import android.net.Uri
-import androidx.browser.customtabs.CustomTabColorSchemeParams
-import androidx.browser.customtabs.CustomTabsIntent
 import org.json.JSONObject
 
 // «🤖 مساعد مدقق»: شات وصوت بيسأل عن محلات صاحب الأكونت بس. بيبان للأونر أو مدير الفرع اللي مدقق فعّل له الخدمة.
-// الدخول: السيرفر بيدي تذكرة لمرة واحدة (3 دقايق) بدخول الأونر الحالي، والشاشة بتفتح بيها في المتصفح جوه التطبيق (علشان المايك يشتغل).
+// الدخول: السيرفر بيدي تذكرة لمرة واحدة (3 دقايق) بدخول الأونر الحالي، والشاشة بتفتح بيها جوه التطبيق نفسه (AsstActivity).
 object Asst {
     private const val SERVER = "https://script.google.com/macros/s/AKfycbzTfKQPcQkHgpQlkRgPOdIWmkCazyErXBTdJATuekjzhsiiA4NmHvEXXec8KTjEvw_Wlw/exec"
     private const val PAGE = "https://ekotb55-code.github.io/modaqqeq-dashboard/assistant/?o=1"
@@ -38,11 +35,6 @@ object Asst {
         return PAGE + "#t=" + j.optString("ticket") to null
     }
 
-    fun open(a: Activity, url: String): Boolean {
-        val tab = CustomTabsIntent.Builder().setShowTitle(true)
-            .setDefaultColorSchemeParams(CustomTabColorSchemeParams.Builder().setToolbarColor(0xFF0E2A47.toInt()).build()).build()
-        // كروم الأول علشان الصوت، ولو مش موجود المتصفح الأساسي
-        return runCatching { tab.intent.setPackage("com.android.chrome"); tab.launchUrl(a, Uri.parse(url)) }.isSuccess ||
-            runCatching { tab.intent.setPackage(null); tab.launchUrl(a, Uri.parse(url)) }.isSuccess
-    }
+    // صفحة المساعد نفسها بس هي اللي بتفتح جوه التطبيق
+    fun isPage(u: Uri): Boolean { val p = Uri.parse(PAGE); return u.scheme == "https" && u.host == p.host && u.path == p.path }
 }
