@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { logAct } from './activity.js';
 import { fetchPhoto, forgetPhoto, photoErrReason, photoForView } from './cloud.js';
 import { fmt, num } from './lib';
 
@@ -222,6 +223,19 @@ export const PHOTO_ERR = {
   server: 'السيرفر مارجّعش الصورة — جرّب تاني بعد شوية',
 };
 
+// رد جوجل بالنص بيتسجل في «سجل النشاط» (الإدارة والدعم بس) علشان نعرف السبب الحقيقي؛ الموظف بيشوف الرسالة العربي بس.
+// نفس السبب بيتسجل مرة واحدة كل نص ساعة من كل جهاز
+const photoLogged = new Map();
+function logPhotoErr(src, e, reason) {
+  if (reason === 'offline') return;
+  const raw = String(e?.message || e || '').replace(/\s+/g, ' ').slice(0, 200);
+  const key = `${reason}|${raw}`;
+  if (Date.now() - (photoLogged.get(key) || 0) < 30 * 60000) return;
+  photoLogged.set(key, Date.now());
+  const [, shiftId] = String(src).match(/^fs:shifts\/([^/]+)\//) || [];
+  logAct('photo_error', `صورة مافتحتش · رد السيرفر: ${raw || 'فاضي'}`, { shiftId });
+}
+
 export function useImg(src) {
   const dataOnly = useContext(DataOnlyCtx);
   const plain = src && !src.startsWith('fs:');
@@ -230,7 +244,7 @@ export function useImg(src) {
   const viaData = useCallback((alive, opts) => {
     setState({ src: null, err: false, reason: '', direct: false });
     fetchPhoto(src, opts).then((d) => alive() && setState({ src: d, err: false, reason: '', direct: false }))
-      .catch((e) => alive() && setState({ src: null, err: true, reason: photoErrReason(e), direct: false }));
+      .catch((e) => { const reason = photoErrReason(e); logPhotoErr(src, e, reason); if (alive()) setState({ src: null, err: true, reason, direct: false }); });
   }, [src]);
   const alive = useRef(true);
   useEffect(() => {
@@ -242,7 +256,7 @@ export function useImg(src) {
     else {
       setState({ src: null, err: false, reason: '', direct: false });
       photoForView(src, ok).then((v) => ok() && setState({ src: v.src, err: false, reason: '', direct: v.direct }))
-        .catch((e) => ok() && setState({ src: null, err: true, reason: photoErrReason(e), direct: false }));
+        .catch((e) => { const reason = photoErrReason(e); logPhotoErr(src, e, reason); if (ok()) setState({ src: null, err: true, reason, direct: false }); });
     }
     return () => { alive.current = false; };
   }, [src, dataOnly, tick, viaData]);
