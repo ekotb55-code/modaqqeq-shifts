@@ -190,6 +190,7 @@ class MainActivity : Activity() {
     // ── 🤖 إزاي تسأل المساعد ──
     private fun asstGuide() {
         val on = Asst.on(this); Asst.introDone(this)
+        if (!on && Asst.stale(this)) bg({ Asst.check(this) }) { if (Asst.on(this)) render() }
         root.addView(fill(banner("#0E2A47", "#1769C4"), "👓 اسأل عن محلك زي ما بتكلم حد", "فهيم أفندي مساعد ذكاء اصطناعي من مدقق، بيدوّر في أرقام محلاتك ويرد عليك بالكلام. بيقرا بس، ومابيغيّرش حاجة في محلك.",
             if (on) "افتح فهيم أفندي" else "") { openAsst() })
         if (!on) root.addView(card().apply {

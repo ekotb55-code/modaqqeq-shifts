@@ -21,9 +21,9 @@ object Asst {
     fun intro(c: Context) = offer(c) && !prefs(c).getBoolean(introKey(c), false)
     fun introDone(c: Context) = prefs(c).edit().putBoolean(introKey(c), true).apply()
 
-    // متفعّل ولا لأ: مرة كل نص ساعة بالكتير
+    // متفعّل ولا لأ: اللي شغال عنده مرة كل نص ساعة. واللي لسه، كل ما يفتح التطبيق (علشان يظهرله أول ما الإدارة تفعّله)
     fun stale(c: Context) = boss(c) &&
-        (prefs(c).getString("for", "") != Account.email(c) || System.currentTimeMillis() - prefs(c).getLong("at", 0) > 30 * 60_000)
+        (prefs(c).getString("for", "") != Account.email(c) || System.currentTimeMillis() - prefs(c).getLong("at", 0) > (if (on(c)) 30 * 60_000 else 20_000))
 
     fun check(c: Context): String? {
         val mail = Account.email(c)
