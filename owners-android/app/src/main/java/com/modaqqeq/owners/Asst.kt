@@ -37,8 +37,8 @@ object Asst {
     fun link(c: Context): Pair<String?, String?> {
         val t = try { Account.idToken(c) } catch (e: Exception) { return null to "مفيش نت · جرّب تاني" } ?: return null to "ادخل بأكونتك تاني"
         val j = try { JSONObject(Net.post(SERVER, JSONObject().put("action", "ownerTicket").put("idToken", t).toString())) }
-        catch (e: Exception) { return null to "المساعد مش بيرد دلوقتي · جرّب تاني" }
-        if (!j.optBoolean("ok")) return null to j.optString("error").ifBlank { "المساعد مش بيرد دلوقتي · جرّب تاني" }
+        catch (e: Exception) { return null to "فهيم أفندي مش بيرد دلوقتي · جرّب تاني" }
+        if (!j.optBoolean("ok")) return null to j.optString("error").ifBlank { "فهيم أفندي مش بيرد دلوقتي · جرّب تاني" }
         return PAGE + "#t=" + j.optString("ticket") to null
     }
 

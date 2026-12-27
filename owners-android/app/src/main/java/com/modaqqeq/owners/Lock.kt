@@ -46,6 +46,7 @@ object Photo {
     private fun prefs(c: Context) = c.getSharedPreferences("home", Context.MODE_PRIVATE)
     private var mem: Pair<String, Bitmap?>? = null
     fun save(c: Context, data: String?) = prefs(c).edit().putString("photo", data ?: "").apply()
+    fun raw(c: Context): String = prefs(c).getString("photo", "") ?: ""
     fun get(c: Context): Bitmap? {
         val d = prefs(c).getString("photo", "") ?: ""
         if (d.isBlank()) return null

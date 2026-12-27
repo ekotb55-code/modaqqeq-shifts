@@ -110,12 +110,12 @@ class AsstActivity : Activity() {
                 if (r.isForMainFrame) { failed = true; showCover("مفيش نت · جرّب تاني") }
             }
             override fun onReceivedHttpError(v: WebView, r: WebResourceRequest, e: android.webkit.WebResourceResponse) {
-                if (r.isForMainFrame) { failed = true; showCover("المساعد مش بيرد دلوقتي · جرّب تاني") }
+                if (r.isForMainFrame) { failed = true; showCover("فهيم أفندي مش بيرد دلوقتي · جرّب تاني") }
             }
             // الصفحة بتقول «جاهزة» بعد الدخول، وده احتياطي لو ماقالتش
             override fun onPageFinished(v: WebView, u: String) { if (!failed) ui.postDelayed({ if (web === v) hideCover() }, 15_000) }
             override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail): Boolean {
-                if (v === web) { dropWeb(); if (alive()) showCover("المساعد وقف فجأة · افتحه تاني") }
+                if (v === web) { dropWeb(); if (alive()) showCover("فهيم أفندي وقف فجأة · افتحه تاني") }
                 return true
             }
         }
@@ -139,7 +139,7 @@ class AsstActivity : Activity() {
         hideCover()
         val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setBackgroundColor(BG); setPadding(dp(28), 0, dp(28), 0); isClickable = true }
         if (err == null) l.addView(ProgressBar(this))
-        l.addView(label(err ?: "بيفتح المساعد…", 17f))
+        l.addView(label(err ?: "بيفتح فهيم أفندي…", 17f))
         if (err != null) { l.addView(btn("جرّب تاني", true) { start() }); l.addView(btn("رجوع", false) { finish() }) }
         cover = l; box.addView(l, FrameLayout.LayoutParams(-1, -1)); lockView?.bringToFront()
     }
@@ -181,7 +181,7 @@ class AsstActivity : Activity() {
                 }
             }.start()
         }
-        l.addView(msg); l.addView(pin); l.addView(open); l.addView(btn("اقفل المساعد", false) { finish() })
+        l.addView(msg); l.addView(pin); l.addView(open); l.addView(btn("اقفل المحادثة", false) { finish() })
         lockView = l; box.addView(l, FrameLayout.LayoutParams(-1, -1)); pin.requestFocus()
     }
     private fun hideKeys(v: View) = getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(v.windowToken, 0)
@@ -205,6 +205,8 @@ class AsstActivity : Activity() {
     private inner class Bridge {
         @JavascriptInterface fun ready() { ui.post { hideCover(); question?.let { tell("ask", it) }; question = null } }
         @JavascriptInterface fun close() { ui.post { finish() } }
+        // صورة الأكونت جنب رسايله في المحادثة
+        @JavascriptInterface fun photo(): String = Photo.raw(this@AsstActivity)
         @JavascriptInterface fun fontScale(): Float = resources.configuration.fontScale
         // نفس حجم التطبيق (Zoom.kt)
         @JavascriptInterface fun zoom(): Int = Zoom.get(this@AsstActivity)
