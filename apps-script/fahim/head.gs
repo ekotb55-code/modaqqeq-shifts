@@ -3,6 +3,7 @@ function setup() {
   const out = {}, t = function (n, f) { try { out[n] = f(); } catch (e) { out[n] = 'مشكلة: ' + String(e.message).slice(0, 80); } };
   t('المفتاح', function () { return !!asstKey_(); });
   t('الفواتير', function () { return !!purSS_().getSheetByName('الفواتير'); });
+  t('كود الورديات', function () { const r = req_('get', FS + '/shops?pageSize=1&mask.fieldPaths=name'); return r.code === 200 ? 200 : r.code + ' ' + String(((r.json || {}).error || {}).status || ''); });
   t('محلات الورديات', function () { return asstAll_(true).length; });
   t('أبو سمرة', function () { return Object.keys(aboCall_('colInit', {}).pcts || {}).length; });
   netSave_(); console.log(JSON.stringify(out)); return out;
