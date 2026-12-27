@@ -243,6 +243,17 @@ object Popup {
         if (nm.getNotificationChannel(CH) == null) nm.createNotificationChannel(NotificationChannel(CH, "التحويلات", NotificationManager.IMPORTANCE_HIGH))
     }
 
+    // الإدارة فعّلت فهيم أفندي: دوسة على الإشعار بتفتح التطبيق
+    fun fahimOn(c: Context) {
+        channel(c)
+        val body = "افتح مدقق Owners واسأله عن محلاتك بصوتك أو بالكتابة."
+        val pi = PendingIntent.getActivity(c, 7200, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(c, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle("👓 فهيم أفندي اتفعّل عندك").setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body)).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(pi)
+        runCatching { NotificationManagerCompat.from(c).notify(7200, b.build()) }
+    }
+
     fun notify(c: Context, title: String, body: String, actUrl: String) {
         channel(c)
         val id = (System.currentTimeMillis() % 100000).toInt()

@@ -25,6 +25,16 @@ object Asst {
     fun stale(c: Context) = boss(c) &&
         (prefs(c).getString("for", "") != Account.email(c) || System.currentTimeMillis() - prefs(c).getLong("at", 0) > (if (on(c)) 30 * 60_000 else 20_000))
 
+    // الشاشة المفتوحة دلوقتي (لو فيه) بتعرف إنه اتفعّل من غير ما تتقفل وتتفتح
+    @Volatile var changed: (() -> Unit)? = null
+
+    // إشعار من السيرفر لحظة ما الإدارة تفعّله. بنتأكد من سيرفر المساعد نفسه قبل ما نقول للأونر
+    fun activated(c: Context) {
+        if (!boss(c)) return
+        check(c); if (!on(c)) return
+        Popup.fahimOn(c); changed?.invoke()
+    }
+
     fun check(c: Context): String? {
         val mail = Account.email(c)
         val uid = Account.uid(c) ?: return null

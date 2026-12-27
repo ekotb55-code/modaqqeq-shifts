@@ -292,6 +292,7 @@ function doPost(e) {
     if (body.action === 'finPrices') return json_(finPrices_(body));
     if (body.action === 'delivDue') return json_(delivDue_(body));
     if (body.action === 'asst') return json_(asst_(body));
+    if (body.action === 'asstOn') return json_(asstOn_(body.uid));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -2036,6 +2037,22 @@ function asstOwners_() {
   let all = asstAll_(); const has = {}; all.forEach(function (s) { has[s.id] = 1; });
   if ((q.json || []).some(function (x) { return x.document && (fields_(x.document).shopIds || []).some(function (id) { return !has[id]; }); })) all = asstAll_(true);
   return { owners: (q.json || []).filter(function (x) { return x.document; }).map(function (x) { const u = fields_(x.document); return u.disabled ? null : asstOut_({ uid: x.document.name.split('/').pop(), name: u.name || '', role: u.role, shops: asstLabel_(all.filter(function (s) { return (u.shopIds || []).indexOf(s.id) >= 0; })) }); }).filter(function (o) { return o && o.shops.length; }) };
+}
+// إشعار «فهيم أفندي اتفعّل عندك»: الداشبورد بيطلبه بعد التفعيل على طول. من غير مفتاح، فبنتأكد من سيرفر المساعد إنه متفعّل فعلًا، ومرة واحدة كل ساعة للأكونت
+const ASST_SERVER = 'https://script.google.com/macros/s/AKfycbzTfKQPcQkHgpQlkRgPOdIWmkCazyErXBTdJATuekjzhsiiA4NmHvEXXec8KTjEvw_Wlw/exec';
+function asstOn_(uid) {
+  uid = String(uid || ''); if (!/^[A-Za-z0-9]{10,128}$/.test(uid)) return { ok: false, error: 'uid' };
+  const c = CacheService.getScriptCache(), k = 'asstOn:' + uid; if (c.get(k)) return { ok: true, sent: 0, already: true };
+  c.put(k, '1', 3600);
+  const toks = tokensOf_([uid]).filter(function (t) { return /_owners$/.test(t.name); }); if (!toks.length) return { ok: true, sent: 0 };
+  const r = UrlFetchApp.fetch(ASST_SERVER, { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ action: 'ownerHas', uid: uid }), muteHttpExceptions: true });
+  let on = false; try { on = JSON.parse(r.getContentText()).on === true; } catch (e) { on = false; }
+  if (!on) { c.remove(k); return { ok: true, sent: 0 }; }
+  let n = 0; toks.forEach(function (t) {
+    const s = req_('post', 'https://fcm.googleapis.com/v1/projects/' + PROJECT + '/messages:send', { message: { token: t.token, data: { type: 'asst_on' }, android: { priority: 'HIGH', ttl: '86400s' } } });
+    if (s.code === 200) n++; else console.log('asstOn → ' + s.code + ' ' + s.text.slice(0, 200));
+  });
+  return { ok: true, sent: n };
 }
 // اسم المحل في شيت المشتريات والمرتجعات ← الاسم اللي المساعد بيستعمله
 function asstWant_(names) {

@@ -152,6 +152,8 @@ class MainActivity : Activity() {
     private var stoppedAt = 0L
     override fun onStop() { super.onStop(); stoppedAt = System.currentTimeMillis() }
 
+    override fun onPause() { super.onPause(); Asst.changed = null }
+
     override fun onResume() {
         super.onResume()
         if (stoppedAt > 0 && System.currentTimeMillis() - maxOf(stoppedAt, AsstActivity.lastSeen) > 2 * 60_000) { unlocked = false; bioAsked = false }
@@ -162,7 +164,8 @@ class MainActivity : Activity() {
         // أرقام الصفحة الرئيسية: لو آخر تحديث أقدم من دقيقتين
         if (Account.mode(this) == "user" && System.currentTimeMillis() - (Home.cached(this)?.optLong("at") ?: 0) > 2 * 60_000) refreshHome(false)
         if (Account.mode(this) == "user" && page == "transfers" && System.currentTimeMillis() - (Transfers.cached(this)?.optLong("at") ?: 0) > 60_000) refreshTransfers(false)
-        if (Asst.stale(this)) bg({ Asst.check(this) }) { render() }
+        if (Asst.stale(this)) { val was = Asst.on(this); bg({ Asst.check(this) }) { if (Asst.on(this) != was) render() } }
+        Asst.changed = { runOnUiThread { if (page == "home" || page == "asst_guide") render() } }
         Updater.onResume(this)
     }
 
