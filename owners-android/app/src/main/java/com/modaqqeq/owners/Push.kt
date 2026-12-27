@@ -99,6 +99,7 @@ object Push {
         when (d["type"]) {
             "close_report" -> if (closeOn(c)) Popup.closeReport(c, d["title"].orEmpty().ifBlank { "📋 تقرير وردية" }, d["body"].orEmpty(), d["shiftId"].orEmpty(), d["shopId"].orEmpty())
             "expense" -> if (expenseOn(c)) Popup.expense(c, d["title"].orEmpty().ifBlank { "🧾 مصروف جديد" }, d["body"].orEmpty(), d["shiftId"].orEmpty(), d["shopId"].orEmpty())
+            "asst_on" -> Asst.activated(c)
             // باقي الأنواع (التحويلات وفواتير المشتريات) Owners بيعرضها بنفسه، فمنكرّرهاش هنا
         }
     }
