@@ -64,9 +64,26 @@ object Account {
         }
         prefs(c).edit().putString("mode", "user").putString("email", email).putString("refresh", j.optString("refreshToken"))
             .putString("idToken", j.optString("idToken")).putLong("idExp", System.currentTimeMillis() + 50 * 60_000).apply()
-        val err = sync(c)
+        var err = sync(c)
+        // الإيميل والباسورد صح بس السيرفر واقف (زي لما الحد اليومي بتاع جوجل يخلص): يدخل عادي، والمحافظ بتيجي لوحدها لما يرجع
+        if (err != null && syncDown) err = profile(c)
         if (err != null) signOut(c)
         return err
+    }
+
+    // اسمه ودوره من قاعدة البيانات على طول بدخوله هو (من غير السيرفر). null = تمام
+    private fun profile(c: Context): String? {
+        val t = prefs(c).getString("idToken", null) ?: return "ادخل بأكونتك تاني"
+        val id = uid(c) ?: return "ادخل بأكونتك تاني"
+        val r = try { Net.authed(Home.FS + "/users/" + id, t, null) } catch (e: Exception) { return "مفيش نت · جرّب تاني" }
+        if (r.first == 404) return NOT_OWNER
+        val f = (if (r.first == 200) runCatching { JSONObject(r.second).optJSONObject("fields") }.getOrNull() else null) ?: return "حصلت مشكلة · جرّب تاني"
+        val role = f.optJSONObject("role")?.optString("stringValue") ?: ""
+        if (f.optJSONObject("disabled")?.optBoolean("booleanValue") == true || role !in listOf("owner", "manager", "admin", "support")) return NOT_OWNER
+        prefs(c).edit().putString("name", f.optJSONObject("name")?.optString("stringValue") ?: "").putString("role", role).apply()
+        schedule(c)
+        InvoiceWatch.schedule(c)
+        return null
     }
 
     fun role(c: Context) = prefs(c).getString("role", "") ?: ""
@@ -102,7 +119,10 @@ object Account {
     }
 
     // ── bring the wallets from Modaqqeq ──
+    private const val NOT_OWNER = "الأكونت ده مش أونر ولا مدير فرع · التطبيق ده لصاحب المحل والمدير بس"
+    @Volatile private var syncDown = false   // آخر مرة السيرفر نفسه هو اللي ماردّش (مش رفض للأكونت)
     fun sync(c: Context): String? {
+        syncDown = false
         val p = prefs(c)
         val body = when (mode(c)) {
             "user" -> {
@@ -113,13 +133,13 @@ object Account {
                 else JSONObject().put("action", "shopkeys").put("shopId", p.getString("shopId", "")).put("token", p.getString("token", ""))
             else -> return null
         }
-        val j = try { JSONObject(Net.post(SERVER, body.toString())) } catch (e: Exception) { return "مفيش نت · هنحدّث لما النت يرجع" }
+        val j = try { JSONObject(Net.post(SERVER, body.toString())) } catch (e: Exception) { syncDown = true; return "مفيش نت · هنحدّث لما النت يرجع" }
         if (!j.optBoolean("ok")) {
             return when (j.optString("error")) {
-                "role" -> "الأكونت ده مش أونر ولا مدير فرع · التطبيق ده لصاحب المحل والمدير بس"
+                "role" -> NOT_OWNER
                 "unpaired" -> { signOut(c); "موبايل المحل اتفك ربطه · اربطه تاني" }
                 "login" -> "ادخل بأكونتك تاني"
-                else -> "مقدرناش نجيب المحافظ · جرّب تاني"
+                else -> { syncDown = true; "السيرفر مش بيرد دلوقتي · المحافظ هتيجي لوحدها لما يرجع" }
             }
         }
         val e = p.edit().putLong("syncAt", System.currentTimeMillis())

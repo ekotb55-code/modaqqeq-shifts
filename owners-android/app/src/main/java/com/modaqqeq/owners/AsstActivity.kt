@@ -217,7 +217,7 @@ class AsstActivity : Activity() {
         @JavascriptInterface fun save(name: String, mime: String, b64: String) { saveFile(name, mime, b64) }
         @JavascriptInterface fun print(html: String, title: String) { ui.post { printHtml(html, title) } }
         // الجلسة خلصت: تذكرة جديدة من غير ما يكتب باسورد
-        @JavascriptInterface fun again() { Thread { Asst.link(this@AsstActivity).first?.let { tell("ticket", it.substringAfter("#t=")) } }.start() }
+        @JavascriptInterface fun again() { Thread { val (url, err) = Asst.link(this@AsstActivity); if (url != null) tell("ticket", url.substringAfter("#t=")) else tell("ticketErr", err ?: "جرّب تاني") }.start() }
     }
 
     // ── المايك ──
