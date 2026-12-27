@@ -847,22 +847,34 @@ function purObj_(t, r) {
   };
 }
 // محلات صاحب الأكونت: اسم كل واحد في المشتريات ← المحل
-function purAccess_(idToken) {
+// بيانات المحل من فايربيز. اللي بيتقري بيتحفظ نص ساعة، واللي بياخد المحفوظ هو تشييك «الأصناف المحذوفة» بس (بيتكرر كل ربع ساعة)
+function shopDoc_(id, cached) {
+  const cache = CacheService.getScriptCache(), k = 'shopDoc_' + id;
+  const hit = cached ? cache.get(k) : null;
+  if (hit) return JSON.parse(hit);
+  const sr = req_('get', FS + '/shops/' + id);
+  if (sr.code !== 200) return null;
+  const s = fields_(sr.json), txt = JSON.stringify(s);
+  if (txt.length < 95000) cache.put(k, txt, 1800);
+  return s;
+}
+// الأكونت نفسه بيتقري من جديد كل مرة (علشان اللي يتوقف أو يتشال منه محل يقف على طول)
+function purAccess_(idToken, cachedShops) {
   const uid = uidOf_(idToken);
   if (!uid) return { error: 'login' };
   const ur = req_('get', FS + '/users/' + uid);
   const u = ur.code === 200 ? fields_(ur.json) : {};
   if (!u.role || u.disabled || ['owner', 'manager', 'admin', 'support'].indexOf(u.role) < 0) return { error: 'role' };
-  const map = {}, shops = [];
+  const map = {}, shops = [], docs = {};
   (u.shopIds || []).forEach(function (id) {
-    const sr = req_('get', FS + '/shops/' + id);
-    if (sr.code !== 200) return;
-    const s = fields_(sr.json);
+    const s = shopDoc_(id, cachedShops);
+    if (!s) return;
+    docs[id] = s;
     const key = normShop_(s.purchasesName || s.name);
     map[key] = { id: id, name: s.name || '' };
     shops.push({ id: id, name: s.name || '', key: key });
   });
-  return { uid: uid, role: u.role, all: !(u.shopIds || []).length && ['admin', 'support'].indexOf(u.role) >= 0, map: map, shops: shops };
+  return { uid: uid, role: u.role, all: !(u.shopIds || []).length && ['admin', 'support'].indexOf(u.role) >= 0, map: map, shops: shops, docs: docs, linked: u.posAccounts || {} };
 }
 function purchases_(d) {
   const a = purAccess_(d.idToken);
@@ -1126,17 +1138,10 @@ function posGet_(c, path) {
 function posText_(h) {
   return String(h).replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
 }
-function posAccess_(d) {
-  const a = purAccess_(d.idToken);
-  if (a.error) return a;
-  const ur = req_('get', FS + '/users/' + a.uid);
-  a.linked = (ur.code === 200 ? fields_(ur.json).posAccounts : null) || {};
-  return a;
-}
+function posAccess_(d, cachedShops) { return purAccess_(d.idToken, cachedShops); }
 function posShop_(a, shopId) {
   if (!a.shops.some(function (s) { return s.id === shopId; })) return null;
-  const sr = req_('get', FS + '/shops/' + shopId);
-  return sr.code === 200 ? fields_(sr.json) : null;
+  return a.docs[shopId] || null;
 }
 // محلاتك: مربوطة بالبدر ولا لأ، وحسابك فيها
 function posShops_(d) {
@@ -1164,6 +1169,7 @@ function posPick_(d) {
   if (name && !posConns_().some(function (c) { return c.name === name; })) return { ok: false, error: 'noconn' };
   const r = req_('patch', FS + '/shops/' + d.shopId + '?updateMask.fieldPaths=posName', { fields: { posName: { stringValue: name } } });
   if (r.code !== 200) return { ok: false, error: 'save' };
+  CacheService.getScriptCache().remove('shopDoc_' + d.shopId);
   // الحساب اللي كان مربوط كان في بدر تاني: نفكّه
   if (a.linked[d.shopId]) { d.clientId = ''; posLink_(d); }
   return { ok: true };
@@ -1326,12 +1332,14 @@ function aboCol_(d) {
 // قبل ما يقفلها: الوقت بالثانية، الكاشير، الصنف، الوحدة، الكمية، ورقم الفاتورة. Owners بيعرضه وبيبعت إشعار بالجديد
 // علشان صاحب المحل يراجع على الكاميرا. السيرفر بيدخل بدر المحل بأكونت «ربط برامج البيع» (قراية بس).
 const REM_PATH = 'tools/newreport/items/bill-removed-items';
+// الدخول هنا بيتجدد مع كل استعمال (posJarT)، فتشييك كل ربع ساعة مايدخلش من الأول كل مرة. باقي الصفحات ليها posJar لوحدها
 function posUrl_(c, url, form) {
-  const base = posBase_(c);
-  const ck = CacheService.getScriptCache().get('posJar:' + md5_(base + c.user));
+  const base = posBase_(c), cache = CacheService.getScriptCache(), id = md5_(base + c.user);
+  const ck = cache.get('posJarT:' + id) || cache.get('posJar:' + id);
   let jar = ck ? JSON.parse(ck) : posLogin_(c);
   let r = posFetch_(jar, url, form);
   if (/\/login(\.php)?(\?|$)/.test(r.url) || /id="loginform"/.test(r.text) || (form && !String(r.text).trim())) { jar = posLogin_(c); r = posFetch_(jar, url, form); }
+  cache.put('posJarT:' + id, JSON.stringify(jar), 3000);
   return r;
 }
 function remAttr_(tag, k) { const m = String(tag).match(new RegExp('\\s' + k + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i')); return m ? (m[1] != null ? m[1] : m[2] != null ? m[2] : m[3]) : null; }
@@ -1387,11 +1395,21 @@ function remRows_(h) {
   });
   return out;
 }
+// فورمة البحث بتتحفظ 6 ساعات، فالتشييك المتكرر بيطلب التقرير على طول. لو الرد مش مظبوط بنمسح المحفوظ ونعيد مرة من الأول
 function remShop_(c, from, to) {
+  const cache = CacheService.getScriptCache(), id = md5_(posBase_(c) + c.user), k = 'remForm_' + id;
+  const saved = JSON.parse(cache.get(k) || 'null');
+  if (saved) { const r = remRead_(c, from, to, saved); if (r.table && r.dateOk) return r; cache.remove(k); }
+  const r = remRead_(c, from, to, null);
+  if (!r.table) cache.remove('posJarT:' + id);
+  else if (r.dateOk && r.form) cache.put(k, JSON.stringify(r.form), 21600);
+  return r;
+}
+function remRead_(c, from, to, saved) {
   const base = posBase_(c), url0 = base + REM_PATH;
-  const first = posUrl_(c, url0);
+  const first = saved ? { url: saved.url } : posUrl_(c, url0);
   if (first.code === 404) throw new Error('noreport');
-  const f = remForm_(first.text);
+  const f = saved ? saved.f : remForm_(first.text);
   let pages = [];
   let dateOk = false, how = '';
   if (f && f.dates.length) {
@@ -1420,10 +1438,11 @@ function remShop_(c, from, to) {
     seen[k] = 1; rows.push(x);
   }); });
   rows.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
-  return { rows: rows, dateOk: dateOk, how: how, table: /اسم الصنف/.test(pages.join('')) };
+  const keep = f && f.method !== 'post' && f.dates.length === 2 && !f.fields.some(function (x) { return /token/i.test(x[0]); });
+  return { rows: rows, dateOk: dateOk, how: how, table: /اسم الصنف/.test(pages.join('')), form: keep ? { url: first.url, f: f } : null };
 }
 function posRemoved_(d) {
-  const a = posAccess_(d);
+  const a = posAccess_(d, !d.fresh);
   if (a.error) return { ok: false, error: a.error };
   const today = finDay_(Date.now());
   const ok = function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')); };
