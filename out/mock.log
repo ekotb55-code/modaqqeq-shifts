@@ -1,0 +1,64 @@
+POST /v1/accounts:signInWithPassword?key=AIzaSyCRCvSveuol7K9eQdDVTPEFundBVD8HtWs  
+POST /exec {"action":"mykeys","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y"} 
+GET /v1/projects/modaqqeq-shifts/databases/(default)/documents/users/own  
+POST /exec {"action":"purchases","days":2,"idToken":"x.eyJ1c2VyX2lkIjog 
+POST /exec {"action":"mykeys","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y"} 
+GET /v1/projects/modaqqeq-shifts/databases/(default)/documents/shops/s1  
+POST /exec {"auth":{"kind":"fb","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y 
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /exec {"action":"posRemoved","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9 
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /exec {"action":"purchases","days":2,"idToken":"x.eyJ1c2VyX2lkIjog 
+POST /exec {"auth":{"kind":"fb","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y 
+POST /exec {"action":"posShops","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y 
+POST /exec {"action":"aboCol","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y", 
+POST /exec {"action":"finPos","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y", 
+POST /exec {"action":"posRemoved","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9 
+POST /v1/accounts:signInWithPassword?key=AIzaSyCRCvSveuol7K9eQdDVTPEFundBVD8HtWs  
+POST /exec {"action":"mykeys","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y"} 
+GET /v1/projects/modaqqeq-shifts/databases/(default)/documents/users/own  
+POST /exec {"action":"mykeys","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y"} 
+POST /exec {"action":"purchases","days":2,"idToken":"x.eyJ1c2VyX2lkIjog 
+GET /v1/projects/modaqqeq-shifts/databases/(default)/documents/shops/s1  
+POST /exec {"auth":{"kind":"fb","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y 
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /exec {"action":"posRemoved","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9 
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /exec {"action":"purchases","days":2,"idToken":"x.eyJ1c2VyX2lkIjog 
+POST /exec {"auth":{"kind":"fb","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y 
+POST /exec {"action":"posShops","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y 
+POST /exec {"action":"aboCol","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y", 
+POST /exec {"action":"finPos","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y", 
+POST /exec {"action":"posRemoved","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9 
+POST /exec {"action":"ownerHas","uid":"own"} {'ok': True, 'on': False}
+POST /exec {"action":"ownerHas","uid":"own"} {'ok': True, 'on': False}
+GET /on  
+POST /exec {"action":"ownerHas","uid":"own"} {'ok': True, 'on': True}
+GET /off  
+POST /v1/accounts:signInWithPassword?key=AIzaSyCRCvSveuol7K9eQdDVTPEFundBVD8HtWs  
+POST /exec {"action":"mykeys","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y"} 
+GET /v1/projects/modaqqeq-shifts/databases/(default)/documents/users/own  
+POST /exec {"action":"purchases","days":2,"idToken":"x.eyJ1c2VyX2lkIjog 
+POST /exec {"action":"mykeys","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y"} 
+GET /v1/projects/modaqqeq-shifts/databases/(default)/documents/shops/s1  
+POST /exec {"auth":{"kind":"fb","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y 
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /exec {"action":"posRemoved","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9 
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /v1/projects/modaqqeq-shifts/databases/(default)/documents:runQuery  
+POST /exec {"action":"purchases","days":2,"idToken":"x.eyJ1c2VyX2lkIjog 
+POST /exec {"auth":{"kind":"fb","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y 
+POST /exec {"action":"posShops","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y 
+POST /exec {"action":"aboCol","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y", 
+POST /exec {"action":"finPos","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9.y", 
+POST /exec {"action":"posRemoved","idToken":"x.eyJ1c2VyX2lkIjogIm93biJ9 
+GET /on  
+POST /exec {"action":"ownerHas","uid":"own"} {'ok': True, 'on': True}

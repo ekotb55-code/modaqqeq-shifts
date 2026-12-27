@@ -1,0 +1,3 @@
+                android.title=String (👓 فهيم أفندي اتفعّل عندك)
+                android.title=String (Serial console enabled)
+                android.title=String (Configure AT Translated Set 2 keyboard)
