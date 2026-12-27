@@ -2009,8 +2009,8 @@ function asstDays_(from, to) {
   return l;
 }
 // محلات أبو سمرة في الورديات: مطابقة بالاسم كامل بس (من غير تخمين) علشان محل عميل تاني ما يدخلش
-function asstAll_() {
-  const c = CacheService.getScriptCache(); let all = JSON.parse(c.get('asstShops2') || 'null');
+function asstAll_(fresh) {
+  const c = CacheService.getScriptCache(); let all = fresh ? null : JSON.parse(c.get('asstShops2') || 'null');
   if (!all) {
     const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'shops' }], select: { fields: ['name', 'purchasesName', 'posName'].map(function (f) { return { fieldPath: f }; }) }, limit: 500 } });
     if (q.code !== 200) throw new Error('الورديات مش بترد دلوقتي');
@@ -2032,7 +2032,9 @@ function asstOut_(o) { return { uid: o.uid, name: o.name, role: o.role, shops: o
 function asstOwners_() {
   const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'users' }], select: { fields: ['name', 'role', 'disabled', 'shopIds'].map(function (f) { return { fieldPath: f }; }) }, where: { fieldFilter: { field: { fieldPath: 'role' }, op: 'IN', value: strArr_(['owner', 'manager']) } }, limit: 1000 } });
   if (q.code !== 200) throw new Error('الورديات مش بترد دلوقتي');
-  const all = asstAll_();
+  // محل لسه متضاف ومش في النسخة المحفوظة (نص ساعة): نقرا المحلات من جديد، علشان مديره يظهر على طول
+  let all = asstAll_(); const has = {}; all.forEach(function (s) { has[s.id] = 1; });
+  if ((q.json || []).some(function (x) { return x.document && (fields_(x.document).shopIds || []).some(function (id) { return !has[id]; }); })) all = asstAll_(true);
   return { owners: (q.json || []).filter(function (x) { return x.document; }).map(function (x) { const u = fields_(x.document); return u.disabled ? null : asstOut_({ uid: x.document.name.split('/').pop(), name: u.name || '', role: u.role, shops: asstLabel_(all.filter(function (s) { return (u.shopIds || []).indexOf(s.id) >= 0; })) }); }).filter(function (o) { return o && o.shops.length; }) };
 }
 // اسم المحل في شيت المشتريات والمرتجعات ← الاسم اللي المساعد بيستعمله
