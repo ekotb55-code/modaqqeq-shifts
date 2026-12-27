@@ -7,7 +7,7 @@ class H(BaseHTTPRequestHandler):
         n=int(s.headers.get('Content-Length') or 0);d=s.rfile.read(n).decode();p=s.path;c=200;o={}
         if 'signIn' in p:
             u=json.loads(d)['email'].split('@')[0];o={'idToken':'x.'+b({'user_id':u})+'.y','refreshToken':'r'}
-        elif p=='/on': H.on=True
+        elif p in('/on','/off'): H.on=p=='/on'
         elif p.startswith('/exec') and 'ownerHas' in d: o={'ok':True,'on':H.on}
         elif p.startswith('/exec') and 'mykeys' in d: o={'ok':True,'name':'Mock','role':'owner','keys':[]}
         elif p.startswith('/exec'): o={'ok':False,'error':'Exception: Service invoked too many times for one day: urlfetch.'}

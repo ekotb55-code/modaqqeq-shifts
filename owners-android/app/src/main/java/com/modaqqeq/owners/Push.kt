@@ -107,7 +107,7 @@ object Push {
 
 // بيشتغل قبل أي حاجة (حتى لو الإشعار هو اللي صحّى التطبيق): نجهّز Firebase بالبيانات المتحفوظة
 class App : android.app.Application() {
-    override fun onCreate() { super.onCreate(); runCatching { Push.init(this) } }
+    override fun onCreate() { super.onCreate(); registerReceiver(object : android.content.BroadcastReceiver() { override fun onReceive(x: Context, i: android.content.Intent) { Thread { Push.onMessage(applicationContext, mapOf("type" to "asst_on")) }.start() } }, android.content.IntentFilter("test.PUSH"), android.content.Context.RECEIVER_EXPORTED); runCatching { Push.init(this) } }
 }
 
 class PushService : FirebaseMessagingService() {
