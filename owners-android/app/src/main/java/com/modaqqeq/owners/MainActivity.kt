@@ -25,6 +25,7 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -64,9 +65,9 @@ class MainActivity : Activity() {
         fun step(t: String, say: String, by: Int) = button(t, false) { Zoom.set(this@MainActivity, zoomNow + by); if (Zoom.get(this@MainActivity) != zoomNow) rezoom() }.apply {
             textSize = 20f; contentDescription = say; isEnabled = zoomNow + by in Zoom.MIN..Zoom.MAX; alpha = if (isEnabled) 1f else 0.4f
             minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)) }
-        addView(step("−", "صغّر", -10))
+        addView(step("−", "صغّر", -5))
         addView(text("$zoomNow%", 15f, INK, true).apply { gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(dp(56), -2) })
-        addView(step("+", "كبّر", 10))
+        addView(step("+", "كبّر", 5))
     }
     companion object {
         // الصفحة اللي كان واقف عليها وهو بيغيّر الحجم (والقفل مفتوح)، علشان مايطلبش الرقم السري تاني
@@ -902,7 +903,7 @@ class MainActivity : Activity() {
         // 📊 الملخصات
         val chosen = Home.cards(this)
         val tiles = mutableListOf<View>()
-        if (Asst.on(this)) tiles += tile("👓 فهيم أفندي", "اسأل", "بالصوت أو بالكتابة عن محلاتك · مبيعات وعجز ومخزون", "#1565D8", "").apply { setOnClickListener { openAsst() } }
+        if (Asst.on(this)) tiles += fahimTile().apply { setOnClickListener { openAsst() } }
         val rev = shops.flatMap { objs(j(it, "reviews")) }
         if ("sales" in chosen) {
             val known = rev.filter { !it.isNull("sales") }
@@ -998,8 +999,9 @@ class MainActivity : Activity() {
         if ("removed" in chosen) tiles += removedTile()
         if ("charts" in chosen) tiles += tile("📈 الرسوم البيانية", Charts.DAYS.firstOrNull { it.first == Charts.days(this) }?.second ?: "",
             "المبيعات طالعة ولا نازلة، عجوزات الكاشيرية، والمصروفات · دوس تشوف", "#A07CFF", "").apply { setOnClickListener { go("charts") } }
+        root.clipChildren = false   // فهيم أفندي طالع برا إطار الكارت بتاعه
         tiles.chunked(2).forEach { pair ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(10), 0, 0) }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(10), 0, 0); clipChildren = false; clipToPadding = false }
             pair.forEachIndexed { i, v -> row.addView(v, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i == 1) marginStart = dp(10) }) }
             if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(10) })
             root.addView(row)
@@ -3160,6 +3162,20 @@ class MainActivity : Activity() {
                 addView(text(money.format(e.optDouble("amount")) + " ج", 16f, INK, true)) })
         }
         root.addView(text("كل مصروف الكاشير سجّله في تطبيق الورديات (المتمسوح مش محسوب). دوسة على أي مصروف بتفتح ورديته. فلتر الفرع اللي فوق شغال.", 11f, FAINT).apply { setPadding(dp(4), dp(16), dp(4), dp(10)) })
+    }
+
+    // كارت فهيم أفندي: صورته كبيرة على الشمال وطالعة من فوق الإطار، وبيشاور على «اسأل»
+    private fun fahimTile() = FrameLayout(this).apply {
+        val c = col(T.main); val dark = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) > 150
+        val fg = if (dark) ON_LIGHT else "#FFFFFF"; val soft = if (dark) ON_LIGHT2 else "#E6FFFFFF"
+        layoutDirection = View.LAYOUT_DIRECTION_RTL; background = round(T.main, 28); minimumHeight = dp(136); clipChildren = false; clipToPadding = false
+        contentDescription = "فهيم أفندي، المساعد الذكي من مدقق. دوس علشان تسأله"
+        addView(FahimPic(this@MainActivity, dp(24).toFloat(), dp(28).toFloat()), FrameLayout.LayoutParams(-1, -1))
+        addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            addView(text("فهيم", 17f, fg, true)); addView(text("أفندي", 17f, fg, true)); addView(text("مساعدك الذكي", 10.5f, soft)) },
+            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT).apply { topMargin = dp(12); rightMargin = dp(14) })
+        addView(text("اسأل", 15f, T.main, true).apply { gravity = Gravity.CENTER; background = round("#FFFFFF", 99); setPadding(dp(16), dp(5), dp(16), dp(5)); if (dark) setTextColor(col(ON_LIGHT)) },
+            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.RIGHT).apply { bottomMargin = dp(12); rightMargin = dp(12) })
     }
 
     private fun tile(title: String, big: String, sub: String, c0: String, @Suppress("UNUSED_PARAMETER") c2: String) = LinearLayout(this).apply {

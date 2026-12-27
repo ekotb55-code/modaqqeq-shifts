@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 
 // التكبير والتصغير: رقم واحد للتطبيق كله ولمساعد مدقق، متحفوظ على الموبايل ده.
 object Zoom {
-    const val MIN = 80
+    const val MIN = 55
     const val MAX = 140
     private fun prefs(c: Context) = c.getSharedPreferences("zoom", Context.MODE_PRIVATE)
     fun get(c: Context) = prefs(c).getInt("pct", 100).coerceIn(MIN, MAX)
