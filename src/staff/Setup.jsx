@@ -508,7 +508,7 @@ function ShopEditor({ shop, shops = [], profile }) {
         <div className="spread" style={{ gap: 12, flexWrap: 'wrap' }}>
           <span className="stack" style={{ gap: 2, flex: '1 1 240px' }}>
             <h2 className="h2">💻 الاستلام والتسليم من الموبايل</h2>
-            <span className="tiny muted" style={{ lineHeight: 1.7 }}>مقفول: الكاشير يستلم ويسلّم من كمبيوتر المحل بس، والموبايل للصور والعمليات. اسمح بيه بس لو الفرع مفيهوش كمبيوتر أو الكمبيوتر عطلان.</span>
+            <span className="tiny muted" style={{ lineHeight: 1.7 }}>مقفول: الكاشير يستلم ويسلّم من كمبيوتر المحل بس، والموبايل للصور والعمليات. اسمح بيه مؤقتًا بس لو كمبيوتر الفرع عطلان، واقفله تاني لما يتصلّح.</span>
           </span>
           <div className="chips">
             <button type="button" className={'chip' + (f.phoneShift ? ' on' : '')} aria-pressed={f.phoneShift} onClick={() => set('phoneShift', true)}>مسموح</button>
