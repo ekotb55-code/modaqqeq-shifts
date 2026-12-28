@@ -34,7 +34,7 @@ export function AttentionBar({ list, onOpen, currentId }) {
             <span className="ic"><Icon d={reopened ? 'undo' : shortage ? 'warn' : 'send'} size={20} /></span>
             <span className="stack" style={{ gap: 0, flexGrow: 1, textAlign: 'right' }}>
               <strong>{reopened ? `المحاسب فتحلك وردية ${dateStr(s.openedAt || s.openedAtLocal)} تعدّلها` : shortage ? `في عجز في وردية ${dateStr(s.openedAt || s.openedAtLocal)} · راجع مصروفاتك وتسليمك` : `رسالة من المحاسب · وردية ${dateStr(s.openedAt || s.openedAtLocal)}`}</strong>
-              <span className="small" style={{ opacity: 0.92 }}>{reopened ? (s.reopenNote || 'ضيف أو امسح العمليات اللي محتاجة تتظبط') : shortage ? 'ابعت للمحاسب اللي نسيته، أو أقرّ بالعجز علشان يظهرلك الرقم' : s.lastMsg?.text || ''}</span>
+              <span className="small" style={{ opacity: 0.92 }}>{reopened ? (s.reopenNote || 'ضيف أو امسح العمليات اللي محتاجة تتظبط') : shortage ? 'ابعت للمحاسب اللي نسيته، أو أقرّ بالعجز والرقم يظهرلك بعد 24 ساعة' : s.lastMsg?.text || ''}</span>
             </span>
             <span className="chip sm" style={{ background: '#fff', color: '#1B1B2F' }}>افتح</span>
           </button>

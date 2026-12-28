@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from '../fs.js';
+import { collection, deleteField, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from '../fs.js';
 import { db } from '../firebase';
 import { Icon, Img, Modal, PhotoView, useToast } from '../ui.jsx';
 import ShiftChat from '../ShiftChat.jsx';
@@ -9,6 +9,7 @@ import { photoSrc, pushEvent } from '../cloud.js';
 import { ENTRY_TYPES, SRC_LABEL, WALLETS, machineKey } from '../lib';
 import { entryTitle } from './Dash.jsx';
 import { ShareShiftButton } from '../shareShift.jsx';
+import { leftText, shortageHidden, shortageWaiting, useShortageClock, waitLeft } from '../shortageWait.js';
 
 // Everything the cashier recorded in this shift, expenses first, with totals and photos — to find a forgotten one.
 function ShiftOpsList({ shift }) {
@@ -159,7 +160,7 @@ async function shareShift(shift, toast) {
   L.push(`📋 وردية${shift.no ? ` رقم ${shift.no}` : ''} ${dateStr(shift.openedAt || shift.openedAtLocal)}${shopName ? ` · ${shopName}` : ''}${shift.registerName && shift.register !== 'main' ? ` · ${shift.registerName}` : ''}`);
   L.push(`الكاشير: ${shift.cashierName || ''} · ${timeStr(shift.openedAt || shift.openedAtLocal)} ← ${shift.submittedAt ? timeStr(shift.submittedAt) : '—'}`);
   const st = statusOf(shift);
-  L.push(`الحالة: ${st.label}${shift.status === 'closed' && typeof shift.diff === 'number' ? ` · النتيجة: ${cashierDiffText(shift.diff)}` : ''}`);
+  L.push(`الحالة: ${st.label}${shift.status === 'closed' && typeof shift.diff === 'number' && !shortageHidden(shift) ? ` · النتيجة: ${cashierDiffText(shift.diff)}` : ''}`);
   L.push('', '💵 الفلوس والخزن (استلمت ← سلّمت)');
   rows.forEach((x) => L.push(`• ${x.label}: ${c(x.a)} ← ${h ? c(x.b) : 'لسه'}${x.note ? ` (${x.note})` : ''}`));
   if (mrows.length) { L.push('', '🏧 المكن (استلمت ← سلّمت)'); mrows.forEach((x) => L.push(`• ${x.label}: ${c(x.a)} ← ${h ? c(x.b) : 'لسه'}`)); }
@@ -201,9 +202,10 @@ const BASE = {
 export function statusOf(s) {
   const diff = typeof s.diff === 'number' ? s.diff : null;
   if (s.status === 'closed' && diff !== null && diff < 0 && s.shortageState === 'review') {
-    return { key: 'shortage', label: 'عجز · محتاج ردّك', cls: 'bad', text: 'في عجز في ورديتك. راجع مصروفاتك وتسليمك: لو نسيت تسجّل مصروف أو في غلطة في الاستلام ابعتها للمحاسب، ولو مفيش عندك سبب أقرّ بالعجز وهيظهرلك الرقم.' };
+    return { key: 'shortage', label: 'عجز · محتاج ردّك', cls: 'bad', text: 'في عجز في ورديتك. راجع مصروفاتك وتسليمك: لو نسيت تسجّل مصروف أو في غلطة في الاستلام ابعتها للمحاسب، ولو مفيش عندك سبب أقرّ بالعجز والرقم هيظهرلك بعد 24 ساعة.' };
   }
   if (s.status === 'disputed') return { key: 'disputed', label: 'طلبك عند المحاسب', cls: 'info', text: 'طلبك وصل للمحاسب وهيراجعه، وهيوصلك الرد هنا.' };
+  if (shortageWaiting(s)) return { key: 'ackwait', label: '⏳ أقررت · النتيجة بعد 24 ساعة', cls: 'warn', text: 'أقررت بالعجز. الرقم هيظهرلك لما العداد يخلص. لو افتكرت مصروف أو غلطة قبلها، ابعتها للمحاسب من هنا.' };
   if (s.status === 'closed' && s.shortageState === 'acked') return { key: 'acked', label: 'اتقفلت · أقررت بالعجز', cls: 'ok', text: 'أقررت بالعجز، ونتيجة الوردية اتسجّلت في سجلك.' };
   const b = BASE[s.status] || BASE.submitted;
   return { key: BASE[s.status] ? s.status : 'submitted', ...b };
@@ -213,7 +215,10 @@ const REQ_STATE = { pending: { label: 'مستني المحاسب', cls: 'warn' }
 
 export default function Follow({ shift, shop, profile, onNew, onEdit, newLabel = 'ابدأ استلام جديد', canStartNew = true }) {
   const toast = useToast();
+  useShortageClock(shift.status === 'closed' && shift.shortageState === 'acked' && typeof shift.shortageAckAt !== 'string');
   const info = statusOf(shift);
+  const waiting = info.key === 'ackwait';
+  const left = waiting ? waitLeft(shift) : null;
   const raw = shift.status;
   const diff = typeof shift.diff === 'number' ? shift.diff : null;
   const closed = raw === 'closed';
@@ -293,7 +298,7 @@ export default function Follow({ shift, shop, profile, onNew, onEdit, newLabel =
       }
 
       await updateDoc(doc(db, 'shifts', shift.id), {
-        status: 'disputed', shortageState: 'disputed', cashierRequests: newRequests,
+        status: 'disputed', shortageState: 'disputed', shortageAck: deleteField(), shortageAckAt: deleteField(), cashierRequests: newRequests,
         staffUnread: true, cashierAttention: false,
         lastMsg: { text: msgText, side: 'cashier', byName: profile.name, at },
       });
@@ -306,18 +311,18 @@ export default function Follow({ shift, shop, profile, onNew, onEdit, newLabel =
   };
 
   const acknowledge = async () => {
-    if (!window.confirm('هتقر إن عليك عجز في الوردية دي، والنتيجة هتظهرلك وتتسجل في سجلك. متأكد؟')) return;
+    if (!window.confirm('هتقر إن عليك عجز في الوردية دي. الرقم هيظهرلك بعد 24 ساعة. متأكد؟')) return;
     setBusy(true);
     try {
       await updateDoc(doc(db, 'shifts', shift.id), {
-        shortageState: 'acked', shortageAck: true, shortageAckAt: new Date().toISOString(),
+        shortageState: 'acked', shortageAck: true, shortageAckAt: serverTimestamp(),
         cashierAttention: false, staffUnread: true,
         lastMsg: { text: 'الكاشير أقرّ بالعجز', side: 'cashier', byName: profile.name, at: new Date().toISOString() },
       });
       try { await updateDoc(doc(db, 'ledger', shift.id), { acknowledged: true, acknowledgedAt: serverTimestamp() }); } catch (e) { console.warn('ledger ack', e.code); }
       logAct('shortage_ack', 'أقرّ بالعجز في الوردية', { shopId: shift.shopId, shiftId: shift.id });
       pushEvent({ type: 'ack', shopId: shift.shopId, shiftId: shift.id, to: 'staff', title: `${profile.name} أقرّ بالعجز`, body: 'في الوردية اللي اتقفلت' });
-      toast('اتسجّل إقرارك');
+      toast('اتسجّل إقرارك · الرقم هيظهرلك بعد 24 ساعة');
     } catch (e) { console.error(e); toast('مش قادرين نسجّل، اتأكد من النت', 'err'); }
     setBusy(false);
   };
@@ -355,7 +360,21 @@ export default function Follow({ shift, shop, profile, onNew, onEdit, newLabel =
 
         <span style={{ lineHeight: 1.8 }}>{info.text}{raw === 'reopened' && shift.reopenNote ? <b> · {shift.reopenNote}</b> : null}</span>
 
-        {closed && resultStyle && !needsReply && (
+        {waiting && (
+          <div className="stack" style={{ gap: 10, background: '#FFE3A3', borderRadius: 18, padding: 16, textAlign: 'center' }}>
+            <span className="small" style={{ fontWeight: 700 }}>العجز هيظهرلك بعد</span>
+            {left !== null
+              ? <span role="timer" dir="ltr" style={{ fontSize: 40, fontWeight: 800, fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>{leftText(left)}</span>
+              : <span style={{ fontWeight: 700 }}>بنظبط الوقت… لازم يكون فيه نت</span>}
+            <span className="tiny muted">العداد ماشي حتى لو قفلت التطبيق. هيوصلك إشعار لما النتيجة تظهر.</span>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button type="button" className="btn soft sm" onClick={() => { setForm('expense'); setExpenseList([]); setAmount(''); setNote(''); }}><Icon d="plus" size={16} />افتكرت مصروف نسيته</button>
+              <button type="button" className="btn soft sm" onClick={() => { setForm('receive'); setNote(''); }}><Icon d="undo" size={16} />اطلب تعديل في الاستلام</button>
+            </div>
+          </div>
+        )}
+
+        {closed && resultStyle && !needsReply && !shortageHidden(shift) && (
           <div style={{ ...resultStyle, borderRadius: 18, padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <span className="small" style={{ fontWeight: 600 }}>نتيجة الوردية</span>
             <span style={{ fontSize: 26, fontWeight: 800 }}>{cashierDiffText(diff)}</span>
@@ -411,7 +430,7 @@ export default function Follow({ shift, shop, profile, onNew, onEdit, newLabel =
       <section className="card" style={{ gap: 10 }} data-tour="follow-ops">
         <div className="spread" style={{ gap: 10, flexWrap: 'wrap' }}>
           <h2 className="h2" style={{ flex: '1 1 200px' }}>📋 تفاصيل الوردية <span className="tiny muted" style={{ fontWeight: 500 }}>· استلمت إيه وسلّمت إيه وكل اللي سجّلته</span></h2>
-          <ShareShiftButton shift={shift} shop={shop} profile={profile} label="شارك" className="btn sm soft"
+          <ShareShiftButton shift={shortageHidden(shift) || diff > 0 ? { ...shift, diff: null } : shift} shop={shop} profile={profile} label="شارك" className="btn sm soft"
             extra={<button type="button" className="link" style={{ alignSelf: 'center' }} onClick={() => shareShift(shift, toast)}>أو ابعتها كلام (نص) بس</button>} />
         </div>
         <ShiftCounts shift={shift} />

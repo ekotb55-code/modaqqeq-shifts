@@ -63,9 +63,31 @@ function tick() {
   try {
     // الأول: مابيصرفش من حد الطلبات، فبيشتغل حتى لو الحد خلصان (الإشعارات ساعتها بتقف بخطأ)
     try { sharePhotosOnce_(); } catch (e) { console.log('sharePhotos: ' + e); }
+    try { if (now.getMinutes() % 10 === 0) shortageReveal_(now); } catch (e) { console.log('shortageReveal: ' + e); }
     sendNotifications_();
     movePhotos_(now.getTime() + 25000);
   } finally { lock.releaseLock(); }
+}
+
+// الكاشير أقرّ بالعجز وعدّى 24 ساعة: إشعار إن النتيجة ظهرت (من غير الرقم). كل 10 دقايق.
+function shortageReveal_(now) {
+  const props = PropertiesService.getScriptProperties();
+  const DAY = 24 * 3600 * 1000;
+  const to = now.getTime() - DAY;
+  const from = Math.max(Number(props.getProperty('ACK_LAST') || to - 600000), to - DAY); // لو السكريبت وقف شوية بيعوّض لحد يوم
+  const f = function (op, ms) { return { fieldFilter: { field: { fieldPath: 'shortageAckAt' }, op: op, value: { timestampValue: new Date(ms).toISOString() } } }; };
+  const r = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'shifts' }],
+    where: { compositeFilter: { op: 'AND', filters: [f('GREATER_THAN', from), f('LESS_THAN_OR_EQUAL', to)] } } } });
+  if (r.code !== 200) throw new Error(r.code + ' ' + r.text.slice(0, 200));
+  (r.json || []).forEach(function (x) {
+    if (!x.document) return;
+    const s = fields_(x.document);
+    if (s.status !== 'closed' || s.shortageState !== 'acked' || !s.cashierUid) return;
+    const sv = function (v) { return { stringValue: String(v || '') }; };
+    req_('post', FS + '/outbox', { fields: { type: sv('close'), to: sv('cashier'), toUid: sv(s.cashierUid), shopId: sv(s.shopId), shiftId: sv(x.document.name.split('/').pop()),
+      title: sv('نتيجة ورديتك ظهرت'), body: sv('عدّى 24 ساعة على إقرارك بالعجز · افتح التطبيق وشوف النتيجة، ولو عندك سؤال كلّم المحاسب'), byUid: sv('server'), atMs: { integerValue: String(now.getTime()) } } });
+  });
+  props.setProperty('ACK_LAST', String(to));
 }
 
 // ───────── الإشعارات ─────────

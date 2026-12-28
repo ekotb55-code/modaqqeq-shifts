@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { leftText, shortageHidden, shortageWaiting, useShortageClock, waitLeft } from '../shortageWait.js';
 import { collection, onSnapshot, query, where } from '../fs.js';
 import { db } from '../firebase';
 import { dateStr, cashierDiffText, durationStr, fmt, num, timeStr, todayKey } from '../lib';
@@ -46,13 +47,17 @@ export default function History({ profile, onBack, onOpen }) {
     .filter((l) => l.kind === 'shortage')
     .sort((x, y) => String(y.day || '').localeCompare(String(x.day || ''))), [ledger]);
   // A shortage stays hidden until the cashier answers it (acknowledges or sends a request).
-  const seen = (l) => !l.ackRequired || l.acknowledged;
+  // وبعد الإقرار بيستنى 24 ساعة كمان.
+  const shiftOf = (l) => (shifts || []).find((s) => s.id === (l.shiftId || l.id));
+  const seen = (l) => shifts !== null && (!l.ackRequired || l.acknowledged) && !shortageHidden(shiftOf(l));
+  const inWait = (l) => shortageWaiting(shiftOf(l));
+  useShortageClock((shifts || []).some((s) => s.shortageState === 'acked' && s.shortageAckAt && typeof s.shortageAckAt !== 'string'));
   const totalShort = shortages.filter(seen).reduce((a, l) => a + num(l.amount), 0);
   const waitingShort = shortages.filter((l) => seen(l) && !l.confirmed).reduce((a, l) => a + num(l.amount), 0);
-  const needReply = shortages.filter((l) => !seen(l)).length;
+  const needReply = shifts === null ? 0 : shortages.filter((l) => !seen(l) && !inWait(l) && shiftOf(l)?.shortageState !== 'disputed').length;
 
   const resultBadge = (s) => {
-    if (s.status !== 'closed' || typeof s.diff !== 'number' || statusOf(s).key === 'shortage') return null;
+    if (s.status !== 'closed' || typeof s.diff !== 'number' || shortageHidden(s)) return null;
     const st = s.diff < 0 ? { background: 'var(--red-soft)', color: '#9B1C1C' } : s.diff > 0 ? { background: 'var(--lime-soft)', color: 'var(--lime-ink)' } : { background: 'var(--blue-soft)', color: '#144F86' };
     return <span style={{ ...st, borderRadius: 999, padding: '3px 12px', fontSize: 13, fontWeight: 700 }}>{cashierDiffText(s.diff)}</span>;
   };
@@ -124,7 +129,7 @@ export default function History({ profile, onBack, onOpen }) {
                   <span className="tiny muted">سجّله المحاسب {l.by || ''}</span>
                 </span>
                 {seen(l) && <strong style={{ fontSize: 17 }}>{fmt(l.amount)} ج</strong>}
-                {!seen(l) ? <span className="badge bad">محتاج ردّك</span> : (
+                {inWait(l) ? <span className="badge warn">⏳ {waitLeft(shiftOf(l)) === null ? 'مستني 24 ساعة' : <>يظهر بعد <bdi>{leftText(waitLeft(shiftOf(l)))}</bdi></>}</span> : shiftOf(l)?.shortageState === 'disputed' ? <span className="badge info">طلبك عند المحاسب</span> : !seen(l) ? <span className="badge bad">محتاج ردّك</span> : (
                   <>
                     {l.acknowledged && <span className="badge info">أقررت</span>}
                     <span className={'badge ' + (l.confirmed ? 'ok' : 'warn')}>{l.confirmed ? 'اتخصم' : 'لسه ما اتخصمش'}</span>

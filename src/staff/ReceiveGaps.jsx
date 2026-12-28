@@ -109,7 +109,7 @@ async function approveGap(g, profile, shop) {
   logAct('receive_gap', `وافق على فرق استلام ${g.toCashier} من ${g.fromCashier}: ${what}${result !== null ? ` · وردية ${g.fromCashier} بقت ${diffText(result)}` : ''}`, { shopId: g.shopId, shiftId: g.fromShiftId });
   if (shift.cashierUid) {
     pushEvent({ type: 'close', shopId: g.shopId, shiftId: shift.id, to: 'cashier', toUid: shift.cashierUid, title: 'اتعدّل تسليم ورديتك',
-      body: `${g.toCashier} عدّ ${what}${result !== null ? ` · ورديتك بقت ${diffText(result)}` : ''}` });
+      body: `فيه فرق في استلام ${g.toCashier} منك، والمحاسب وافق عليه وحسب ورديتك من جديد` });
   }
   return result;
 }
