@@ -9,6 +9,7 @@ import { Icon, useToast, WalletField, WALLET_LOOK, ZoomImage, clearDraft, useDra
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
 import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, machineKey, num, openKey, regName, timeStr, todayKey } from '../lib';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
+import CameraNotice from './CameraNotice.jsx';
 import { logAct } from '../activity.js';
 import { receiveGapItems } from '../staff/ReceiveGaps.jsx';
 import { buildEditGap, gapCash, topupsOf } from '../receiveGap.js';
@@ -387,6 +388,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
 
   return (
     <div className="wrap">
+      <CameraNotice what="receive" id={`r:${shop.id}:${reg}:${profile.id}:${last?.shiftId || todayKey()}`} shopId={shop.id} shiftId={editShift?.id || null} ask={!editShift} />
       <div className="stack" style={{ gap: 4 }}>
         <div className="spread"><h1 className="title">{editShift ? 'تعديل الاستلام' : 'استلم الوردية'}{isSub ? ` · ${regName(shop, reg)}` : ''}</h1>{onCancel && <button type="button" className="btn soft sm" onClick={onCancel}>{editShift ? 'رجوع للعمليات' : 'اختار درج تاني'}</button>}</div>
         <span className="sub">

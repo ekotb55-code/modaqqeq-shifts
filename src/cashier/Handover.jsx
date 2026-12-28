@@ -8,6 +8,7 @@ import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '..
 import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, computeShift, durationStr, emptyBills, fmt, lastKey, num, openKey, timeStr } from '../lib';
 import { newTransfer } from './Transfers.jsx';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
+import CameraNotice from './CameraNotice.jsx';
 import { logAct } from '../activity.js';
 import { takePhoto } from '../phoneShot.jsx';
 import { setPhoto as addPhotoDoc } from '../cloud.js';
@@ -231,6 +232,7 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
 
   return (
     <div className="wrap">
+      <CameraNotice what="handover" id={`h:${shift.id}`} shopId={shop.id} shiftId={shift.id} />
       <div className="spread" style={{ alignItems: 'flex-end' }}>
         <div className="stack" style={{ gap: 4 }}>
           <h1 className="title">سلّم الوردية</h1>

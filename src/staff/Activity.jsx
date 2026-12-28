@@ -35,6 +35,7 @@ const LOOK = {
   chat: { icon: 'send', bg: '#4CC3FF' },
   receive: { icon: 'down', bg: '#22B07D' },
   receive_edit: { icon: 'gear', bg: '#FFB020' },
+  camera_ok: { icon: 'cam', bg: '#B3261E' },
   handover: { icon: 'up', bg: '#1565D8' },
   entry: { icon: 'plus', bg: '#FFB020' },
   delete: { icon: 'trash', bg: '#E5484D' },
