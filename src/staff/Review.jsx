@@ -13,7 +13,7 @@ import Statements from './Statements.jsx';
 import ForceClose from './ForceClose.jsx';
 import ShiftChat from '../ShiftChat.jsx';
 import { DeletedList, entryTitle } from '../cashier/Dash.jsx';
-import { ReceiveGapsCard } from './ReceiveGaps.jsx';
+import { GapStrip, ReceiveGapsCard, useNextShift, useShiftGap } from './ReceiveGaps.jsx';
 import { logAct } from '../activity.js';
 import { openViewer } from '../viewer.jsx';
 import { photoSrc, pushEvent } from '../cloud.js';
@@ -180,6 +180,11 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
   const rcv = shift.receive || {};
   const hnd = shift.handover || {};
   const status = shift.status;
+  // فرق الاستلام: اللي الكاشير ده استلم بيه، واللي بعده استلم منه بيه
+  const seesGaps = !shareMode && ['admin', 'support', 'accountant', 'reviewer'].includes(profile?.role);
+  const inGap = useShiftGap(shift, shop, seesGaps);
+  const nextShift = useNextShift(shift, seesGaps);
+  const outGap = useShiftGap(nextShift, shop, seesGaps);
   const reviewing = status === 'reviewing';
   useTour(reviewing ? 's-reviewing' : 's-detail', reviewing ? STAFF_REVIEWING : STAFF_DETAIL, { uid: profile?.id, prio: reviewing ? 3 : 2, enabled: !!canReview });
   const closed = status === 'closed';
@@ -274,6 +279,7 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
   const expectAbs = sum.diff === null ? null : Math.round(Math.abs(sum.diff) * 100) / 100;
   const typedOk = expectAbs !== null && typedDiff.trim() !== '' && Math.round(num(typedDiff) * 100) / 100 === expectAbs;
   const blockers = [
+    outGap?.status === 'pending' && `${outGap.toCashier} استلم من ${shift.cashierName} بأرقام مختلفة · اعتمد الفرق أو ارفضه الأول`,
     leftMoves + leftEntries > 0 && `فاضل ${leftMoves + leftEntries} حركة ما اتعلّمش عليها`,
     unchecked > 0 && `فاضل ${unchecked} صورة ما اتراجعتش`,
     sum.diff !== null && !typedOk && (typedDiff.trim() === '' ? `اكتب ${sum.diff < 0 ? 'العجز' : sum.diff > 0 ? 'الزيادة' : 'النتيجة'} بإيدك` : 'الرقم اللي كتبته مش زي النتيجة'),
@@ -623,7 +629,9 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
         </section>
       )}
 
-      {rcv.diffFromPrev && <div className="alert warn small">الكاشير عدّل في أرقام الاستلام{shift.receiveEdits ? ` (${shift.receiveEdits} مرة بعد ما بدأ)` : ''} · اللي قبله سلّم درج {fmt(rcv.prevDrawerTotal)} وجانبي {fmt(rcv.prevSide)}، وهو استلم درج {fmt(rcv.drawerTotal)} وجانبي {fmt(rcv.side)}</div>}
+      {inGap && <GapStrip g={inGap} profile={profile} shop={fullShop} />}
+      {outGap && <GapStrip g={outGap} profile={profile} shop={fullShop} />}
+      {rcv.diffFromPrev && !inGap && <div className="alert warn small">الكاشير عدّل في أرقام الاستلام{shift.receiveEdits ? ` (${shift.receiveEdits} مرة بعد ما بدأ)` : ''} · اللي قبله سلّم درج {fmt(rcv.prevDrawerTotal)} وجانبي {fmt(rcv.prevSide)}، وهو استلم درج {fmt(rcv.drawerTotal)} وجانبي {fmt(rcv.side)}</div>}
       <Statements c={sum} shift={shift} shop={shop} />
       {canReview && !shareMode && ['submitted', 'reviewing'].includes(status) && sum.machineMoves.filter((x) => x.pct).map((x) => (
         <MachineMoveFix key={`${x.machine}|${x.sig}|${x.amount}|${x.source}`} mv={x} onSave={(v) => saveMachineMove(x, v)} />

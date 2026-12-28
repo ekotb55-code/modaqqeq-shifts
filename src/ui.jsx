@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { isPhoneDevice } from './device.js';
 import { fetchPhoto, forgetPhoto, photoErrReason, photoForView } from './cloud.js';
 import { fmt, num } from './lib';
 
@@ -510,7 +511,7 @@ export function PhotoSlot({ data, onPick, label = 'صوّر الشاشة', tone 
   );
 }
 
-const isDesktopScreen = () => { try { return !window.matchMedia('(pointer: coarse)').matches && window.innerWidth > 700; } catch { return true; } };
+const isDesktopScreen = () => !isPhoneDevice();
 
 // Drafts: if the phone reloads the page while the camera is open (common on Android),
 // the numbers and photos typed so far come back instead of disappearing.

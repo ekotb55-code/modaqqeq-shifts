@@ -1,7 +1,7 @@
 import { useTour } from '../Tour.jsx';
 import { CASHIER_RECEIVE } from '../tours.js';
 import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch , SANDBOX } from '../fs.js';
+import { getDoc, collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch , SANDBOX } from '../fs.js';
 import { db } from '../firebase';
 import * as RF from 'firebase/firestore';
 import { ensureShiftNo } from '../shiftNo.js';
@@ -10,13 +10,22 @@ import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '..
 import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, machineKey, num, openKey, regName, timeStr, todayKey } from '../lib';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
 import { logAct } from '../activity.js';
-import { receiveGapItems, gapCash } from '../staff/ReceiveGaps.jsx';
+import { receiveGapItems } from '../staff/ReceiveGaps.jsx';
+import { buildEditGap, gapCash, topupsOf } from '../receiveGap.js';
 import { pushEvent } from '../cloud.js';
 import { takePhoto } from '../phoneShot.jsx';
 import { photoSrc, setPhoto as addPhotoDoc } from '../cloud.js';
 import { addDebtChange } from '../repDebt.js';
 
-export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, editShift, onCancel }) {
+// إشعار فرق الاستلام: للمحاسب وللإدارة
+function pushGap({ shopId, shiftId, to, from, items, after }) {
+  const cash = gapCash(items);
+  const list = items.length ? items.map((x) => `${x.label}: ${fmt(x.from)} ← ${fmt(x.to)}`).join(' · ') : 'رجّع الأرقام زي ما اتسلّمت';
+  pushEvent({ type: 'recv_gap', shopId, shiftId, to: 'staff', title: `🔁 فرق في استلام ${to} من ${from}`,
+    body: `${after ? 'عدّل بعد ما بدأ · ' : ''}${list}${cash ? ` · ${cash > 0 ? '+' : ''}${fmt(cash)} ج` : ''} · مستني موافقتك` });
+}
+
+export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, editShift, entries = [], onCancel }) {
   useTour('c-receive', CASHIER_RECEIVE, { uid: profile.id, enabled: !editShift });
   const toast = useToast();
   const last = lastOf(shop, reg);
@@ -261,7 +270,11 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
         diffFromPrev: er.diffFromPrev || changed > 0 || sideChanged || mChanged > 0 || wChanged > 0,
         editedAtLocal: new Date().toISOString(),
       };
-      const p = updateDoc(doc(db, 'shifts', editShift.id), { receive, receiveEdits: (editShift.receiveEdits || 0) + 1 });
+      // تعديل بعد ما الوردية بدأت: طلب فرق للمحاسب زي الاستلام الأول بالظبط (متسجل على الوردية نفسها)
+      const gapDoc = await getDoc(doc(db, 'receiveGaps', editShift.id)).then((s) => (s.exists() ? s.data() : null)).catch(() => null);
+      const editGap = buildEditGap({ last, receive, shop, topups: topupsOf(entries), gapDoc, old: editShift.editGap, shift: editShift });
+      const p = updateDoc(doc(db, 'shifts', editShift.id), { receive, receiveEdits: (editShift.receiveEdits || 0) + 1, ...(editGap ? { editGap } : {}) });
+      if (editGap) p.then(() => pushGap({ shopId: shop.id, shiftId: editShift.id, to: profile.name, from: editGap.fromCashier, items: editGap.items, after: true })).catch(() => {});
       p.then(() => Promise.all([...Object.entries(photos).map(([i, data]) => {
         const pb = writeBatch(db);
         addPhotoDoc(pb, editShift.id, { kind: 'machine', stage: 'receive', label: machinePhotoLabel(machines, i), data, check: 'pending', createdAt: serverTimestamp() });
@@ -269,7 +282,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
       }), (() => { const pb = writeBatch(db); walletPhotoDocs(pb, editShift.id); return pb.commit(); })()])).catch(() => {});
       if (navigator.onLine) await p; else p.catch(() => {});
       logAct('receive_edit', `عدّل أرقام الاستلام · الدرج ${fmt(billsTotal(bills))} ج`, { shopId: shop.id, shiftId: editShift.id });
-      toast('الاستلام اتعدّل · المحاسب هيشوف التعديل');
+      toast(editGap ? 'الاستلام اتعدّل · طلب الفرق راح للمحاسب' : 'الاستلام اتعدّل');
       clearDraft(dkey);
       clearRemoteDraft(profile.id, dkey);
       onStarted();
@@ -322,9 +335,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
       const p = b.commit();
       p.then(() => ensureShiftNo(shiftRef.id)).catch(() => {});
       if (gap.length) {
-        const cash = gapCash(gap);
-        p.then(() => pushEvent({ type: 'dispute', shopId: shop.id, shiftId: shiftRef.id, to: 'staff', title: `فرق في استلام ${profile.name} من ${last.cashierName || ''}`,
-          body: `${gap.map((x) => `${x.label}: ${fmt(x.from)} ← ${fmt(x.to)}`).join(' · ')}${cash ? ` · ${cash > 0 ? '+' : ''}${fmt(cash)} ج` : ''} · اعتمده أو ارفضه من «المراجعة»` })).catch(() => {});
+        p.then(() => pushGap({ shopId: shop.id, shiftId: shiftRef.id, to: profile.name, from: last.cashierName || '', items: gap })).catch(() => {});
       }
       // شحنات المندوب اللي وصلت قبل الاستلام: بتتسجل «شحن آجل» في الوردية الجديدة (بعد ما الوردية تتحفظ علشان قواعد الأمان)
       const preList = rising.filter((i) => preAmt(i) > 0);
@@ -483,7 +494,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
       )}
       <div className="recv-done">
         {remote && remote.device && !sentToPhone && missingPhotos.length > 0 && !isDesktop() && <span className="badge info" style={{ whiteSpace: 'normal', textAlign: 'center' }}>📲 الأرقام جت من الكمبيوتر · فاضل الصور بس</span>}
-        {isDesktop() && !SANDBOX.on && (gridVis.length > 0 || typedW.length > 0) && (
+        {isDesktop() && shop.phoneShift && !SANDBOX.on && (gridVis.length > 0 || typedW.length > 0) && (
           sentToPhone ? (
             <div className="phone-hand">
               <span className="ph-ic">📲</span>

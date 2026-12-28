@@ -1,4 +1,5 @@
 import OnceNotice, { MOMKN_STAFF } from '../OnceNotice.jsx';
+import { usePendingGaps } from './ReceiveGaps.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { signOut } from 'firebase/auth';
 import { collection, deleteField, doc, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from '../fs.js';
@@ -7,7 +8,7 @@ import { auth, db, SUPER_ADMINS } from '../firebase';
 import Activity from './Activity.jsx';
 import MyPhoto from '../MyPhoto.jsx';
 import { Avatar, DesktopInstall, Icon, Modal, useToast } from '../ui.jsx';
-import { DEFAULT_SHOP, ROLE_LABEL, allOpen, dateStr, isAdminRole, matches, toDate, walletModeOf, walletVisible } from '../lib';
+import { DEFAULT_SHOP, ROLE_LABEL, allOpen, dateStr, isAdminRole, matches, num, toDate, walletModeOf, walletVisible } from '../lib';
 import Review from './Review.jsx';
 import Ledger from './Ledger.jsx';
 import Reports from './Reports.jsx';
@@ -79,6 +80,7 @@ export default function StaffApp({ profile }) {
   const savePrefs = (v) => { setPrefs(v); updateDoc(doc(db, 'users', profile.id), { notifyPrefs: v }).catch(() => toast('مش قادرين نحفظ الاختيار، اتأكد من النت', 'err')); };
   const watchShops = !canReview ? [] : isAdmin && prefs.scope !== 'all' ? shops.filter((x) => (profile.shopIds || []).includes(x.id)) : shops;
   const live = useShopShifts(watchShops, ['open', 'submitted', 'reviewing', 'reopened', 'disputed']);
+  const gaps = usePendingGaps(!canReview ? [] : profile.role === 'admin' ? shops : watchShops); // الإدارة: كل الفروع
   useEffect(() => {
     if (!canReview) return undefined;
     const t = setTimeout(() => {
@@ -95,11 +97,12 @@ export default function StaffApp({ profile }) {
         if (s.status === 'disputed') items.push({ key: `${s.id}:disp:${(s.cashierRequests || []).length}`, emoji: '✋', color: '#E5484D', alarm: true, title: `${s.cashierName} عنده طلب على الوردية`, body: `${name(s.shopId)} · وردية ${day}`, shiftId: s.id, shopId: s.shopId });
         if (s.staffUnread && s.lastMsg?.side === 'cashier') items.push({ key: `${s.id}:msg:${s.lastMsg.at}`, emoji: '💬', color: '#4CC3FF', title: `رسالة من ${s.cashierName}`, body: s.lastMsg.text, shiftId: s.id, shopId: s.shopId });
       });
-      const keyOf = (it) => (it.key.includes(':msg:') ? 'msg' : it.key.includes(':disp:') ? 'request' : 'handover');
+      gaps.forEach((g) => items.push({ key: `${g.toShiftId}:gap:${num(g.atMs)}`, emoji: '🔁', color: '#FFB020', alarm: true, title: `فرق في استلام ${g.toCashier} من ${g.fromCashier}`, body: `${name(g.shopId)} · مستني موافقتك`, shiftId: g.toShiftId, shopId: g.shopId }));
+      const keyOf = (it) => (it.key.includes(':gap:') ? 'gap' : it.key.includes(':msg:') ? 'msg' : it.key.includes(':disp:') ? 'request' : 'handover');
       feed(profile.id, 'staff', items.filter((it) => wants(me, keyOf(it))));
     }, 2500);
     return () => clearTimeout(t);
-  }, [live]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, gaps]); // eslint-disable-line react-hooks/exhaustive-deps
   const openNote = (n) => {
     if (n.go === 'wallet' && tabs.some((t) => t.id === 'wallet')) { if (effSel && effSel !== 'all' && n.shopId && effSel !== n.shopId) setShopSel(n.shopId); setTab('wallet'); return; }
     if (!n.shiftId) return;

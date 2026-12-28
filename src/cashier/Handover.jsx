@@ -360,7 +360,7 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
         </section>
       )}
       <div className="recv-done">
-          {isDesktop() && !SANDBOX.on && (machines.length > 0 || shopWallets.length > 0) && (sentToPhone ? (
+          {isDesktop() && shop.phoneShift && !SANDBOX.on && (machines.length > 0 || shopWallets.length > 0) && (sentToPhone ? (
             <div className="phone-hand">
               <span className="ph-ic">📲</span>
               <span className="stack" style={{ gap: 2 }}>

@@ -15,13 +15,13 @@ const PROJECT = 'modaqqeq-shifts';
 const FS = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents';
 const KEEP_DAYS = 60; // الصور بتتمسح بعد كده
 // مين يوصله إيه — كل واحد يقدر يغيّر اختياره من الجرس جوّه التطبيق (نفس الجدول في src/notifyPrefs.js)
-const PREF_OF = { handover: 'handover', reopen_done: 'handover', dispute: 'request', ack: 'request', msg: 'msg', close_report: 'close', sms_claim: 'wallet', sms_big: 'wallet', sms_refused: 'wallet', sms_owner: 'wallet', early_close: 'early', expense: 'expense' };
+const PREF_OF = { handover: 'handover', reopen_done: 'handover', dispute: 'request', recv_gap: 'gap', ack: 'request', msg: 'msg', close_report: 'close', sms_claim: 'wallet', sms_big: 'wallet', sms_refused: 'wallet', sms_owner: 'wallet', early_close: 'early', expense: 'expense' };
 const DEFAULTS = {
-  accountant: { handover: true, request: true, msg: true, close: false },
-  reviewer: { handover: true, request: true, msg: true, close: false },
+  accountant: { handover: true, request: true, gap: true, msg: true, close: false },
+  reviewer: { handover: true, request: true, gap: true, msg: true, close: false },
   owner: { close: true, wallet: true, early: true, expense: true },
   manager: { close: true, wallet: true, early: true, expense: true },
-  admin: {},
+  admin: { gap: true },
   support: {},
 };
 function wants_(u, key) {
@@ -76,6 +76,7 @@ function sendNotifications_() {
   console.log('outbox: ' + docs.length);
   const staffCache = {};
   adminsCache_ = null;
+  let topAdmins = null;
   const messages = [];
   const owners = []; // token doc name for each message (to delete dead ones)
   docs.forEach(function (d) {
@@ -89,7 +90,13 @@ function sendNotifications_() {
       const key = PREF_OF[ev.type] || 'handover';
       // تحويل على محفظة شخصية: من الأونرز والمديرين يوصل لصاحبها بس
       const h = ev.holder && ev.holder !== 'shop' ? ev.holder : '';
-      uids = staffCache[ev.shopId].filter(function (u) { return wants_(u, key) && !(h && (u.role === 'owner' || u.role === 'manager') && u.id !== h); }).map(function (u) { return u.id; });
+      let people = staffCache[ev.shopId];
+      // فرق الاستلام: الإدارة بيوصلها من كل الفروع، حتى اللي مش مختار «كل الفروع»
+      if (ev.type === 'recv_gap') {
+        if (!topAdmins) topAdmins = runUsers_({ fieldFilter: { field: { fieldPath: 'role' }, op: 'EQUAL', value: { stringValue: 'admin' } } }).filter(function (u) { return !u.disabled; });
+        people = people.concat(topAdmins.filter(function (a) { return !people.some(function (p) { return p.id === a.id; }); }));
+      }
+      uids = people.filter(function (u) { return wants_(u, key) && !(h && (u.role === 'owner' || u.role === 'manager') && u.id !== h); }).map(function (u) { return u.id; });
     }
     uids = uids.filter(function (u) { return u && u !== ev.byUid; });
     console.log('event ' + ev.type + ' → ' + ev.to + ' · ' + uids.length + ' people');
@@ -103,7 +110,7 @@ function sendNotifications_() {
       messages.push({
         message: {
           token: t.token,
-          data: { title: String(ev.title || 'مدقق'), body: String(ev.body || ''), tag: (ev.shiftId || '') + ':' + (ev.type || '') + ':' + (ev.atMs || ''), shiftId: String(ev.shiftId || ''), shopId: String(ev.shopId || ''), type: String(ev.type || ''), go: go || String(ev.go || ''), actUrl: actUrl, alarm: ['handover', 'reopen_done', 'dispute', 'early_close'].indexOf(ev.type) >= 0 ? '1' : '0' },
+          data: { title: String(ev.title || 'مدقق'), body: String(ev.body || ''), tag: (ev.shiftId || '') + ':' + (ev.type || '') + ':' + (ev.atMs || ''), shiftId: String(ev.shiftId || ''), shopId: String(ev.shopId || ''), type: String(ev.type || ''), go: go || String(ev.go || ''), actUrl: actUrl, alarm: ['handover', 'reopen_done', 'dispute', 'recv_gap', 'early_close'].indexOf(ev.type) >= 0 ? '1' : '0' },
           webpush: { headers: { Urgency: 'high', TTL: '86400' } },
           android: { priority: 'HIGH', ttl: '86400s' }, // موبايلات Owners: يوصل فورًا حتى لو الموبايل نايم
         },

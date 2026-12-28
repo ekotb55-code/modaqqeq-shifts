@@ -317,7 +317,7 @@ function ShopEditor({ shop, shops = [], profile }) {
     registers: shop.registers || [], vaults: shop.vaults || [], calcOn: !!shop.calcOn,
     shiftJard: { ...shiftJardOf(shop), store: shiftJardOf(shop).store || shop.name || '' },
     closeRules: { ...closeRulesOf(shop), store: closeRulesOf(shop).store || shop.name || '' },
-    deliveryPay: delivPayOf(shop),
+    deliveryPay: delivPayOf(shop), phoneShift: !!shop.phoneShift,
   }));
   const [dirty, setDirty] = useState(false);
   const [vaultEdits, setVaultEdits] = useState({}); // رصيد الخزنة اللي المحاسب عدّله بإيده (id -> رقم)
@@ -503,6 +503,19 @@ function ShopEditor({ shop, shops = [], profile }) {
       </section>
 
       <ShiftJardSetup v={f.shiftJard} onChange={(v) => set('shiftJard', v)} />
+
+      <section className="card" style={{ gap: 12 }}>
+        <div className="spread" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <span className="stack" style={{ gap: 2, flex: '1 1 240px' }}>
+            <h2 className="h2">💻 الاستلام والتسليم من الموبايل</h2>
+            <span className="tiny muted" style={{ lineHeight: 1.7 }}>مقفول: الكاشير يستلم ويسلّم من كمبيوتر المحل بس، والموبايل للصور والعمليات. اسمح بيه بس لو الفرع مفيهوش كمبيوتر أو الكمبيوتر عطلان.</span>
+          </span>
+          <div className="chips">
+            <button type="button" className={'chip' + (f.phoneShift ? ' on' : '')} aria-pressed={f.phoneShift} onClick={() => set('phoneShift', true)}>مسموح</button>
+            <button type="button" className={'chip' + (!f.phoneShift ? ' on' : '')} aria-pressed={!f.phoneShift} onClick={() => set('phoneShift', false)}>مقفول</button>
+          </div>
+        </div>
+      </section>
 
       <CloseRulesSetup v={f.closeRules} onChange={(v) => set('closeRules', v)} />
 

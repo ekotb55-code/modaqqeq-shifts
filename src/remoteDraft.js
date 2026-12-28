@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { deleteDoc, doc, onSnapshot, setDoc } from './fs.js';
 import { db } from './firebase';
+import { isPhoneDevice } from './device.js';
 
 // Numbers typed on the computer travel to the phone (same account) so the cashier only takes the photos there.
 const DEVICE = (() => {
@@ -11,7 +12,7 @@ const DEVICE = (() => {
   } catch { return Math.random().toString(36).slice(2); }
 })();
 
-export const isDesktop = () => { try { return !window.matchMedia('(pointer: coarse)').matches && window.innerWidth > 700; } catch { return true; } };
+export const isDesktop = () => !isPhoneDevice();
 
 export async function saveRemoteDraft(uid, key, values, photos = {}) {
   // Photos only travel if they fit in one document; otherwise they are taken again on the phone.

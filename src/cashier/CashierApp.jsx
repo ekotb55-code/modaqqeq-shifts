@@ -25,6 +25,7 @@ import { PhoneShotListener } from '../phoneShot.jsx';
 import { PhoneJardListener } from '../phoneJard.jsx';
 import { PhoneLinkQR } from '../phoneLink.jsx';
 import { NotifyBell, feed } from '../notify.jsx';
+import { isPhoneDevice } from '../device.js';
 import AttendanceModal, { CheckStrip, ForgotStrip } from '../Attendance.jsx';
 
 export default function CashierApp({ profile }) {
@@ -174,6 +175,8 @@ export default function CashierApp({ profile }) {
   const deleted = entries.filter((e) => e.deleted);
   const top = <Topbar bell={<NotifyBell uid={profile.id} onOpen={openNote} />} shopPub={pub} profile={me} regLabel={reg && reg !== MAIN_REG ? regName(shop, reg) : (regs.length && reg ? regName(shop, reg) : null)} onPhoto={() => setPhotoOpen(true)} onTheme={() => setThemeOpen(true)} steps={showFollow || histOpen || (open && !mine && !done) || !reg ? null : steps} onLogout={logout} posUrl={shop.posUrl} onPin={() => setPinOpen(true)} onAttend={pub?.attendance ? () => setAttOpen(true) : null} />;
 
+  // الاستلام والتسليم من كمبيوتر المحل بس (إلا الفروع اللي الدعم سامح فيها بالموبايل)
+  const phoneOff = isPhoneDevice() && !shop.phoneShift;
   let body;
   if (done) body = <Done info={done} profile={me} onFollow={() => setDone(null)} />;
   else if (histOpen) body = <History profile={me} onBack={() => setHistOpen(false)} onOpen={(id) => { setHistOpen(false); setViewId(id); }} />;
@@ -181,9 +184,11 @@ export default function CashierApp({ profile }) {
   else if (showFollow) body = <Follow shift={followShift} shop={shop} profile={me} onNew={startNew} onEdit={() => setAttn(followShift)} newLabel={mine ? 'رجوع للوردية الحالية' : undefined} />;
   else if (!reg) body = <RegisterPicker shop={shop} pub={pub} regs={regs} onPick={setPickReg} />;
   else if (open && !mine) body = <Blocked open={open} pub={pub} shopId={shop?.id} reg={reg} onOther={regs.length ? () => setPickReg(null) : null} />;
+  else if (!mine && phoneOff) body = <ShopDeviceOnly what="receive" />;
   else if (!mine) body = <Receive shop={rshop} reg={reg} profile={profile} onStarted={() => setScreen('dash')} onCancel={regs.length ? () => setPickReg(null) : null} />;
   else if (!shift) body = <Spinner text="بنفتح ورديتك…" />;
-  else if (screen === 'receive') body = <Receive key="edit" shop={rshop} reg={reg} profile={profile} editShift={shift} onStarted={() => setScreen('dash')} onCancel={() => setScreen('dash')} />;
+  else if (phoneOff && (screen === 'receive' || screen === 'handover')) body = <ShopDeviceOnly what={screen} onBack={() => setScreen('dash')} />;
+  else if (screen === 'receive') body = <Receive key="edit" entries={active} shop={rshop} reg={reg} profile={profile} editShift={shift} onStarted={() => setScreen('dash')} onCancel={() => setScreen('dash')} />;
   else if (screen === 'handover') body = <Handover cashiers={(pub?.cashiers || []).filter((c) => !c.disabled && c.username)} shop={rshop} shift={shift} entries={active} incoming={incoming} profile={me} onBack={() => setScreen('dash')} onDone={setDone} />;
   else body = <Dash shop={rshop} fullShop={shop} shift={shift} entries={active} deleted={deleted} incoming={incoming} outgoing={outgoing} profile={me} onHandover={() => setScreen('handover')} onReceive={() => setScreen('receive')} onChat={() => setAttn(shift)} />;
 
@@ -267,6 +272,22 @@ function PinModal({ onClose }) {
       <label className="field">اكتبه تاني<input className="input" inputMode="numeric" type="password" maxLength={4} dir="ltr" value={b} onChange={(e) => setB(e.target.value.replace(/\D/g, ''))} /></label>
       <button type="button" className="btn full" onClick={save} disabled={busy}>{busy ? 'لحظة…' : 'حفظ'}</button>
     </Modal>
+  );
+}
+
+function ShopDeviceOnly({ what, onBack }) {
+  const w = what === 'handover' ? 'التسليم' : 'الاستلام';
+  return (
+    <div className="wrap center">
+      <section className="card card-lg center" style={{ maxWidth: 520, textAlign: 'center', gap: 14 }}>
+        <span style={{ fontSize: 52 }} aria-hidden="true">💻</span>
+        <h1 style={{ fontSize: 24, fontWeight: 700 }}>{w} من كمبيوتر المحل بس</h1>
+        <span className="muted" style={{ lineHeight: 1.8 }}>افتح التطبيق على كمبيوتر المحل بنفس الحساب واعمل {w} من هناك.</span>
+        <span className="alert info small" style={{ lineHeight: 1.8 }}>📷 محتاج تصوّر؟ سيب التطبيق مفتوح على الموبايل، وعلى الكمبيوتر دوس «صوّر بالموبايل». طلب الصورة هيظهرلك هنا.</span>
+        {onBack && <button type="button" className="btn soft" onClick={onBack}>رجوع للعمليات</button>}
+        <span className="tiny muted">الكمبيوتر عطلان؟ كلّم دعم مدقق.</span>
+      </section>
+    </div>
   );
 }
 
