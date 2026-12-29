@@ -51,6 +51,15 @@ jobs:
           if [ "$(jq '.releases[0].id' $NEWS)" -le "${OLD:-0}" ]; then echo "::warning::النسخة دي مالهاش قايمة جديدة في news.json، فالأونرز مش هيشوفوا «إيه الجديد»"; fi
           jq -c --argjson n "$GITHUB_RUN_NUMBER" '{code: $n, name: "1.0.\($n)", news: .releases[:8]}' $NEWS > owners-version.json
           gh release upload owners-latest owners-version.json --clobber
+      # نسخة تجربة بلينك منفصل (owners-test). مابتلمسش owners-latest، فالتطبيق عند الناس مش هيشوفها كتحديث
+      - name: Publish test build
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp modaqqeq-owners.apk modaqqeq-owners-test.apk
+          gh release view owners-test >/dev/null 2>&1 || gh release create owners-test --prerelease --title "مدقق Owners · نسخة تجربة" --notes "نسخة للتجربة قبل ما تنزل للكل"
+          gh release upload owners-test modaqqeq-owners-test.apk --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: modaqqeq-owners
