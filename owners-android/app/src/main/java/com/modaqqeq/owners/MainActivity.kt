@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,7 +15,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.Handler
-import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
@@ -72,6 +70,7 @@ class MainActivity : Activity() {
     companion object {
         // الصفحة اللي كان واقف عليها وهو بيغيّر الحجم (والقفل مفتوح)، علشان مايطلبش الرقم السري تاني
         private var carry: String? = null
+        private const val SETUP_REQ = 41
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,6 +104,7 @@ class MainActivity : Activity() {
         }
         frame = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(bar, LinearLayout.LayoutParams(-1, -2)); addView(swipe, LinearLayout.LayoutParams(-1, 0, 1f)) }
         setContentView(frame)
+        if (page == "home") suRestore()
         openFrom(intent)
     }
     // الشباك العايم أو إشعار فاتورة المشتريات: يفتح الفاتورة (أو صفحة المشتريات)، بعد القفل لو التطبيق مقفول
@@ -158,6 +158,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (stoppedAt > 0 && System.currentTimeMillis() - maxOf(stoppedAt, AsstActivity.lastSeen) > 2 * 60_000) { unlocked = false; bioAsked = false }
         if (zoomNow != Zoom.get(this)) { rezoom(); return }   // اتغيّر من جوه المساعد
+        suReturn()
         render()
         // المحافظ بتتحدّث لوحدها كل ما التطبيق يتفتح (لو عدّى عشر دقايق)
         if (Account.mode(this).isNotEmpty() && System.currentTimeMillis() - Account.lastSync(this) > 10 * 60_000) bg({ Account.sync(this) }) { render() }
@@ -294,12 +295,13 @@ class MainActivity : Activity() {
     private fun go(p: String) {
         if (p == "set_mine" && page != "set_mine") mineSugAsked = false   // كل مرة تفتح الربط يبدأ من الأسماء المتحفوظة
         if (p == "home" || p == "menu") newsFresh = emptyList()
+        if (page == "setup" && p != "setup") { Setup.setSeen(this); suSet(null) }
         page = p; render(); (root.parent as? ScrollView)?.scrollTo(0, 0)
         root.alpha = 0.3f; root.animate().alpha(1f).setDuration(180).start()
     }
     @Deprecated("back")
     private val SUB = mapOf("menu" to "home", "purchase" to "purchases", "loads" to "home", "load" to "loads", "shift" to "shifts", "shifts" to "home", "history" to "shifts", "expenses" to "home", "diffs" to "home", "reviews" to "home", "wallets" to "home",
-        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home", "charts" to "home", "fin" to "home", "removed" to "home", "set_notify" to "menu", "news" to "home", "asst_guide" to "home")
+        "shoplink" to "home", "set_account" to "menu", "set_link" to "menu", "set_screen" to "menu", "set_users" to "menu", "mine" to "home", "set_mine" to "mine", "abo" to "home", "charts" to "home", "fin" to "home", "removed" to "home", "set_notify" to "menu", "setup" to "menu", "news" to "home", "asst_guide" to "home")
     private var shiftBack = "shifts"
     private val SUB_TITLE = mapOf("menu" to ("الإعدادات" to "اختار القسم"), "shoplink" to ("📱 ربط موبايل المحل" to "مرة واحدة · المدير أو الأونر بس"), "purchase" to ("فاتورة مشتريات" to "كل اللي متسجّل عليها"),
         "loads" to ("🚚 التحميل والتفريغ" to "طلبات المناديب وحالتها"), "load" to ("طلب تحميل / تفريغ" to "الشيت وصورة السيستم جنب بعض"),
@@ -309,16 +311,12 @@ class MainActivity : Activity() {
         "mine" to ("💼 حسابي في المحلات" to "كل اللي اتسجّل على حسابك في الورديات"), "set_mine" to ("💼 اربط حسابك" to "اسمك في عملاء كل محل"),
         "abo" to ("📊 تقرير أبو سمرة اليومي" to "المبيعات والمفروض يتحصّل لكل فرع"), "charts" to ("📈 الرسوم البيانية" to "المبيعات والعجز والمصروفات بالرسم"), "fin" to ("💰 الموقف المالي" to "الصافي زاد أو قل ليه، يوم بيوم"),
         "removed" to ("🗑️ الأصناف المحذوفة" to "اللي الكاشير شاله من فواتير البيع"), "set_notify" to ("🔔 الإشعارات" to "إيه اللي يطلعلك شباك وإيه لأ"),
+        "setup" to ("🛠️ تجهيز التطبيق" to "الصلاحيات اللي التطبيق محتاجها"),
         "news" to ("🎁 إيه الجديد" to "الحاجات اللي زادت في التطبيق"), "asst_guide" to ("👓 إزاي تسأل فهيم أفندي" to "شرح سريع وأسئلة جاهزة"))
-    override fun onBackPressed() { if (Account.mode(this).isEmpty() && page == "set_link") { go("home"); return }; (if (page == "shift") shiftBack else SUB[page])?.let { go(it) } ?: if (page != "home") go("home") else super.onBackPressed() }
+    override fun onBackPressed() { if (page == "setup") { if (suNeed()?.ok == false) { suSet(null); suTop() } else setupLeave(); return }; if (Account.mode(this).isEmpty() && page == "set_link") { go("home"); return }; (if (page == "shift") shiftBack else SUB[page])?.let { go(it) } ?: if (page != "home") go("home") else super.onBackPressed() }
 
     // الموبايل ده محتاج صلاحيات القراية؟ لأ لو «مش بيقرا محافظ» أو مفيش ولا محفظة شغالة عليه (أونر أو مدير مش موصّل)
     private fun needsPerms() = Account.isShopPhone(this) || Store.active(this).isNotEmpty()
-    private fun allOk(): Boolean {
-        val pm = getSystemService(PowerManager::class.java)
-        return notifAccess() && has(Manifest.permission.RECEIVE_SMS) && Settings.canDrawOverlays(this) &&
-            (Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS)) && pm.isIgnoringBatteryOptimizations(packageName)
-    }
 
     // نفس خط تطبيق الورديات (Alexandria) على كل الكلام
     private val fReg by lazy { runCatching { Typeface.createFromAsset(assets, "fonts/alexandria-regular.ttf") }.getOrDefault(Typeface.DEFAULT) }
@@ -346,23 +344,25 @@ class MainActivity : Activity() {
         val mode0 = Account.mode(this)
         swipe?.isEnabled = mode0 != "user" || (unlocked && Lock.has(this))
         // مش داخل: صفحة دخول كاملة · داخل ومفيش رقم سري: يختار رقم · مقفول: شاشة الأرقام
-        if (mode0.isEmpty() && page != "set_link" && page != "shoplink") { loginPage(); return }
+        if (mode0.isEmpty()) setupFirst()
+        if (mode0.isEmpty() && page != "setup" && page != "set_link" && page != "shoplink") { loginPage(); return }
         if (page == "shoplink" && mode0 != "user") { appBar(); shopLinkPage(); return }
         if (mode0 == "user" && !Lock.has(this)) { pinPage("set"); return }
         if (mode0 == "user" && !unlocked) { pinPage("unlock"); return }
         val mode = Account.mode(this)
         // أول فتحة بعد التحديث: إيه اللي زاد. مش بتقطع عليه لو فاتح من إشعار على صفحة تانية
         if (mode == "user" && page == "home") News.fresh(this).let { if (it.isNotEmpty()) { newsFresh = it; page = "news"; News.seen(this) } }
+        setupFirst()
         appBar()
         // 📲 فيه نسخة أحدث: كارت كبير فوق الصفحة لحد ما يحدّث
         if (Updater.available(this) && page in listOf("home", "menu", "transfers", "purchases")) root.addView(updateCard())
-        when (page) { "menu" -> { menuPage(); return }; "set_account" -> { setAccount(); return }; "set_link" -> { setLink(); return }; "set_screen" -> { setScreen(); return }; "set_users" -> { setUsers(); return }; "set_mine" -> { setMine(); return }; "set_notify" -> { setNotify(); return }; "news" -> { newsPage(); return }; "asst_guide" -> { asstGuide(); return } }
+        when (page) { "menu" -> { menuPage(); return }; "set_account" -> { setAccount(); return }; "set_link" -> { setLink(); return }; "set_screen" -> { setScreen(); return }; "set_users" -> { setUsers(); return }; "set_mine" -> { setMine(); return }; "set_notify" -> { setNotify(); return }; "news" -> { newsPage(); return }; "asst_guide" -> { asstGuide(); return }; "setup" -> { setupPage(); return } }
 
         // صلاحية مقفولة؟ تنبيه صغير يفتح ☰ · بس لو الموبايل ده فعلًا بيقرا محافظ
-        if (needsPerms() && !allOk()) root.addView(card().apply {
+        if (needsPerms() && !Setup.ready(this)) root.addView(card().apply {
             background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(col("#FFF4E0")) }
             addView(text("⚠️ فيه صلاحية مقفولة على الموبايل ده · التحويلات ممكن متوصلش. دوس هنا وفعّلها", 14f, "#8A5A00", true))
-            setOnClickListener { go("set_link") }
+            setOnClickListener { openSetup() }
         })
         when (mode) {
             "shop" -> {
@@ -449,6 +449,7 @@ class MainActivity : Activity() {
             if (Asst.offer(this)) Triple("asst_guide", "👓 إزاي تسأل فهيم أفندي", "شرح سريع وأسئلة جاهزة تجرّبها") else null,
             if (mode == "user") Triple("news", "🎁 إيه الجديد", "الحاجات اللي زادت في التطبيق") else null,
             Triple("set_account", "👤 الأكونت", if (mode == "shop") "موبايل المحل · فك الربط" else "الصورة، الرقم السري، البصمة، والخروج"),
+            Triple("setup", "🛠️ تجهيز التطبيق", if (Setup.ready(this)) "✅ كل الصلاحيات المهمة متفعّلة" else "⚠️ فيه صلاحيات محتاجة تفعيل"),
             Triple("set_link", "🔗 الربط", "الصلاحيات، المحافظ، موبايل المحل، والسجل"),
             if (mode == "user") Triple("set_screen", "🎨 الشاشة", "الشكل والألوان، الكروت، وحدود التنبيهات") else null,
             if (mode == "user") Triple("set_notify", "🔔 الإشعارات", "إيه اللي يطلعلك شباك وإيه لأ: الأصناف المحذوفة، المشتريات، المصروفات…") else null,
@@ -473,7 +474,7 @@ class MainActivity : Activity() {
                 addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                     addView(text(t.substringAfter(" "), 16f, INK, true)); addView(text(d, 12f, MUTED)) })
                 addView(text("‹", 24f, FAINT, true))
-                setOnClickListener { go(k) }
+                setOnClickListener { if (k == "setup") openSetup() else go(k) }
             })
         }
         // 📤 شارك التطبيق
@@ -610,16 +611,10 @@ class MainActivity : Activity() {
         }
         section("✅ الصلاحيات على التليفون ده")
         val perms = card()
-        permRow(perms, "قراءة إشعارات التطبيقات (انستاباي، الأهلي فون كاش…)", notifAccess()) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        permRow(perms, "قراءة رسايل البنك (SMS)", has(Manifest.permission.RECEIVE_SMS)) { requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), 1) }
-        permRow(perms, "الشباك العايم فوق التطبيقات", Settings.canDrawOverlays(this)) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
-        if (Build.VERSION.SDK_INT >= 33) permRow(perms, "الإشعارات", has(Manifest.permission.POST_NOTIFICATIONS)) { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2) }
-        val pm = getSystemService(PowerManager::class.java)
-        permRow(perms, "يفضل شغال في الخلفية (من غير توفير البطارية)", pm.isIgnoringBatteryOptimizations(packageName)) { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
-        perms.addView(text("لو التليفون قالك «إعداد مقيّد»: افتح «معلومات التطبيق» ← النقط التلاتة فوق ← «السماح بالإعدادات المقيّدة»، وارجع فعّل تاني.", 12f, "#8A5A00").apply { setPadding(0, dp(10), 0, dp(4)) })
+        Setup.list(this).forEach { n -> permRow(perms, n.name + if (n.must) "" else " (اختياري)", n.ok) { openSetup(n.key) } }
         val b2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; setPadding(0, dp(8), 0, 0) }
         b2.addView(button("🧪 جرّب الشباك", false) { Popup.show(this, 1.0, "تجربة", "انستاباي", false, ""); Handler(Looper.getMainLooper()).postDelayed({ render() }, 800) }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        b2.addView(button("معلومات التطبيق", false) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
+        b2.addView(button("🛠️ تجهيز التطبيق", false) { openSetup() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
         perms.addView(b2)
         root.addView(perms)
 
@@ -688,7 +683,7 @@ class MainActivity : Activity() {
     // 🔔 الإشعارات: كل نوع يطلعلك شباك ولا لأ. اللي بتقفله بيفضل ظاهر عادي في صفحته كتقرير
     private fun setNotify() {
         root.addView(text("اختار إيه اللي يطلعلك عليه شباك عايم (أو إشعار). اللي بتقفله مبيختفيش: بيفضل ظاهر عادي في صفحته في التطبيق.", 12.5f, MUTED).apply { setPadding(dp(6), dp(14), dp(6), 0) })
-        if (!Settings.canDrawOverlays(this)) root.addView(text("⚠️ إذن «الشباك العايم» مقفول على الموبايل ده، فهينزلك إشعار عادي بداله. فعّله من 🔗 الربط.", 12f, "#B3261E", true).apply { setPadding(dp(6), dp(10), dp(6), 0) })
+        if (!Settings.canDrawOverlays(this)) root.addView(text("⚠️ إذن «الشباك العايم» مقفول على الموبايل ده، فهينزلك إشعار عادي بداله. دوس هنا وفعّله.", 12f, "#B3261E", true).apply { setPadding(dp(6), dp(10), dp(6), 0); setOnClickListener { openSetup("overlay") } })
 
         section("🗑️ الكاشير حذف صنف من فاتورة بيع")
         val rm = card()
@@ -3205,13 +3200,150 @@ class MainActivity : Activity() {
         parent.addView(row)
     }
 
-    private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
-    private fun notifAccess(): Boolean {
-        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
-        return flat.split(":").any { ComponentName.unflattenFromString(it)?.packageName == packageName }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == SETUP_REQ && page == "setup") suAnswer(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) else render()
+    }
+    // ── 🛠️ تجهيز التطبيق: صلاحية صلاحية (Setup.kt، والرسومات في SetupArt.kt) ──
+    // المرحلة: go = افتح الصفحة · retry = رجع ولسه · ask = ظهرتلك رسالة المنع؟ · unblock = ⋮ والسماح بالإعدادات المقيّدة · again = فعّله تاني · denied = مرفوضة نهائي
+    private var suKey: String? = null
+    private var suPhase = "go"
+    private var suWay = 0
+    private var suWait = false          // فتحنا له صفحة إعدادات ومستنيين يرجع
+    private var suAt = 0L
+    private var suRationale = false
+    private var suBack = "home"
+    private val suH = Handler(Looper.getMainLooper())
+    private fun suNeed(k: String? = suKey) = Setup.list(this).firstOrNull { it.key == k }
+    private fun suSet(key: String?, phase: String = "go", way: Int = 0, wait: Boolean = false) {
+        suKey = key; suPhase = phase; suWay = way; suWait = wait
+        Setup.save(this, key?.let { Setup.Step(it, phase, way, wait) })
+    }
+    private fun suRestore() { Setup.saved(this)?.let { suKey = it.key; suPhase = it.phase; suWay = it.way; suWait = it.wait; page = "setup" } }
+    // من أي مكان في التطبيق: يفتح التجهيز (أو صلاحية معيّنة على طول)
+    private fun openSetup(key: String? = null) { suBack = if (page == "setup") suBack else page; suSet(key); go("setup") }
+    // أول مرة يفتح التطبيق: تظهر لوحدها. لو كل حاجة متفعّلة مفيش داعي
+    private fun setupFirst() { if (page == "home" && !Setup.seen(this)) { if (Setup.ready(this)) Setup.setSeen(this) else { suBack = "home"; page = "setup" } } }
+    private fun suTop() { render(); (root.parent as? ScrollView)?.scrollTo(0, 0) }
+
+    // اللي بعدها: أول واحدة مش متفعّلة بعد دي، ولو مفيش يرجع للكشف
+    private fun suNext() {
+        val l = Setup.list(this)
+        suSet(l.drop(l.indexOfFirst { it.key == suKey } + 1).firstOrNull { !it.ok }?.key)
+        suTop()
+    }
+    private fun suWays(n: Setup.Need) = if (suPhase == "unblock") Setup.unblock(this) else Setup.ways(this, n)
+    private fun suOpen(from: Int = suWay) {
+        val n = suNeed() ?: return
+        if (n.ok) { suNext(); return }
+        // رسالة السماح جوه التطبيق
+        if (n.perm != null && suPhase != "unblock" && suPhase != "denied") {
+            suRationale = shouldShowRequestPermissionRationale(n.perm); suAt = android.os.SystemClock.elapsedRealtime(); suWait = false
+            if (runCatching { requestPermissions(arrayOf(n.perm), SETUP_REQ) }.isFailure) { suSet(n.key, "denied"); suTop() }
+            return
+        }
+        val ways = suWays(n)
+        val i = Setup.open(this, ways, from)
+        if (i < 0) { suSet(n.key, suPhase, 0); toast("الصفحة مافتحتش على الموبايل ده · افتح إعدادات الموبايل بإيدك، وابحث عن «${n.name}»"); suTop(); return }
+        suAt = android.os.SystemClock.elapsedRealtime()
+        suSet(n.key, suPhase, i, true)
+        if (i != from) toast(ways[i].say)   // فتح البديل: السطر اللي قراه كان لصفحة تانية
+    }
+    // رجع من الإعدادات: نفحص لوحدنا
+    private fun suReturn() {
+        if (page != "setup" || suKey == null || !suWait) return
+        val n = suNeed() ?: run { suSet(null); return }
+        suWait = false
+        val quick = android.os.SystemClock.elapsedRealtime() - suAt in 0..700
+        when {
+            n.ok -> suDone(n)
+            // الصفحة فتحت وقفلت في ساعتها = الموبايل مش بيدعمها، نجرّب البديل
+            quick && suWay + 1 < suWays(n).size -> { val next = suWay + 1; suSet(n.key, suPhase, next); suOpen(next) }
+            suPhase == "unblock" -> suSet(n.key, "again")
+            else -> {
+                suSet(n.key, if (n.canBeBlocked) "ask" else if (suPhase == "denied") "denied" else "retry", suWay)
+                // بعض الموبايلات بتسجّل التفعيل بعد لحظة
+                val was = suPhase
+                listOf(500L, 1500L).forEach { suH.postDelayed({ if (!isDestroyed && page == "setup" && suKey == n.key && suPhase == was && !suWait) suNeed()?.let { if (it.ok) suDone(it) } }, it) }
+            }
+        }
+    }
+    private fun suDone(n: Setup.Need) { toast("✅ ${n.name}: اتفعّلت"); suNext() }
+    private fun suAnswer(ok: Boolean) {
+        val n = suNeed() ?: return
+        when {
+            ok || n.ok -> suDone(n)
+            n.canBeBlocked -> { suSet(n.key, "ask"); suTop() }
+            // مرفوضة نهائي: أندرويد رفض من غير ما يعرض الرسالة، أو كانت بتتعرض وبطلت
+            !shouldShowRequestPermissionRationale(n.perm ?: "") && (suRationale || android.os.SystemClock.elapsedRealtime() - suAt < 500) -> { suSet(n.key, "denied"); suTop() }
+            else -> { suSet(n.key, "retry"); suTop() }
+        }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) { render() }
+    private fun setupPage() {
+        val n = suNeed()
+        if (n == null || n.ok) { if (suKey != null) suSet(null); setupList() } else setupStep(n)
+    }
+    private fun setupLink(t: String, f: () -> Unit) = root.addView(TextView(this).apply {
+        text = t; textSize = 14.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(col(BLUE)); gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(8), dp(10), dp(8), dp(10)); setOnClickListener { f() }
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) } })
+    private fun setupLeave() { suSet(null); go(suBack) }
+
+    private fun setupList() {
+        val l = Setup.list(this)
+        val left = l.filter { !it.ok }
+        val first = left.firstOrNull()
+        root.addView(when {
+            first == null -> fill(banner("#0F7B4F", "#1B9C67"), "🎉 كله تمام، التطبيق جاهز", "كل الصلاحيات متفعّلة، ومفيش حاجة تانية مطلوبة منك.", "يلا نبدأ") { setupLeave() }
+            left.none { it.must } -> fill(banner("#0F7B4F", "#1B9C67"), "🎉 كله تمام، التطبيق جاهز", "فاضل حاجات اختيارية، فعّلها دلوقتي أو وقت ما تحتاجها.", "يلا نبدأ") { setupLeave() }
+            else -> fill(banner("#0E2A47", "#1769C4"), "🛠️ يلا نجهّز التطبيق", "هنمشي مع بعض صلاحية صلاحية. متفعّل ${l.size - left.size} من ${l.size}.", if (left.size == l.size) "ابدأ" else "كمّل") { suSet(first.key); suTop() }
+        })
+        l.forEach { n ->
+            root.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(14), dp(14), dp(14)); background = round(CARD, 22)
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+                addView(TextView(this@MainActivity).apply { text = n.icon; textSize = 22f; gravity = Gravity.CENTER; background = round(CHIP, 16); layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) } })
+                addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    addView(text(n.name + if (n.must) "" else " (اختياري)", 16f, INK, true)); addView(text(n.why, 13f, MUTED))
+                    addView(if (n.ok) pill("✅ متفعّلة", "#E3F5E8", "#1B7F3B", 12f) else pill("⚠️ محتاجة تفعيل", "#FFF4E0", "#8A5A00", 12f)) })
+                if (!n.ok) { addView(text("‹", 24f, FAINT, true)); setOnClickListener { suSet(n.key); suTop() } }
+            })
+        }
+        if (!Setup.reads(this)) root.addView(text("الموبايل ده مش بيقرا محافظ، فمش محتاج صلاحية الوصول إلى الإشعارات ولا رسايل البنك. لو عليه محفظة فعّلها من ☰ ← 🔗 الربط، وهتظهر هنا.", 12.5f, MUTED).apply { setPadding(dp(6), dp(14), dp(6), 0) })
+        if (left.any { it.must }) setupLink(if (Account.mode(this).isEmpty()) "بعدين، دخّلني التطبيق" else "بعدين") { setupLeave() }
+    }
+
+    private fun setupStep(n: Setup.Need) {
+        val l = Setup.list(this)
+        val blockedAsk = suPhase == "ask"
+        val ways = suWays(n)
+        val way = ways[suWay.coerceIn(0, ways.lastIndex)]
+        val inApp = n.perm != null && suPhase !in listOf("unblock", "denied", "ask")
+        root.addView(text("الخطوة ${l.indexOfFirst { it.key == n.key } + 1} من ${l.size}", 13f, MUTED, true).apply { setPadding(dp(6), dp(14), dp(6), 0) })
+        fun big(t: String, primary: Boolean, f: () -> Unit) = button(t, primary, f).apply { textSize = 17f; layoutParams = LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(12) } }
+        root.addView(card().apply {
+            addView(text("${n.icon} ${n.name}", 20f, INK, true))
+            val (note, line, art) = when {
+                blockedAsk -> Triple("", "ظهرتلك رسالة: «تم منع التطبيق من الوصول»؟", SetupArt.Scene.Blocked)
+                suPhase == "unblock" -> Triple("دي حماية من أندرويد، وبتتفتح مرة واحدة بس.", way.say, way.art)
+                inApp -> Triple(when (suPhase) { "go" -> n.why; "again" -> "تمام، دلوقتي فعّل الإذن تاني وهيشتغل."; else -> "لسه مش متفعّلة، جرّب تاني." }, "هتطلعلك رسالة، دوس «السماح».",
+                    SetupArt.Scene.Allow(when (n.key) { "sms" -> "السماح للتطبيق بقراية الرسايل؟"; "camera" -> "السماح للتطبيق بالكاميرا؟"; "mic" -> "السماح للتطبيق بتسجيل الصوت؟"; else -> "السماح للتطبيق بإرسال إشعارات؟" }))
+                else -> Triple(when (suPhase) { "again" -> "تمام، دلوقتي فعّل الإذن تاني وهيشتغل."; "retry" -> "لسه مش متفعّلة، جرّب تاني."; "denied" -> "الصلاحية دي مرفوضة، وهتتفتح من صفحة التطبيق."; else -> n.why }, way.say, way.art)
+            }
+            if (note.isNotEmpty()) addView(text(note, 13.5f, if (suPhase == "go") MUTED else "#8A5A00", suPhase != "go").apply { setPadding(0, dp(2), 0, 0) })
+            addView(text(line, 16f, INK, true).apply { setPadding(0, dp(12), 0, dp(12)) })
+            addView(SetupArt(this@MainActivity, art, fReg, fBold), LinearLayout.LayoutParams(-1, -2))
+            if (blockedAsk) {
+                addView(big("آه، ظهرت", true) { suSet(n.key, "unblock"); suTop() })
+                addView(big("لأ، ماظهرتش", false) { suSet(n.key, if (n.perm != null) "denied" else "retry"); suTop() })
+            } else {
+                addView(big("افتح", true) { suOpen() })
+                if (suPhase == "unblock") addView(text("مش لاقي ⋮ أو الاختيار ده؟ غالبًا بيظهر بعد ما رسالة المنع تطلع مرة. ارجع فعّل الإذن الأول، ولما الرسالة تظهر تعالى هنا تاني.", 12.5f, MUTED).apply { setPadding(dp(4), dp(12), dp(4), 0) })
+            }
+        })
+        if (!blockedAsk && !inApp && suWay + 1 < ways.size) setupLink("الصفحة مافتحتش؟ جرّب طريقة تانية") { suSet(n.key, suPhase, suWay + 1); suTop() }
+        if (suPhase == "unblock") setupLink("ارجع فعّل الإذن الأول") { suSet(n.key, "again"); suTop() }
+        setupLink("عدّي الخطوة دي") { suNext() }
+    }
 
     // ربط محفظة: الرابط + الاسم + التطبيقات اللي نقرا إشعاراتها + أسماء مرسلين الرسايل
     private fun editConn(old: Conn?) {

@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
     paths: ['owners-android/**', '.github/workflows/owners-android.yml']
+  # طلب الدمج: بناء للتجربة بس (الملف في Artifacts)، ومابينزلش للموبايلات
+  pull_request:
+    paths: ['owners-android/**', '.github/workflows/owners-android.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -34,6 +37,7 @@ jobs:
           fi
           gradle --no-daemon :app:assembleRelease
       - name: Publish
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
