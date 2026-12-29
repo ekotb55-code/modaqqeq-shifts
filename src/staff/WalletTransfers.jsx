@@ -24,7 +24,7 @@ export default function WalletTransfers({ shops, profile }) {
   const key = owned.map((s) => s.id).join(',') + '|' + days;
   useEffect(() => {
     const subs = owned.map((s) => onSnapshot(query(collection(db, 'walletIn'), where('shopId', '==', s.id), where('day', 'in', lastDays(days))),
-      (q) => setMap((m) => ({ ...m, [s.id]: q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.status !== 'auto' && x.dir !== 'out' && walletVisible(s, x, profile)) })),
+      (q) => setMap((m) => ({ ...m, [s.id]: q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => x.status !== 'auto' && x.status !== 'test' && x.dir !== 'out' && walletVisible(s, x, profile)) })),
       (e) => console.warn('walletIn', e.code)));
     return () => subs.forEach((u) => u());
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
