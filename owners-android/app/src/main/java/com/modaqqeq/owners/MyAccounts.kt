@@ -54,7 +54,7 @@ object MyAccounts {
     fun link(c: Context, shopId: String, clientId: String, name: String): String? {
         val (j, e) = call(c, JSONObject().put("action", "posLink").put("shopId", shopId).put("clientId", clientId).put("name", name))
         if (j == null) return e
-        prefs(c).edit().remove("seen").remove("last").remove("hist").apply()
+        prefs(c).edit().remove("seen").remove("last").remove("hist2").apply()
         return loadShops(c)
     }
 
@@ -62,7 +62,7 @@ object MyAccounts {
     fun pick(c: Context, shopId: String, posName: String): String? {
         val (j, e) = call(c, JSONObject().put("action", "posPick").put("shopId", shopId).put("posName", posName))
         if (j == null) return e
-        prefs(c).edit().remove("seen").remove("last").remove("hist").apply()
+        prefs(c).edit().remove("seen").remove("last").remove("hist2").apply()
         return loadShops(c)
     }
     fun choices(c: Context): List<String> = shopsCached(c)?.optJSONArray("choices")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
@@ -85,7 +85,7 @@ object MyAccounts {
         return runCatching { ((f.parse(today)!!.time - f.parse(day)!!.time) / 86400000L).toInt() }.getOrDefault(9999)
     }
     fun rowDay(x: JSONObject): String = x.optString("day").takeIf { Regex("^\\d{4}-\\d{2}-\\d{2}").containsMatchIn(it) }?.take(10) ?: x.optString("at").take(10)
-    private fun hist(c: Context): JSONObject = prefs(c).getString("hist", null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    private fun hist(c: Context): JSONObject = prefs(c).getString("hist2", null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
     private fun linked(c: Context): Map<String, String> = shopList(c).mapNotNull { s -> s.optJSONObject("account")?.optString("id")?.takeIf { it.isNotBlank() }?.let { s.optString("id").ifBlank { s.optString("shopId") } to it } }.toMap()
 
     fun load(c: Context): String? {
@@ -127,7 +127,7 @@ object MyAccounts {
             e.put("done", dayOf(now - 86400000L))   // لحد امبارح بقى محفوظ ومقفول
             h.put(sid, e)
         }
-        prefs(c).edit().putString("hist", h.toString()).apply()
+        prefs(c).edit().putString("hist2", h.toString()).remove("hist").apply()
         // العرض: من المحفوظ، بفترة الأيام المختارة
         val start = dayOf(now - (d - 1) * 86400000L)
         val shops = JSONArray()
