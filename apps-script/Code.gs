@@ -1259,9 +1259,15 @@ function posSheet_(d) {
       one.prev = prev ? Number(prev[1].replace(/,/g, '')) : null;
       (t.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) || []).forEach(function (tr) {
         const cells = (tr.match(/<td[^>]*>[\s\S]*?<\/td>/g) || []).map(posText_);
-        if (cells.length < 8 || !/^\d+$/.test(cells[0]) || !/^\d{4}-\d{2}-\d{2}/.test(cells[1])) return;
+        if (cells.length < 6 || !/^\d+$/.test(cells[0]) || !/^\d{4}-\d{2}-\d{2}/.test(cells[1])) return;
         const n = function (x) { return Number(String(x || '').replace(/,/g, '')) || 0; };
-        one.rows.push({ at: cells[1], day: cells[2], to: n(cells[3]), from: n(cells[4]), balance: n(cells[5]), what: cells[6], safe: cells[7], notes: cells.length > 10 ? cells[10] : (cells.length > 9 ? cells[9] : '') });
+        if (cells.length >= 8 && /^\d{4}-\d{2}-\d{2}/.test(cells[2])) {
+          // البدر الجديد (modern): م · تاريخ السيرفر · التاريخ · صادر له · مدفوع منه · الرصيد · البيان · الخزنة · نوع الخزنة · … ملاحظات
+          one.rows.push({ at: cells[1], day: cells[2], to: n(cells[3]), from: n(cells[4]), balance: n(cells[5]), what: cells[6], safe: cells[7], notes: cells.length > 10 ? cells[10] : (cells.length > 9 ? cells[9] : '') });
+        } else {
+          // البدر القديم (زي الدواجن): م · التاريخ · صادر له · مدفوع منه · الرصيد · البيان · ملاحظات — من غير وقت ولا خزنة
+          one.rows.push({ at: cells[1], day: cells[1].slice(0, 10), to: n(cells[2]), from: n(cells[3]), balance: n(cells[4]), what: cells[5], safe: '', notes: cells[6] || '' });
+        }
       });
       one.balance = one.rows.length ? one.rows[one.rows.length - 1].balance : one.prev;
     } catch (e) { one.error = String(e.message || e) === 'poslogin' ? 'poslogin' : 'pos'; }
