@@ -1551,7 +1551,9 @@ function SmsForward({ shop, shops = [], wallets, lines = null }) {
       make(w, 'shop', line);
     });
   }, [keysLoaded, keys, wallets, lines, shop]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!wallets.length || !CLOUD.url) return null;
+  // روابط محافظ اتقفلت من «المحافظ المفعّلة للمحل»: واقفة ومش بتظهر على الموبايل، وتتلغي من هنا
+  const closed = keys.filter((k) => !wallets.some((w) => w.key === k.wallet));
+  if ((!wallets.length && !closed.length) || !CLOUD.url) return null;
   const linkOf = (k) => `${CLOUD.url}?k=${k.id}`;
   const holderName = (h) => (h === 'shop' ? 'موبايل المحل' : people.find((u) => u.id === h)?.name || '');
   const pick = async (w, k, h) => {
@@ -1634,6 +1636,18 @@ function SmsForward({ shop, shops = [], wallets, lines = null }) {
           </div>
         );
       })}
+      {closed.length > 0 && (
+        <div className="stack" style={{ background: '#fff', borderRadius: 20, padding: '12px 14px', gap: 8 }}>
+          <strong>🚫 روابط محافظ مقفولة</strong>
+          <span className="tiny muted" style={{ lineHeight: 1.7 }}>المحفظة المقفولة مش بتظهر على الموبايل ورسايلها مش بتتسجل (بعد «حفظ التعديلات»). لو علّمت عليها تاني فوق رابطها بيرجع يشتغل، ولو مش محتاجها الغيه.</span>
+          {closed.map((k) => (
+            <div key={k.id} className="spread">
+              <span className="small">{WALLETS.find((w) => w.key === k.wallet)?.label || k.wallet}{holderName(k.holder) ? ` · ${holderName(k.holder)}` : ''}</span>
+              <button type="button" className="btn sm soft" style={{ height: 44, color: '#C62828' }} onClick={() => remove(k)}>إلغاء الرابط</button>
+            </div>
+          ))}
+        </div>
+      )}
       <ShopPhone shop={shop} />
       <SmsFormats onTeach={() => setTeach('')} />
       {teach !== null && <TeachSms sample={teach} onClose={() => setTeach(null)} />}

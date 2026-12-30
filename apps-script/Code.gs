@@ -443,6 +443,8 @@ function smsOne_(key, text) {
   const sr = req_('get', FS + '/shops/' + k.shopId);
   const shop = sr.code === 200 ? fields_(sr.json) : {};
   const wallet = k.wallet || 'insta';
+  // الموبايل بيحدّث محافظه كل كام ساعة، فممكن يفضل يبعت على رابط محفظة اتقفلت: منسجلش حاجة
+  if (!walletOn_(k, function (id) { return id === k.shopId ? (sr.code === 200 ? shop : null) : getShop_(id); })) return { ok: true, skipped: true, off: true };
   const shopMode = (shop.walletModes || {})[wallet] === 'shop';
   const okMsg = !!p && (shopMode || p.dir === 'in');
   req_('patch', FS + '/smsKeys/' + key + '?updateMask.fieldPaths=lastAtMs&updateMask.fieldPaths=lastText&updateMask.fieldPaths=lastOk',
@@ -548,18 +550,29 @@ function mateOf_(shopId, wallet, p, now, src) {
 // صاحب الأكونت يدخل التطبيق فيجيله المحافظ اللي باسمه؛ وموبايل المحل يتربط مرة بكود/QR من الإعدادات.
 const WALLET_NAMES_ = { insta: 'انستاباي', insta2: 'انستاباي شخصي', vf: 'فودافون كاش', vf2: 'فودافون كاش شخصي', nbe: 'الأهلي فون كاش', insta3: 'انستاباي فرعي', vf3: 'فودافون كاش فرعي' };
 const WEB_KEY_ = 'AIzaSyCRCvSveuol7K9eQdDVTPEFundBVD8HtWs'; // مفتاح Firebase العام (نفس اللي في التطبيق)
+// محفظة اتقفلت من «المحافظ المفعّلة للمحل» = رابطها يقف: متظهرش على الموبايل ورسايلها متتسجلش، ولو اتفتحت تاني يرجع لوحده.
+// رابط بيوصل لكذا فرع يفضل شغال طول ما فرع واحد فيهم فاتح المحفظة. لو مقدرناش نقرا محل: نسيبه شغال (منضيّعش تحويل).
+function walletOn_(k, shopOf) {
+  const w = k.wallet || 'insta';
+  const ids = [k.shopId].concat(k.shopIds || []).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+  return !ids.length || ids.some(function (id) {
+    const s = shopOf(id);
+    return !s || (s.wallets || ['insta', 'vf']).indexOf(w) >= 0;
+  });
+}
 function keysWhere_(filters) {
   const where = filters.length === 1 ? filters[0] : { compositeFilter: { op: 'AND', filters: filters } };
   const r = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'smsKeys' }], where: where } });
   const base = ScriptApp.getService().getUrl();
   const shopNames = {};
   const shopLines = {};
-  return ((r.json || []).filter(function (x) { return x.document; })).map(function (x) {
+  const seenShops = {};
+  const shopOf = function (id) { if (!(id in seenShops)) seenShops[id] = getShop_(id); return seenShops[id]; };
+  return ((r.json || []).filter(function (x) { return x.document && walletOn_(fields_(x.document), shopOf); })).map(function (x) {
     const f = fields_(x.document);
     const id = x.document.name.split('/').pop();
     if (!(f.shopId in shopNames)) {
-      const sr = req_('get', FS + '/shops/' + f.shopId);
-      const sf = sr.code === 200 ? fields_(sr.json) : {};
+      const sf = shopOf(f.shopId) || {};
       shopNames[f.shopId] = sf.name || f.shopName || '';
       shopLines[f.shopId] = (sf.vfLines && sf.vfLines.length === 2) ? sf.vfLines : null;
     }
