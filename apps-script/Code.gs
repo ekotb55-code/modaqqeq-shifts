@@ -322,6 +322,7 @@ function doPost(e) {
     if (body.action === 'delivDue') return json_(delivDue_(body));
     if (body.action === 'asst') return json_(asst_(body));
     if (body.action === 'asstOn') return json_(asstOn_(body.uid));
+    if (body.action === 'wsum') return json_(wsum_(body));
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
 }
@@ -2244,6 +2245,106 @@ function val_(v) {
   return null;
 }
 
+
+// ───────── ملخص الشغل تحت فاتورة العميل (داش بورد الدعم · الحسابات) ─────────
+// الشاشة: accounts.js في modaqqeq-dashboard. فواتير المشتريات من شيتها، والورديات والعجز والزيادة من فايربيز.
+// • الصلاحية من «دليل الموظفين» (accMe): 1 يشوف • 2 يثبّت الأرقام • 3 (صاحب الحسابات) يعدّل ويحدّث.
+// • الملخص بيتحفظ في workSums/{العميل_الشهر} فمبيتغيّرش بعد ما الفاتورة تتبعت. محدش بيقراه غير السكريبت.
+// • العجز والزيادة من سجل «العجز والزيادة»: المبلغ بعد المراجعة، واللي «اتلقى» مابيتحسبش. من غير أسامي كاشيرات.
+// • التحميل والتفريغ على سيرفر تاني، فالشاشة بتعدّهم وبتبعت العدد (loads).
+const WSUM_KEYS_ = ['invN', 'invA', 'shiftN', 'shortN', 'shortA', 'overN', 'overA', 'loadN', 'unloadN'];
+function wsum_(d) {
+  try {
+    const lv = wsumLv_(d.token), cid = String(d.cid || ''), month = String(d.month || '');
+    if (!/^[A-Za-z0-9]{4,40}$/.test(cid) || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('اختار العميل والشهر');
+    const url = FS + '/workSums/' + cid + '_' + month;
+    if (d.op === 'save') {
+      if (lv < 3) throw new Error('التعديل لصاحب الحسابات بس');
+      const it = d.item || {}, o = { hide: it.hide === true, edited: true, till: /^\d{4}-\d{2}-\d{2}$/.test(String(it.till || '')) ? it.till : wsumTill_(month) };
+      WSUM_KEYS_.forEach(function (k) {
+        const n = Number(it[k] || 0);
+        if (!isFinite(n) || n < 0 || n > 1e9 || (/N$/.test(k) && n % 1)) throw new Error('فيه رقم مكتوب غلط');
+        o[k] = Math.round(n * 100) / 100;
+      });
+      return wsumPut_(url, o, d);
+    }
+    if (!d.fresh) {
+      const r = req_('get', url);
+      if (r.code === 200) return { ok: true, saved: true, sum: fields_(r.json), miss: [] };
+      if (r.code !== 404) throw new Error('سيرفر الورديات مش بيرد دلوقتي - جرّب تاني');
+    } else if (lv < 3) throw new Error('تحديث الأرقام لصاحب الحسابات بس');
+    const c = wsumCalc_(d.names, month), l = d.loads || {};
+    c.sum.loadN = Math.max(0, Math.floor(Number(l.load) || 0)); c.sum.unloadN = Math.max(0, Math.floor(Number(l.unload) || 0));
+    c.sum.till = wsumTill_(month); c.sum.hide = d.hide === true; c.sum.edited = false;
+    if (d.freeze === true && lv >= 2) { const o = wsumPut_(url, c.sum, d); o.miss = c.miss; return o; }
+    return { ok: true, saved: false, sum: c.sum, miss: c.miss };
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+}
+function wsumPut_(url, o, d) {
+  o.by = String(d.by || '').slice(0, 60); o.atMs = Date.now();
+  if (req_('patch', url, { fields: toFields_(o) }).code !== 200) throw new Error('الملخص ما اتحفظش - جرّب تاني');
+  return { ok: true, saved: true, sum: o, miss: [] };
+}
+function wsumDay_(v) { const x = v instanceof Date ? v : new Date(v); return v && !isNaN(x) ? Utilities.formatDate(x, 'Africa/Cairo', 'yyyy-MM-dd') : ''; }
+function wsumTill_(m) {
+  const t = wsumDay_(new Date()), last = m + '-' + ('0' + new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate()).slice(-2);
+  return t < last ? t : last;
+}
+function wsumLv_(token) {
+  if (!token) throw new Error('انتهت الجلسة - ادخل تاني');
+  const cache = CacheService.getScriptCache(), k = 'wsumLv_' + md5_(token), hit = cache.get(k);
+  if (hit) return Number(hit);
+  let j = null;
+  try { j = JSON.parse(UrlFetchApp.fetch(ABO_API + '?action=accMe&data=' + encodeURIComponent(JSON.stringify({ token: String(token) })), { muteHttpExceptions: true }).getContentText('UTF-8')); } catch (e) { j = null; }
+  if (!j) throw new Error('مقدرتش أتأكد من حسابك - جرّب تاني');
+  if (!j.ok) throw new Error(j.error || 'مقدرتش أتأكد من حسابك - جرّب تاني');
+  if (!(Number(j.lv) > 0)) throw new Error('الحسابات مش متاحة ليك - كلّم المدير');
+  cache.put(k, String(j.lv), 300);
+  return Number(j.lv);
+}
+function wsumCalc_(names, month) {
+  const list = (Array.isArray(names) ? names : []).slice(0, 200).map(String), s = {}, miss = [], ids = {}, pur = {};
+  WSUM_KEYS_.forEach(function (k) { s[k] = 0; });
+  const q = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'shops' }], select: { fields: ['name', 'purchasesName'].map(function (f) { return { fieldPath: f }; }) }, limit: 1000 } });
+  if (q.code !== 200) throw new Error('سيرفر الورديات مش بيرد دلوقتي - جرّب تاني');
+  const shops = (q.json || []).filter(function (x) { return x.document; }).map(function (x) { const f = fields_(x.document); return { id: x.document.name.split('/').pop(), n: normShop_(f.name), p: normShop_(f.purchasesName) }; });
+  list.forEach(function (name) {
+    const k = normShop_(name); if (!k) return;
+    pur[k] = 0;
+    // الربط بالاسم كامل بس. اسمين على نفس المحل = مش متأكدين، فمابنحسبش ونقول
+    let hit = shops.filter(function (x) { return x.p === k; });
+    if (!hit.length) hit = shops.filter(function (x) { return x.n === k; });
+    if (hit.length === 1) ids[hit[0].id] = 1;
+    else miss.push({ n: name, w: hit.length ? 'dup' : 'shifts' });
+  });
+  const t = purRows_(purSS_(), 'الفواتير');
+  ['المحل', 'الحالة', 'وقت الإدخال', 'الإجمالي'].forEach(function (c) { if (!(c in t.m)) throw new Error('شيت المشتريات ناقص عمود «' + c + '»'); });
+  t.rows.forEach(function (r) {
+    const k = normShop_(r[t.m['المحل']]); if (!(k in pur)) return;
+    pur[k]++;
+    if (String(r[t.m['الحالة']]).trim() !== 'تم الإدخال' || wsumDay_(r[t.m['وقت الإدخال']]).slice(0, 7) !== month) return;
+    s.invN++; s.invA += Number(String(r[t.m['الإجمالي']]).replace(/٫/g, '.').replace(/[٬,]/g, '')) || 0;
+  });
+  list.forEach(function (name) { if (pur[normShop_(name)] === 0) miss.push({ n: name, w: 'pur' }); });
+  const all = Object.keys(ids);
+  for (let i = 0; i < all.length; i += 30) {
+    const part = all.slice(i, i + 30), closed = {};
+    wsumRows_('shifts', part, month, ['status']).forEach(function (x) { if (x.status === 'closed') { closed[x.id] = 1; s.shiftN++; } });
+    wsumRows_('ledger', part, month, ['kind', 'amount', 'adjustedAmount', 'status']).forEach(function (x) {
+      const a = Number(x.adjustedAmount === undefined || x.adjustedAmount === null ? x.amount : x.adjustedAmount) || 0;
+      if (!closed[x.id] || x.status === 'found' || !(a > 0)) return;
+      if (x.kind === 'shortage') { s.shortN++; s.shortA += a; } else if (x.kind === 'overage') { s.overN++; s.overA += a; }
+    });
+  }
+  ['invA', 'shortA', 'overA'].forEach(function (k) { s[k] = Math.round(s[k] * 100) / 100; });
+  return { sum: s, miss: miss };
+}
+function wsumRows_(col, ids, month, keep) {
+  const r = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: col }], select: { fields: keep.map(function (f) { return { fieldPath: f }; }) },
+    where: { compositeFilter: { op: 'AND', filters: [eqF_('month', month), { fieldFilter: { field: { fieldPath: 'shopId' }, op: 'IN', value: { arrayValue: { values: ids.map(function (x) { return { stringValue: x }; }) } } } }] } } } });
+  if (r.code !== 200) throw new Error('سيرفر الورديات مش بيرد دلوقتي - جرّب تاني');
+  return (r.json || []).filter(function (x) { return x.document; }).map(function (x) { const f = fields_(x.document); f.id = x.document.name.split('/').pop(); return f; });
+}
 
 // ───────── التحديث التلقائي من GitHub ─────────
 // كل 10 دقايق السكريبت بيشوف apps-script/Code.gs و appsscript.json على فرع main في GitHub.
