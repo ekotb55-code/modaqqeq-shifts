@@ -4,14 +4,17 @@ import { Icon, useToast } from './ui.jsx';
 // ───── "حدّث" button + notice when a newer version of the app is on the site ─────
 // The installed app on a phone can stay open for days without reloading, so we compare the
 // app file name in the live index.html with the one running now.
-const runningJs = () => {
-  const el = document.querySelector('script[type="module"][src*="index-"]');
-  return el ? el.getAttribute('src').split('/').pop() : null;
+// اسم الملف الأساسي بيتاخد من وسم الصفحة نفسه (main-… أو att-… أو أي اسم)، مش من اسم ثابت:
+// لما الاسم اتغيّر من index- لـ main- الإشعار كان بطّل يظهر.
+const jsOf = (root) => {
+  const el = root.querySelector('script[type="module"][src*="assets/"]');
+  return el ? el.getAttribute('src').split('/').pop().split('?')[0] : null;
 };
+const runningJs = () => jsOf(document);
 async function latestJs() {
   const r = await fetch(`./index.html?v=${Date.now()}`, { cache: 'no-store' });
-  const t = await r.text();
-  return (t.match(/index-[A-Za-z0-9_-]+\.js/) || [])[0] || null;
+  if (!r.ok) return null;
+  return jsOf(new DOMParser().parseFromString(await r.text(), 'text/html'));
 }
 async function applyUpdate() {
   try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch { /* ignore */ }
