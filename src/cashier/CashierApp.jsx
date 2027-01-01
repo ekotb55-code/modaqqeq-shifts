@@ -26,13 +26,32 @@ import { PhoneJardListener } from '../phoneJard.jsx';
 import { PhoneLinkQR } from '../phoneLink.jsx';
 import { NotifyBell, feed } from '../notify.jsx';
 import { isPhoneDevice } from '../device.js';
+import { forgetOpen, lostOpen, syncDevice, withLast } from '../lastHand.js';
 import AttendanceModal, { CheckStrip, ForgotStrip } from '../Attendance.jsx';
 
 export default function CashierApp({ profile }) {
   const toast = useToast();
   const shopId = profile.shopIds?.[0];
   const [photoOpen, setPhotoOpen] = useState(false);
-  const [shop, setShop] = useState(undefined);
+  const [raw, setRaw] = useState(undefined); // المحل زي ما وصل، وfresh: جاي من السيرفر مش من نسخة الكاشير على الجهاز
+  const [fresh, setFresh] = useState(false);
+  const [devTick, setDevTick] = useState(0);
+  const shop = useMemo(() => withLast(raw, { fresh, uid: profile.id }), [raw, fresh, devTick, profile.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const f = (e) => { if (e.key?.startsWith('mdq-last-')) setDevTick((n) => n + 1); };
+    window.addEventListener('storage', f);
+    return () => window.removeEventListener('storage', f);
+  }, []);
+  // قبل الاستلام بنستنى السيرفر شوية. النت قاطع أو بطيء؟ نكمّل بآخر تسليم على الكمبيوتر
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (ready) return undefined;
+    if (fresh) { setReady(true); return undefined; }
+    const t = setTimeout(() => setReady(true), navigator.onLine ? 8000 : 600);
+    const down = () => setReady(true);
+    window.addEventListener('offline', down);
+    return () => { clearTimeout(t); window.removeEventListener('offline', down); };
+  }, [fresh, ready]);
   const [pub, setPub] = useState(null);
   const [shift, setShift] = useState(null);
   const [entries, setEntries] = useState([]);
@@ -102,10 +121,25 @@ export default function CashierApp({ profile }) {
 
   useEffect(() => {
     if (!shopId) return undefined;
-    const a = onSnapshot(doc(db, 'shops', shopId), (s) => setShop(s.exists() ? { ...DEFAULT_SHOP, ...s.data(), id: s.id } : null), () => setShop(null));
+    const a = onSnapshot(doc(db, 'shops', shopId), { includeMetadataChanges: true }, (s) => {
+      const v = s.exists() ? { ...DEFAULT_SHOP, ...s.data(), id: s.id } : null;
+      const live = !s.metadata.fromCache;
+      if (v && live && !s.metadata.hasPendingWrites) {
+        syncDevice(v);
+        const x = lostOpen(v, profile.id);
+        if (x) {
+          getDocFromServer(doc(db, 'shifts', x.open.id)).then((d) => {
+            if (d.exists() && d.data().status === 'open') return updateDoc(doc(db, 'shops', shopId), { [openKey(x.reg)]: x.open });
+            return null;
+          }).then(() => forgetOpen(shopId, profile.id)).catch(() => {});
+        }
+      }
+      setRaw(v);
+      setFresh(live);
+    }, () => setRaw(null));
     const b = onSnapshot(doc(db, 'shopsPublic', shopId), (s) => setPub(s.data() || null), () => {});
     return () => { a(); b(); };
-  }, [shopId]);
+  }, [shopId, profile.id]);
 
   useEffect(() => {
     const days = [todayKey(new Date()), todayKey(new Date(Date.now() - 864e5))];
@@ -183,9 +217,10 @@ export default function CashierApp({ profile }) {
   else if (viewId && !viewDoc) body = <Spinner text="بنفتح الوردية…" />;
   else if (showFollow) body = <Follow shift={followShift} shop={shop} profile={me} onNew={startNew} onEdit={() => setAttn(followShift)} newLabel={mine ? 'رجوع للوردية الحالية' : undefined} />;
   else if (!reg) body = <RegisterPicker shop={shop} pub={pub} regs={regs} onPick={setPickReg} />;
+  else if (!mine && !ready) body = <Spinner text="بنجيب آخر تسليم في المحل…" />;
   else if (open && !mine) body = <Blocked open={open} pub={pub} shopId={shop?.id} reg={reg} onOther={regs.length ? () => setPickReg(null) : null} />;
   else if (!mine && phoneOff) body = <ShopDeviceOnly what="receive" />;
-  else if (!mine) body = <Receive shop={rshop} reg={reg} profile={profile} onStarted={() => setScreen('dash')} onCancel={regs.length ? () => setPickReg(null) : null} />;
+  else if (!mine) body = <Receive offline={!fresh} shop={rshop} reg={reg} profile={profile} onStarted={() => setScreen('dash')} onCancel={regs.length ? () => setPickReg(null) : null} />;
   else if (!shift) body = <Spinner text="بنفتح ورديتك…" />;
   else if (phoneOff && (screen === 'receive' || screen === 'handover')) body = <ShopDeviceOnly what={screen} onBack={() => setScreen('dash')} />;
   else if (screen === 'receive') body = <Receive key="edit" entries={active} shop={rshop} reg={reg} profile={profile} editShift={shift} onStarted={() => setScreen('dash')} onCancel={() => setScreen('dash')} />;

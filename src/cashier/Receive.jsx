@@ -1,16 +1,17 @@
 import { useTour } from '../Tour.jsx';
 import { CASHIER_RECEIVE } from '../tours.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getDoc, collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where, writeBatch , SANDBOX } from '../fs.js';
 import { db } from '../firebase';
 import * as RF from 'firebase/firestore';
 import { ensureShiftNo } from '../shiftNo.js';
 import { Icon, useToast, WalletField, WALLET_LOOK, ZoomImage, clearDraft, useDraft } from '../ui.jsx';
 import { clearRemoteDraft, isDesktop, saveRemoteDraft, useRemoteDraft } from '../remoteDraft';
-import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, emptyBills, fmt, lastOf, machineKey, num, openKey, regName, timeStr, todayKey } from '../lib';
+import { MAIN_REG, WALLETS, splitPhotoKey, walletPhotoFields, inquiryFeeOf, sameAsHanded, partKey, partsText, walletEntered, walletLinesOf, walletPartsOf, walletSum, vaultsOf, colsFor, machineGroupsOf, machinePhotoLabel, walletModeOf, walletModesOf, billsTotal, dateStr, emptyBills, fmt, lastOf, machineKey, num, openKey, regName, timeStr, todayKey } from '../lib';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
 import CameraNotice from './CameraNotice.jsx';
 import { logAct } from '../activity.js';
+import { rememberOpen } from '../lastHand.js';
 import { receiveGapItems } from '../staff/ReceiveGaps.jsx';
 import { buildEditGap, gapCash, topupsOf } from '../receiveGap.js';
 import { pushEvent } from '../cloud.js';
@@ -26,7 +27,15 @@ function pushGap({ shopId, shiftId, to, from, items, after }) {
     body: `${after ? 'عدّل بعد ما بدأ · ' : ''}${list}${cash ? ` · ${cash > 0 ? '+' : ''}${fmt(cash)} ج` : ''} · مستني موافقتك` });
 }
 
-export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, editShift, entries = [], onCancel }) {
+// وصل تسليم أحدث والشاشة مفتوحة: الشاشة بتبدأ من جديد بأرقامه، واللي الكاشير كتبه بإيده بس هو اللي بيتنقل معاه.
+export default function Receive(props) {
+  const last = lastOf(props.shop, props.reg || MAIN_REG);
+  const typed = useRef(null);
+  const k = props.editShift ? `e:${props.editShift.id}` : `${last?.shiftId || 'first'}:${last?.at || ''}`;
+  return <ReceiveForm key={k} {...props} typedRef={typed} baseKey={k} />;
+}
+
+function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entries = [], onCancel, offline = false, typedRef, baseKey }) {
   useTour('c-receive', CASHIER_RECEIVE, { uid: profile.id, enabled: !editShift });
   const toast = useToast();
   const last = lastOf(shop, reg);
@@ -45,17 +54,20 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   });
 
   const er = editShift?.receive;
-  const dkey = `mdq-draft-recv-${shop.id}-${reg}-${profile.id}-${editShift ? editShift.id : last?.shiftId || 'first'}`;
-  const [bills, setBills] = useDraft(dkey, 'bills', er ? { ...emptyBills(), ...er.bills } : prevBills);
-  const [side, setSide] = useDraft(dkey, 'side', String(er ? num(er.side) : prevSide));
-  const [mvals, setMvals] = useDraft(dkey, 'mvals', er ? machines.map((m) => { const f = (er.machines || []).find((x) => x.machine === m.machine && x.account === m.account); return f ? String(f.value ?? '') : ''; }) : machines.map(() => ''));
-  const [photos, setPhotos] = useDraft(dkey, 'photos', {});
-  const [wphotos, setWphotos] = useDraft(dkey, 'wphotos', {});
+  const unknown = !editShift && !last && !!shop.lastUnknown?.[reg]; // النت قاطع ومفيش آخر تسليم على الكمبيوتر
+  const [moved] = useState(() => (!editShift && typedRef.current && typedRef.current.k !== baseKey ? typedRef.current : null));
+  const dkey = `mdq-draft-recv2-${shop.id}-${reg}-${profile.id}-${editShift ? editShift.id : last?.shiftId || 'first'}`;
+  const [newer] = useDraft(dkey, 'newer', !!moved?.any);
+  const [bills, setBills] = useDraft(dkey, 'bills', er ? { ...emptyBills(), ...er.bills } : moved?.bills || prevBills);
+  const [side, setSide] = useDraft(dkey, 'side', er ? String(num(er.side)) : moved?.side ?? (unknown ? '' : String(prevSide)));
+  const [mvals, setMvals] = useDraft(dkey, 'mvals', er ? machines.map((m) => { const f = (er.machines || []).find((x) => x.machine === m.machine && x.account === m.account); return f ? String(f.value ?? '') : ''; }) : machines.map((m) => moved?.mvals?.[machineKey(m)] ?? ''));
+  const [photos, setPhotos] = useDraft(dkey, 'photos', moved?.photos || {});
+  const [wphotos, setWphotos] = useDraft(dkey, 'wphotos', moved?.wphotos || {});
   const [busy, setBusy] = useState(false);
   // الاستلام بالموافقة: كل كارت فيه رقم وصورة تسليم اللي قبله، والكاشير يدوس «✓ تمام» (هو المسؤول عن الرقم) أو «✏️ غيّر».
   // oks: 'bills' | 'side' | 'w:<محفظة>' | 'm:<أول مكنة في المجموعة>' → 'ok' أو 'edit'
   const carry = !editShift && !!last?.shiftId;
-  const [oks, setOks] = useDraft(dkey, 'oks', {});
+  const [oks, setOks] = useDraft(dkey, 'oks', moved?.oks || {});
   const groups = machineGroupsOf(machines).filter((g) => !machines[g.items[0]].startZero);
   const groupOf = (i) => groups.find((g) => g.items.includes(i));
   // صور تسليم اللي قبله (مش بتترفع تاني: الوردية الجديدة بتشاور عليها)
@@ -121,9 +133,9 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   const prevParts = Object.fromEntries(walletKeys.map((w) => [w.key, last?.walletsTypedParts?.[w.key] || null]));
   const [wallets, setWallets] = useDraft(dkey, 'wallets', () => Object.fromEntries(walletKeys.flatMap((w) => {
     const lines = linesOf(w.key);
-    if (!lines) return [[w.key, er ? String(num(er.wallets?.[w.key])) : '']];
+    if (!lines) return [[w.key, er ? String(num(er.wallets?.[w.key])) : moved?.wallets?.[w.key] ?? '']];
     const old = er?.walletParts?.[w.key];
-    return lines.map((_, i) => [partKey(w.key, i), er ? String(num(old ? old[i] : i === 0 ? er.wallets?.[w.key] : 0)) : '']);
+    return lines.map((_, i) => [partKey(w.key, i), er ? String(num(old ? old[i] : i === 0 ? er.wallets?.[w.key] : 0)) : moved?.wallets?.[partKey(w.key, i)] ?? '']);
   })));
   const wSum = (k) => walletSum(wallets, k, linesOf(k));
   // انستاباي: نص جنيه رسوم الاستعلام اللي اتخصم بعد التسليم مش فرق
@@ -144,6 +156,21 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   const sideOk = carry && oks.side === 'ok' && !sideChanged;
   const typedW = walletKeys.filter((w) => wTyping(w.key));
   const typedG = groups.filter((g) => mTyping(g));
+  // اللي اتكتب بإيده لحد دلوقتي (مش اللي جاي من التسليم ولا اللي وافق عليه): يتنقل لو وصل تسليم أحدث
+  useEffect(() => {
+    if (editShift) return;
+    const wk = typedW.flatMap((w) => (linesOf(w.key) ? linesOf(w.key).map((_, i) => partKey(w.key, i)) : [w.key])).filter((x) => String(wallets[x] ?? '').trim() !== '' || wphotos[x]);
+    const mi = typedG.flatMap((g) => g.items).filter((i) => String(mvals[i] ?? '').trim() !== '' || photos[i]);
+    const sideTyped = unknown ? String(side).trim() !== '' : sideChanged;
+    const pick = (o, ks) => Object.fromEntries(ks.filter((x) => o[x] !== undefined).map((x) => [x, o[x]]));
+    typedRef.current = {
+      k: baseKey, any: changed > 0 || sideTyped || wk.length > 0 || mi.length > 0,
+      bills: changed > 0 ? bills : null, side: sideTyped ? side : undefined,
+      mvals: Object.fromEntries(mi.map((i) => [machineKey(machines[i]), mvals[i]])), wallets: pick(wallets, wk),
+      photos: pick(photos, mi), wphotos: pick(wphotos, wk),
+      oks: { ...Object.fromEntries(wk.map((x) => [`w:${splitPhotoKey(x)[0]}`, 'edit'])), ...Object.fromEntries(groups.filter((g) => g.items.some((i) => mi.includes(i))).map((g) => [`m:${g.items[0]}`, 'edit'])) },
+    };
+  });
   const gridVis = carry ? vis.filter((i) => typedG.includes(groupOf(i))) : vis;
   const undecided = !carry ? [] : [
     ...(changed === 0 && oks.bills !== 'ok' ? ['أكّد الدرج («✓ تمام» أو عدّل الفئات)'] : []),
@@ -153,6 +180,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
   ];
   // New receive: every wallet and machine number typed by hand, each with its photo (except what was approved as handed over).
   const missingNums = editShift ? [] : [
+    ...(unknown && !shop.noSide && String(side).trim() === '' ? ['اكتب مبلغ الجانبي'] : []),
     ...typedW.filter((w) => !walletEntered(wallets, w.key, linesOf(w.key))).map((w) => (linesOf(w.key) ? `اكتب رصيد الرقمين في ${w.label}` : `اكتب رصيد ${w.label}`)),
     ...(carry ? gridVis : vis).map((i) => (String(mvals[i] ?? '').trim() === '' ? `اكتب رصيد ${machines[i].machine} · ${machines[i].account}` : null)).filter(Boolean),
   ];
@@ -305,6 +333,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
         machines: machines.map((m, i) => ({ ...m, value: machineValue(m, i), photo: !!photos[i] || (carry && !!groupOf(i) && mOk(groupOf(i)) && !!hp.m[groupOf(i).items[0]]) })),
         ...(carry ? { approved: approvedOut() } : {}),
         prevShiftId: last?.shiftId || null,
+        ...(offline ? { offline: true, lastUnknown: unknown } : {}),
         prevCashier: last?.cashierName || null,
         prevDrawerTotal: billsTotal(prevBills),
         prevSide,
@@ -333,6 +362,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
           toShiftId: shiftRef.id, toCashier: profile.name, toUid: profile.id, atMs: now.getTime(), createdAt: serverTimestamp(),
         });
       }
+      rememberOpen(shop.id, profile.id, reg, { id: shiftRef.id, cashierUid: profile.id, cashierName: profile.name, openedAt: now.toISOString() }, last?.shiftId);
       const p = b.commit();
       p.then(() => ensureShiftNo(shiftRef.id)).catch(() => {});
       if (gap.length) {
@@ -360,7 +390,7 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
         addPhotoDoc(pb, shiftRef.id, { kind: 'machine', stage: 'receive', label: machinePhotoLabel(machines, i), data, check: 'pending', createdAt: serverTimestamp() });
         return pb.commit();
       }), (() => { const pb = writeBatch(db); walletPhotoDocs(pb, shiftRef.id); carriedDocs(pb, shiftRef.id); return pb.commit(); })()])).catch(() => {});
-      logAct('receive', `استلم الوردية${last ? ` من ${last.cashierName}` : ''} · الدرج ${fmt(billsTotal(bills))} ج${changed || sideChanged || mChanged || wChanged ? ' · عدّل في الأرقام' : ''}`, { shopId: shop.id, shiftId: shiftRef.id });
+      logAct('receive', `استلم الوردية${last ? ` من ${last.cashierName}` : ''} · الدرج ${fmt(billsTotal(bills))} ج${changed || sideChanged || mChanged || wChanged ? ' · عدّل في الأرقام' : ''}${offline ? ` · والنت قاطع${unknown ? ' ومن غير آخر تسليم' : ''}` : ''}`, { shopId: shop.id, shiftId: shiftRef.id });
       if (!navigator.onLine) toast('اتحفظ على الجهاز وهيترفع لما النت يرجع');
       else { await p; toast('اتأكد الاستلام · الوردية بدأت'); }
       clearDraft(dkey);
@@ -392,9 +422,20 @@ export default function Receive({ shop, reg = MAIN_REG, profile, onStarted, edit
       <div className="stack" style={{ gap: 4 }}>
         <div className="spread"><h1 className="title">{editShift ? 'تعديل الاستلام' : 'استلم الوردية'}{isSub ? ` · ${regName(shop, reg)}` : ''}</h1>{onCancel && <button type="button" className="btn soft sm" onClick={onCancel}>{editShift ? 'رجوع للعمليات' : 'اختار درج تاني'}</button>}</div>
         <span className="sub">
-          {last ? <>الأرقام دي من تسليم {last.cashierName} الساعة {timeStr(last.at)}. لو تمام دوس «تمام، استلمت»، ولو في فرق عدّله وهيتسجل.</> : isSub ? 'اكتب اللي في درجك دلوقتي قبل فكة الأساسي (غالبًا صفر). الفكة اللي الأساسي هيديهالك هتظهرلك بعد ما تستلم وتأكدها.' : 'دي أول وردية في المحل. عدّ الدرج واكتب الأرقام.'}
+          {last ? <>الأرقام دي من تسليم {last.cashierName} الساعة {timeStr(last.at)}. لو تمام دوس «تمام، استلمت»، ولو في فرق عدّله وهيتسجل.</> : isSub ? 'اكتب اللي في درجك دلوقتي قبل فكة الأساسي (غالبًا صفر). الفكة اللي الأساسي هيديهالك هتظهرلك بعد ما تستلم وتأكدها.' : unknown ? 'عدّ الدرج والجانبي واكتب كل الأرقام بإيدك.' : 'دي أول وردية في المحل. عدّ الدرج واكتب الأرقام.'}
         </span>
       </div>
+      {!editShift && offline && (
+        <div className="alert small" role="status" style={{ background: '#FFF1D6', color: '#7A4B00', fontWeight: 700, lineHeight: 1.8 }}>
+          {last ? <>📡 مش واصلين للسيرفر. دي أرقام آخر تسليم على الكمبيوتر ده: {last.cashierName} · {dateStr(last.at)} الساعة {timeStr(last.at)}. راجع الأرقام قبل ما تستلم.</>
+            : '📡 مش واصلين للسيرفر، وآخر تسليم مش محفوظ على الكمبيوتر ده. عدّ واكتب الأرقام بإيدك، أو استنى النت يرجع.'}
+        </div>
+      )}
+      {!editShift && newer && last && (
+        <div className="alert small" role="status" style={{ background: '#E3F0FF', color: '#0B3A75', fontWeight: 700, lineHeight: 1.8 }}>
+          🔄 وصل تسليم أحدث من {last.cashierName} الساعة {timeStr(last.at)}. الأرقام اتحدّثت، واللي كتبته بإيدك فضل زي ما هو. راجعه.
+        </div>
+      )}
       <section className="card tint-orange" style={{ gap: 12 }} data-tour="bills">
         <div className="spread">
           <h2 className="h2"><span className="dot" style={{ background: 'var(--orange)' }} />درج الكاشير</h2>

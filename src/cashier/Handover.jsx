@@ -10,6 +10,7 @@ import { newTransfer } from './Transfers.jsx';
 import { Bills, MachineRows, SideBox } from './parts.jsx';
 import CameraNotice from './CameraNotice.jsx';
 import { logAct } from '../activity.js';
+import { saveHandover } from '../lastHand.js';
 import { takePhoto } from '../phoneShot.jsx';
 import { setPhoto as addPhotoDoc } from '../cloud.js';
 import { pushEvent } from '../cloud.js';
@@ -187,6 +188,7 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
       walletsOpenFix: Object.fromEntries(shopWallets.filter((w) => needsOpen(w.key)).map((w) => [w.key, num(wopen[w.key])])),
     };
     
+    const lastRec = { shiftId: shift.id, cashierName: profile.name, cashierUid: profile.id, at: now.toISOString(), ...handover };
     try {
       const b = writeBatch(db);
       Object.entries(photos).forEach(([i, data]) => {
@@ -201,11 +203,14 @@ export default function Handover({ shop, shift, entries, incoming = [], profile,
       b.update(doc(db, 'shifts', shift.id), { status: 'submitted', submittedAt: serverTimestamp(), submittedAtLocal: now.toISOString(), handover, entryCount: entries.length });
       b.update(doc(db, 'shops', shop.id), {
         [openKey(reg)]: null,
-        [lastKey(reg)]: { shiftId: shift.id, cashierName: profile.name, cashierUid: profile.id, at: now.toISOString(), ...handover },
+        [lastKey(reg)]: lastRec,
       });
       const toMain = (keepDrawer === 'main' ? drawerTotal : 0) + (keepSide === 'main' ? num(side) : 0);
       if (isSub && toMain > 0) b.set(doc(collection(db, 'transfers')), newTransfer({ shop, shift, profile, toReg: MAIN_REG, amount: toMain, kind: 'handover' }));
+      // الكمبيوتر يفتكر آخر تسليم لكل الكاشيرية، ولو السيرفر رفضه يرجع للي قبله
+      const undoLast = saveHandover(shop.id, reg, lastRec);
       const p = b.commit();
+      p.catch(undoLast);
       logAct('handover', `سلّم الوردية · الدرج ${fmt(drawerTotal)} ج · ${entries.length} عملية`, { shopId: shop.id, shiftId: shift.id });
       pushEvent({ type: 'handover', shopId: shop.id, shiftId: shift.id, to: 'staff', title: `${profile.name} سلّم الوردية`, body: `${shop.name || ''} · مستنية مراجعتك` });
       const offline = !navigator.onLine;
