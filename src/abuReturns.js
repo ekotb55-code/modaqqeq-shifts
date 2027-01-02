@@ -29,3 +29,18 @@ export const shopReturns = (store) => call('retShift', { store });
 // الكاشير أخفى المرتجع من غير طباعة
 export const hideReturn = (store, id, by) => call('retHide', { store, id, by });
 export const markPrinted = (store, id, by) => call('retPrinted', { store, id, by });
+
+// الأصناف اللي كانت في المرتجع وما اتسلمتش ← { rep: [{name, qty}], wh: [{name, qty, note}] }
+// المندوب: من «فروق الاستلام» («الاسم (4): مش كامل - اتلغى» أو «الاسم: 4 ← 0 (الفرع مسحه)»). المخزن: من «تعديلات المراجع» (to = 0).
+export function droppedOf(r) {
+  const rep = [];
+  String(r?.recvNote || '').split(' • ').forEach((s) => {
+    const m = s.match(/^(.+) \((\d+(?:\.\d+)?)\): مش كامل/) || s.match(/^(.+): (\d+(?:\.\d+)?) ← 0(?: |$)/);
+    if (m) rep.push({ name: m[1].trim(), qty: Number(m[2]) });
+  });
+  const have = new Set([...(r?.lines || []), ...rep].map((l) => l.name)); // اتحذف ورجع تاني: ما يتكتبش محذوف
+  const wh = (Array.isArray(r?.rvCh) ? r.rvCh : [])
+    .filter((c) => c && c.name && Number(c.to) === 0 && Number(c.from) > 0 && !have.has(c.name))
+    .map((c) => ({ name: c.name, qty: Number(c.from), note: String(c.note || '').trim() }));
+  return { rep, wh };
+}

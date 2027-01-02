@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Icon, useToast } from '../ui.jsx';
 import { fmt } from '../lib';
 import { logAct } from '../activity.js';
-import { hideReturn, markPrinted, returnsStoreOf, shopReturns } from '../abuReturns.js';
+import { droppedOf, hideReturn, markPrinted, returnsStoreOf, shopReturns } from '../abuReturns.js';
 
 // مرتجعات أبو سمرة في الوردية: أول ما المرتجع يتسلم (من المندوب أو المخزن) بيظهر هنا بالكميات النهائية،
 // والكاشير يطبعه على برنتر المحل أو يخفيه. ممكن يطبعه تاني.
@@ -16,6 +16,22 @@ const dayOf = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNa
 // لسه ما اتطبعش، أو المندوب أظهره تاني بعد آخر طباعة
 const asked = (r) => !!r.shown && r.shown > (r.lastPrint || '');
 const isFresh = (r) => !r.prints || asked(r);
+
+// اللي ما اتسلمش (قرار 2/1/2027): تحت الإجمالي وعليه خط، المندوب رفضه أو المخزن حذفه. مش محسوب في الإجمالي
+function droppedHtml(r) {
+  const { rep, wh } = droppedOf(r);
+  if (!rep.length && !wh.length) return '';
+  const cut = 'text-decoration:line-through;text-decoration-thickness:1px';
+  const block = (title, list, foot) => (list.length ? `
+      <div style="text-align:right;font-weight:800;font-size:12pt;margin-top:8px">${title} (${fmt(list.length)})</div>
+      <table style="width:100%;border-collapse:collapse;font-size:11pt;text-align:center"><tbody>${list.map((l) => `
+        <tr style="border-bottom:1px dashed #999"><td style="text-align:right;padding:3px 0"><span style="${cut}">${esc(l.name)}</span>${l.note ? `<div style="font-size:9.5pt">السبب: ${esc(l.note)}</div>` : ''}</td><td style="font-weight:800;width:14mm"><span style="${cut}">${fmt(l.qty)}</span></td></tr>`).join('')}</tbody></table>${foot || ''}` : '');
+  return `<div style="border-top:2px solid #000;margin-top:8px">
+      ${block('✗ المندوب رفض استلام', rep, r.rvSign ? `<div style="text-align:right;font-size:9.5pt;margin-top:2px">أكد الرفض من الفرع: ${esc(r.rvSign)}</div>` : '')}
+      ${block('✗ المخزن حذف', wh)}
+      <div style="font-size:9.5pt;margin-top:5px">الأصناف دي مش محسوبة في الإجمالي</div>
+    </div>`;
+}
 
 function printReturn(r, shop) {
   let el = document.getElementById('receipt');
@@ -36,6 +52,7 @@ function printReturn(r, shop) {
         <tbody>${rows}</tbody>
       </table>
       <div style="display:flex;justify-content:space-between;font-weight:800;font-size:15pt;margin-top:6px"><span>الإجمالي</span><span>${fmt(r.total)} ج</span></div>
+      ${droppedHtml(r)}
     </div>`;
   document.body.classList.add('print-receipt');
   const done = () => { el.className = 'receipt'; document.body.classList.remove('print-receipt'); window.removeEventListener('afterprint', done); };
