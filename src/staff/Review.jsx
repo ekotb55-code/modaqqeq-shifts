@@ -18,6 +18,7 @@ import { logAct } from '../activity.js';
 import { openViewer } from '../viewer.jsx';
 import { photoSrc, pushEvent } from '../cloud.js';
 import { useEnsureShiftNos } from '../shiftNo.js';
+import { bundleOps } from '../bundles.js';
 
 const STATUS = {
   open: { label: 'شغالة', cls: 'info' },
@@ -231,9 +232,8 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
   // 1 receiving → 2 the cashier's operations, same kinds together → 3 machine / wallet differences
   // (they come after the operations, so no safe goes below zero on the system) → 4 service fees → 5 handover.
   const steps = useMemo(() => {
-    const op = (e) => ({ e });
     const sortBy = (l, f) => l.slice().sort((x, y) => String(f(x)).localeCompare(String(f(y)), 'ar') || String(x.createdAtLocal || '').localeCompare(String(y.createdAtLocal || '')));
-    const grp = (id, title, list, key) => ({ id, title, items: (key ? sortBy(list, key) : sortBy(list, () => '')).map(op), count: list.length, total: list.reduce((a, e) => a + num(e.amount), 0) });
+    const grp = (id, title, list, key) => ({ id, title, items: bundleOps(key ? sortBy(list, key) : sortBy(list, () => '')), count: list.length, total: list.reduce((a, e) => a + num(e.amount), 0) });
     const exp = opEntries.filter((e) => e.type === 'expense');
     const EXP_ORDER = ['supplier', 'advance', 'wage', 'delivery', 'shop'];
     const expKinds = [...new Set(exp.map((e) => e.kind || 'other'))].sort((x, y) => {
@@ -252,7 +252,7 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
       grp('liq', 'تسييل ونقل بين الخزن', opEntries.filter((e) => e.type === 'liquidate' || e.type === 'move'), (e) => e.type),
       grp('xo', 'فلوس لكاشير تاني', opEntries.filter((e) => e.type === 'xfer_out'), () => ''),
     ].filter((g) => g.items.length);
-    const known = new Set(ops.flatMap((g) => g.items.map((it) => it.e?.id).filter(Boolean)));
+    const known = new Set(ops.flatMap((g) => g.items.flatMap((it) => (it.b ? it.b.parts.map((e) => e.id) : [it.e?.id])).filter(Boolean)));
     const rest = opEntries.filter((e) => !known.has(e.id));
     if (rest.length) ops.push(grp('rest', 'عمليات تانية', rest));
     const pick = (f) => allMoves.filter(f).map((m) => ({ m }));
@@ -273,7 +273,8 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
   const toggleMove = (m) => setDoc(doc(db, 'reviews', shift.id), { shopId: shift.shopId, autoPosted: { [m.id]: !autoPosted[m.id] } }, { merge: true })
     .then(() => logAct('post', `${autoPosted[m.id] ? 'شال العلامة من' : 'علّم ✓ على'} «${m.title}» ${fmt(m.amount)} ج · وردية ${shift.cashierName}`, { shopId: shift.shopId, shiftId: shift.id }))
     .catch(() => toast('مش قادرين نحفظ', 'err'));
-  const leftEntries = opEntries.filter((e) => !e.posted).length;
+  // البند المتجمع بيتعد حركة واحدة (علامة ✓ واحدة)
+  const leftEntries = steps.flatMap((st) => st.groups.flatMap((g) => g.items)).filter((it) => (it.b ? !it.b.posted : it.e && !it.e.posted)).length;
   const leftMoves = [...moves, ...endMoves].filter((m) => !autoPosted[m.id]).length;
   const [typedDiff, setTypedDiff] = useState('');
   const expectAbs = sum.diff === null ? null : Math.round(Math.abs(sum.diff) * 100) / 100;
@@ -445,9 +446,17 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
   const setInOpen = (e) => updateDoc(doc(db, 'shifts', shift.id, 'entries', e.id), { inOpen: !e.inOpen, inOpenBy: profile.name })
     .then(() => logAct('entry_inopen', `${e.inOpen ? 'شال' : 'علّم'} «الشحنة كانت في رصيد الاستلام» · شحن آجل ${fmt(e.amount)} ج ${e.machine || ''}`, { shopId: shift.shopId, shiftId: shift.id }))
     .catch(() => toast('مقدرناش نحفظ · جرّب تاني', 'err'));
-  const togglePosted = (e) => updateDoc(doc(db, 'shifts', shift.id, 'entries', e.id), { posted: !e.posted, postedBy: profile.name })
+  const togglePosted = (e) => updateDoc(doc(db, 'shifts', shift.id, 'entries', e.id), { posted: !e.posted, postedBy: profile.name, postBatch: e.posted ? null : e.id })
     .then(() => logAct('post', `${e.posted ? 'شال العلامة من' : 'علّم ✓ على'} «${entryTitle(e)}» ${fmt(e.amount)} ج · وردية ${shift.cashierName}`, { shopId: shift.shopId, shiftId: shift.id }))
     .catch(() => toast('مش قادرين نحفظ', 'err'));
+  // بند متجمع: علامة واحدة على كل العمليات اللي جواه، مع بعض
+  const toggleBundle = (b) => {
+    const wb = writeBatch(db);
+    b.parts.forEach((e) => wb.update(doc(db, 'shifts', shift.id, 'entries', e.id), { posted: !b.posted, postedBy: profile.name, postBatch: b.posted ? null : b.parts[0].id }));
+    return wb.commit()
+      .then(() => logAct('post', `${b.posted ? 'شال العلامة من' : 'علّم ✓ على'} «${b.title}» ${b.parts.length} عملية · ${fmt(b.amount)} ج · وردية ${shift.cashierName}`, { shopId: shift.shopId, shiftId: shift.id }))
+      .catch(() => toast('مش قادرين نحفظ', 'err'));
+  };
   const photoOf = (id) => { const p = photos.find((x) => x.id === id); return p ? { ...p, src: photoSrc(shift.id, p) } : null; };
   const checkPhoto = (p, check) => updateDoc(doc(db, 'shifts', shift.id, 'photos', p.id), { check, checkedBy: profile.name, checkedAt: serverTimestamp() })
     .then(() => logAct('photo', `${check === 'ok' ? 'علّم صورة «' + p.label + '» مطابقة' : check === 'bad' ? 'علّم صورة «' + p.label + '» مش مطابقة' : 'شال العلامة من صورة «' + p.label + '»'} · وردية ${shift.cashierName}`, { shopId: shift.shopId, shiftId: shift.id })).catch(() => toast('مش قادرين نحفظ', 'err'));
@@ -484,18 +493,19 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
   };
 
   // One operation row (used for both "عمليات الكاشير" and "الجانبي").
-  const renderOp = (e) => {
+  // inBundle: جوه بند متجمع، فالعلامة على البند كله مش على العملية.
+  const renderOp = (e, inBundle = false) => {
     const ph = e.photoId && photoOf(e.photoId);
     const name = e.sub || e.reason || e.machine || '';
     const dir = dirOf(e, shop);
     return (
       <div key={e.id} className="list-row">
         <label style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 260px', minWidth: 0 }}>
-          <input type="checkbox" checked={!!e.posted} onChange={() => togglePosted(e)} disabled={!canReview} style={{ width: 20, height: 20, accentColor: 'var(--blue)' }} />
+          {!inBundle && <input type="checkbox" checked={!!e.posted} onChange={() => togglePosted(e)} disabled={!canReview} style={{ width: 20, height: 20, accentColor: 'var(--blue)' }} />}
           <span className="stack" style={{ gap: 1 }}>
             <span style={{ fontWeight: 700 }}>{entryTitle(e)}{e.newItem && <span className="badge warn" style={{ marginInlineStart: 6 }}>جديد</span>}</span>
             <span className="tiny muted">{timeStr(e.createdAt || e.createdAtLocal)} · {e.type === 'topup' && e.credit ? `مندوب ${e.machine || ''} (دائن)` : (SRC_LABEL[e.src] || safeLabel(e.src, shop))}{e.type === 'liquidate' ? ` ← ${safeLabel(e.to, shop)}` : ''}{e.type === 'topup' ? ` ← ${e.machine || ''}${e.account && e.account !== 'الرصيد' ? ` · ${e.account}` : ''}` : ''}{e.type === 'repPay' ? ` ← مندوب ${e.machine || ''}` : ''}</span>
-            {dir && <span style={{ alignSelf: 'flex-start', marginTop: 3, padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 800, ...DIR_STYLE[dir.kind] }}>{dir.text}</span>}
+            {dir && !inBundle && <span style={{ alignSelf: 'flex-start', marginTop: 3, padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 800, ...DIR_STYLE[dir.kind] }}>{dir.text}</span>}
           </span>
         </label>
         {e.type === 'topup' && e.credit && (canReview && !closed
@@ -716,7 +726,9 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
                 )}
                 {g.items.map((it) => (it.m
                   ? <MoveRow key={it.m.id} m={it.m} on={!!autoPosted[it.m.id]} onToggle={() => toggleMove(it.m)} canReview={canReview} photoOf={photoOf} onView={setView} />
-                  : renderOp(it.e)))}
+                  : it.b
+                    ? <BundleRow key={it.b.id} b={it.b} from={SRC_LABEL[it.b.src] || safeLabel(it.b.src, shop)} dir={dirOf(it.b.parts[0], shop)} onToggle={() => toggleBundle(it.b)} canReview={canReview} shareMode={shareMode} renderPart={(e) => renderOp(e, true)} />
+                    : renderOp(it.e)))}
               </div>
             ))}
           </div>
@@ -842,6 +854,27 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
         )}
       </div>
       <PhotoView src={view} onClose={() => setView(null)} />
+    </div>
+  );
+}
+
+// انستاباي / محفظة اتسجلت كذا مرة: بند واحد بإجمالي واحد، والتفاصيل (الوقت والصورة والتعديل) بتتفتح من تحته.
+function BundleRow({ b, from, dir, onToggle, canReview, shareMode, renderPart }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="list-row" style={{ background: b.posted ? undefined : '#F2F7FF' }}>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 260px', minWidth: 0 }}>
+        <input type="checkbox" checked={b.posted} onChange={onToggle} disabled={!canReview} style={{ width: 20, height: 20, flexShrink: 0, accentColor: 'var(--blue)' }} />
+        <span className="stack" style={{ gap: 1, minWidth: 0 }}>
+          <span style={{ fontWeight: 700 }}>{b.title}<span className="tiny muted" style={{ fontWeight: 500 }}> · {b.parts.length} تحويل</span></span>
+          <span className="tiny muted">{from} ← {b.title}</span>
+          <span className="small" style={{ fontWeight: 700, direction: 'ltr', textAlign: 'right' }}>{b.parts.map((e) => fmt(e.amount)).join(' + ')}</span>
+          {dir && <span style={{ alignSelf: 'flex-start', marginTop: 3, padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 800, ...DIR_STYLE[dir.kind] }}>{dir.text}</span>}
+        </span>
+      </label>
+      {!shareMode && <button type="button" className="btn soft sm no-print" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'اقفل التفاصيل' : 'التفاصيل والصور'}</button>}
+      <span style={{ display: 'flex', alignItems: 'center', fontWeight: 700, fontSize: 16, minWidth: 90, justifyContent: 'flex-end' }}>{fmt(b.amount)}<CopyBtn value={fmt(b.amount)} label="نسخ الإجمالي" /></span>
+      {open && <div style={{ flex: '1 1 100%', background: 'var(--bg)', borderRadius: 16, padding: '2px 12px' }}>{b.parts.map((e) => renderPart(e))}</div>}
     </div>
   );
 }
