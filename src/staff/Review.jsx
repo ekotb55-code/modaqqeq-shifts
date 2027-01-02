@@ -13,7 +13,7 @@ import Statements from './Statements.jsx';
 import ForceClose from './ForceClose.jsx';
 import ShiftChat from '../ShiftChat.jsx';
 import { DeletedList, entryTitle } from '../cashier/Dash.jsx';
-import { GapStrip, ReceiveGapsCard, useNextShift, useShiftGap } from './ReceiveGaps.jsx';
+import { GapStrip, ReceiveGapsCard, StaffSideGap, useNextShift, useShiftGap } from './ReceiveGaps.jsx';
 import { logAct } from '../activity.js';
 import { openViewer } from '../viewer.jsx';
 import { photoSrc, pushEvent } from '../cloud.js';
@@ -280,6 +280,7 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
   const expectAbs = sum.diff === null ? null : Math.round(Math.abs(sum.diff) * 100) / 100;
   const typedOk = expectAbs !== null && typedDiff.trim() !== '' && Math.round(num(typedDiff) * 100) / 100 === expectAbs;
   const blockers = [
+    inGap?.status === 'pending' && `فرق استلام ${shift.cashierName} من ${inGap.fromCashier} لسه مستني · اعتمده أو ارفضه الأول`,
     outGap?.status === 'pending' && `${outGap.toCashier} استلم من ${shift.cashierName} بأرقام مختلفة · اعتمد الفرق أو ارفضه الأول`,
     leftMoves + leftEntries > 0 && `فاضل ${leftMoves + leftEntries} حركة ما اتعلّمش عليها`,
     unchecked > 0 && `فاضل ${unchecked} صورة ما اتراجعتش`,
@@ -639,8 +640,9 @@ export function ShiftDetail({ shift, shop: fullShop, profile, canReview, shareMo
         </section>
       )}
 
-      {inGap && <GapStrip g={inGap} profile={profile} shop={fullShop} />}
-      {outGap && <GapStrip g={outGap} profile={profile} shop={fullShop} />}
+      {inGap && <GapStrip next={shift} g={inGap} profile={profile} shop={fullShop} />}
+      {outGap && <GapStrip next={nextShift} g={outGap} profile={profile} shop={fullShop} />}
+      {seesGaps && canReview && !closed && !shop?.noSide && rcv.prevShiftId && inGap?.status !== 'pending' && <StaffSideGap shift={shift} shop={shop} entries={entries} profile={profile} />}
       {rcv.diffFromPrev && !inGap && <div className="alert warn small">الكاشير عدّل في أرقام الاستلام{shift.receiveEdits ? ` (${shift.receiveEdits} مرة بعد ما بدأ)` : ''} · اللي قبله سلّم درج {fmt(rcv.prevDrawerTotal)} وجانبي {fmt(rcv.prevSide)}، وهو استلم درج {fmt(rcv.drawerTotal)} وجانبي {fmt(rcv.side)}</div>}
       <Statements c={sum} shift={shift} shop={shop} />
       {canReview && !shareMode && ['submitted', 'reviewing'].includes(status) && sum.machineMoves.filter((x) => x.pct).map((x) => (

@@ -13,7 +13,7 @@ import CameraNotice from './CameraNotice.jsx';
 import { logAct } from '../activity.js';
 import { rememberOpen } from '../lastHand.js';
 import { receiveGapItems } from '../staff/ReceiveGaps.jsx';
-import { buildEditGap, gapCash, topupsOf } from '../receiveGap.js';
+import { buildEditGap, canReportSide, closedHours, gapCash, sideStays, topupsOf } from '../receiveGap.js';
 import { pushEvent } from '../cloud.js';
 import { takePhoto } from '../phoneShot.jsx';
 import { photoSrc, setPhoto as addPhotoDoc } from '../cloud.js';
@@ -59,7 +59,17 @@ function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entr
   const dkey = `mdq-draft-recv2-${shop.id}-${reg}-${profile.id}-${editShift ? editShift.id : last?.shiftId || 'first'}`;
   const [newer] = useDraft(dkey, 'newer', !!moved?.any);
   const [bills, setBills] = useDraft(dkey, 'bills', er ? { ...emptyBills(), ...er.bills } : moved?.bills || prevBills);
-  const [side, setSide] = useDraft(dkey, 'side', er ? String(num(er.side)) : moved?.side ?? (unknown ? '' : String(prevSide)));
+  // الجانبي رقم ثابت من آخر تسليم (مابيتغيّرش غير بتحويل أو توريد جوه الوردية). بيتكتب بالإيد بس لو مفيش تسليم قبله أو الجانبي كان اتسلّم للمحل.
+  const lockSide = !shop.noSide && (editShift ? !!er?.prevShiftId && (last?.shiftId !== er.prevShiftId || sideStays(last)) : !!last?.shiftId && sideStays(last));
+  const [sideTypedVal, setSide] = useDraft(dkey, 'side', er ? String(num(er.side)) : moved?.side ?? (unknown ? '' : String(prevSide)));
+  const side = lockSide ? String(er ? num(er.side) : prevSide) : sideTypedVal;
+  // «لقيته مختلف»: بلاغ للمحاسب، والرقم يفضل زي ما هو. للمحل اللي كان قافل بين التسليم والاستلام بس.
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 60000); return () => clearInterval(t); }, []);
+  const mayReport = lockSide && !editShift && canReportSide(last);
+  const [sideRep, setSideRep] = useDraft(dkey, 'sideRep', { on: false, val: '' });
+  const repOn = mayReport && !!sideRep?.on;
+  const reported = repOn && String(sideRep.val).trim() !== '' && num(sideRep.val) !== prevSide;
   const [mvals, setMvals] = useDraft(dkey, 'mvals', er ? machines.map((m) => { const f = (er.machines || []).find((x) => x.machine === m.machine && x.account === m.account); return f ? String(f.value ?? '') : ''; }) : machines.map((m) => moved?.mvals?.[machineKey(m)] ?? ''));
   const [photos, setPhotos] = useDraft(dkey, 'photos', moved?.photos || {});
   const [wphotos, setWphotos] = useDraft(dkey, 'wphotos', moved?.wphotos || {});
@@ -125,7 +135,7 @@ function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entr
   const shownWPhotos = { ...oldW, ...wphotos };
 
   const changed = Object.keys(bills).filter((f) => num(bills[f]) !== num(prevBills[f])).length;
-  const sideChanged = num(side) !== prevSide;
+  const sideChanged = lockSide ? reported : num(side) !== prevSide;
   const walletKeys = WALLETS.filter((w) => (shop.wallets || ['insta', 'vf']).includes(w.key) && walletModeOf(shop, w.key) === 'shop');
   const prevWallets = Object.fromEntries(walletKeys.map((w) => [w.key, num(last?.walletsTyped?.[w.key] ?? last?.wallets?.[w.key])]));
   // فودافون كاش برقمين: كل رقم ليه خانة ('vf#0' و'vf#1') والمجموع هو اللي بيتحسب
@@ -161,7 +171,7 @@ function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entr
     if (editShift) return;
     const wk = typedW.flatMap((w) => (linesOf(w.key) ? linesOf(w.key).map((_, i) => partKey(w.key, i)) : [w.key])).filter((x) => String(wallets[x] ?? '').trim() !== '' || wphotos[x]);
     const mi = typedG.flatMap((g) => g.items).filter((i) => String(mvals[i] ?? '').trim() !== '' || photos[i]);
-    const sideTyped = unknown ? String(side).trim() !== '' : sideChanged;
+    const sideTyped = lockSide ? false : unknown ? String(side).trim() !== '' : sideChanged;
     const pick = (o, ks) => Object.fromEntries(ks.filter((x) => o[x] !== undefined).map((x) => [x, o[x]]));
     typedRef.current = {
       k: baseKey, any: changed > 0 || sideTyped || wk.length > 0 || mi.length > 0,
@@ -174,7 +184,8 @@ function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entr
   const gridVis = carry ? vis.filter((i) => typedG.includes(groupOf(i))) : vis;
   const undecided = !carry ? [] : [
     ...(changed === 0 && oks.bills !== 'ok' ? ['أكّد الدرج («✓ تمام» أو عدّل الفئات)'] : []),
-    ...(!shop.noSide && !sideChanged && oks.side !== 'ok' ? ['أكّد الدرج الجانبي'] : []),
+    ...(repOn && !reported ? ['اكتب اللي لقيته في الجانبي (لو زي اللي اتسلّم دوس «مظبوط»)'] : []),
+    ...(!shop.noSide && !repOn && !sideChanged && oks.side !== 'ok' ? ['أكّد الدرج الجانبي'] : []),
     ...walletKeys.filter((w) => !oks[`w:${w.key}`]).map((w) => `أكّد ${w.label}`),
     ...groups.filter((g) => !oks[`m:${g.items[0]}`]).map((g) => `أكّد ${g.name}`),
   ];
@@ -253,6 +264,7 @@ function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entr
   const remote = useRemoteDraft(editShift ? null : profile.id, dkey, (v, ph) => {
     if (v.bills) setBills(v.bills);
     if (v.side !== undefined) setSide(v.side);
+    if (v.sideRep) setSideRep(v.sideRep);
     if (v.mvals) setMvals(v.mvals);
     if (v.wallets) setWallets(v.wallets);
     if (v.oks) setOks(v.oks);
@@ -262,7 +274,7 @@ function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entr
   });
   const sendToPhone = async () => {
     try {
-      await saveRemoteDraft(profile.id, dkey, { bills, side, mvals, wallets, oks }, { photos, wphotos });
+      await saveRemoteDraft(profile.id, dkey, { bills, side, sideRep, mvals, wallets, oks }, { photos, wphotos });
       logAct('to_phone', 'حفظ أرقام الاستلام من الكمبيوتر علشان يكمّل الصور من الموبايل', { shopId: shop.id });
       setSentToPhone(true);
     } catch (e) { console.error(e); toast('مش قادرين نحفظ، اتأكد من النت', 'err'); }
@@ -337,6 +349,7 @@ function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entr
         prevCashier: last?.cashierName || null,
         prevDrawerTotal: billsTotal(prevBills),
         prevSide,
+        ...(reported ? { sideReport: { status: 'pending', found: num(sideRep.val), hours: Math.round(closedHours(last, now.getTime()) * 10) / 10, atMs: now.getTime() } } : {}),
         wallets: walletsOut(), walletParts: walletPartsOut(), prevWallets, walletModes: walletModesOf(shop),
         // رصيد كل خزنة رئيسية وقت بداية الوردية (بيتراكم من الورديات اللي قبلها)
         vaults: Object.fromEntries(vaultsOf(shop).map((v) => [v.id, num(shop.vaultBalances?.[v.id])])),
@@ -350,7 +363,8 @@ function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entr
       });
       b.update(doc(db, 'shops', shop.id), { [openKey(reg)]: { id: shiftRef.id, cashierUid: profile.id, cashierName: profile.name, openedAt: now.toISOString() } });
       // عدّ غير اللي اتسلّم؟ طلب «فرق استلام» للمحاسب: لو اعتمده، تسليم الوردية اللي قبل يتعدّل ونتيجتها تتحسب من جديد
-      const gap = receiveGapItems({ last, bills, prevBills, side, prevSide, machines, vis, mvals, prevMachines, walletKeys, wallets: walletTotals(), prevWallets })
+      const gap = receiveGapItems({ last, bills, prevBills, side: reported ? sideRep.val : side, prevSide, machines, vis, mvals, prevMachines, walletKeys, wallets: walletTotals(), prevWallets })
+        .map((x) => (x.kind === 'side' && reported ? { ...x, report: true, hours: receive.sideReport.hours } : x))
         .filter((x) => !(x.kind === 'wallet' && !wDiff(x.key)))
         .map((x) => (x.kind === 'wallet' && linesOf(x.key) ? { ...x, parts: walletPartsOf(wallets, x.key, linesOf(x.key)) } : x))
         // الجزء اللي اتفسّر بشحنة المندوب مش فرق على اللي قبله
@@ -446,8 +460,34 @@ function ReceiveForm({ shop, reg = MAIN_REG, profile, onStarted, editShift, entr
           ? <span className="small" style={{ fontWeight: 700, color: '#8A5A00' }}>✏️ عدّلت {changed} فئة · هيروح فرق للمحاسب</span>
           : <div className="spread" style={{ gap: 8 }}><span className="small">الدرج زي ما {last.cashierName} سلّمه؟ لو في فرق عدّل الفئات.</span>{okBtn(oks.bills === 'ok', () => setOks((o) => ({ ...o, bills: o.bills === 'ok' ? undefined : 'ok' })))}</div>)}
       </section>
-      {!shop.noSide && <SideBox value={side} setValue={setSide} hint={sideChanged && last ? `اتعدّل · كان ${fmt(prevSide)} ج` : 'المبلغ كله · من غير فئات'} />}
-      {!shop.noSide && carry && !sideChanged && (
+      {lockSide && (
+        <section className="card" data-tour="side" style={{ gap: 10, background: '#EEFBD0' }}>
+          <div className="spread"><h2 className="h2"><span className="dot" style={{ background: 'var(--lime)' }} />الدرج الجانبي</h2><span className="big-num">{fmt(num(side))}<small> ج</small></span></div>
+          {editShift ? (
+            <span className="small" style={{ lineHeight: 1.8 }}>{er.sideReport?.status === 'pending' ? `بلّغت إنك لقيته ${fmt(er.sideReport.found)} ج · مستني قرار المحاسب` : 'رقم الجانبي مابيتعدلش من هنا. لو فيه غلطة كلّم المحاسب.'}</span>
+          ) : (
+            <>
+              <span className="small" style={{ lineHeight: 1.8 }}>{mayReport
+                ? <>ده اللي {last.cashierName} سلّمه. عدّه قبل ما تبدأ. لو لقيته مختلف بلّغ المحاسب، والرقم هيفضل {fmt(prevSide)} ج لحد ما يقرر.</>
+                : <>ده اللي {last.cashierName} سلّمه، ومابيتعدلش. عدّه معاه دلوقتي. لو مش مظبوط ارجعله قبل ما يمشي أو كلّم المحاسب.</>}</span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className={'chip' + (!repOn && oks.side === 'ok' ? ' on' : '')} aria-pressed={!repOn && oks.side === 'ok'} style={!repOn && oks.side === 'ok' ? { background: '#1F8A4C', color: '#fff' } : { background: '#fff' }}
+                  onClick={() => { setSideRep({ on: false, val: '' }); setOks((o) => ({ ...o, side: !repOn && o.side === 'ok' ? undefined : 'ok' })); }}>{!repOn && oks.side === 'ok' ? `✓ عدّيته ولقيته ${fmt(prevSide)} ج` : `عدّيته ولقيته ${fmt(prevSide)} ج`}</button>
+                {mayReport && <button type="button" className={'chip' + (repOn ? ' on' : '')} aria-pressed={repOn} style={repOn ? undefined : { background: '#fff' }} onClick={() => { setSideRep((o) => ({ on: true, val: o?.val || '' })); setOks((o) => ({ ...o, side: undefined })); }}>لقيته مختلف</button>}
+              </div>
+              {repOn && (
+                <label className="stack" style={{ gap: 4 }}>
+                  <span className="small">لقيت فيه كام؟</span>
+                  <input className="input" inputMode="decimal" aria-label="اللي لقيته في الجانبي" value={sideRep.val} onChange={(e) => setSideRep({ on: true, val: e.target.value })} style={{ maxWidth: 200 }} />
+                  {reported && <span className="small" style={{ fontWeight: 700, color: '#8A5A00', lineHeight: 1.8 }}>{num(sideRep.val) < prevSide ? 'ناقص' : 'زيادة'} {fmt(Math.abs(num(sideRep.val) - prevSide))} ج · هيروح بلاغ للمحاسب، وتقدر تبدأ شغلك عادي</span>}
+                </label>
+              )}
+            </>
+          )}
+        </section>
+      )}
+      {!shop.noSide && !lockSide && <SideBox value={side} setValue={setSide} hint={sideChanged && last ? `اتعدّل · كان ${fmt(prevSide)} ج` : 'المبلغ كله · من غير فئات'} />}
+      {!shop.noSide && !lockSide && carry && !sideChanged && (
         <div className="spread" style={{ gap: 8, marginTop: -6 }}><span className="small">الجانبي {fmt(prevSide)} ج زي ما اتسلّم؟ لو مختلف اكتب الرقم الصح.</span>{okBtn(oks.side === 'ok', () => setOks((o) => ({ ...o, side: o.side === 'ok' ? undefined : 'ok' })))}</div>
       )}
       {carry && (walletKeys.length > 0 || groups.length > 0) && (

@@ -3,7 +3,7 @@ import { collection, doc, getDoc, getDocs, onSnapshot, query, serverTimestamp, w
 import { db } from '../firebase';
 import { useToast } from '../ui.jsx';
 import { computeShift, dateStr, fmt, machineKey, num, timeStr, toDate } from '../lib';
-import { diffHandReceive, gapCash, patchedHandover, topupsOf } from '../receiveGap.js';
+import { buildEditGap, diffHandReceive, gapCash, leftAfterReject, patchedHandover, settleReceive, topupsOf } from '../receiveGap.js';
 import { logAct } from '../activity.js';
 import { pushEvent } from '../cloud.js';
 
@@ -48,13 +48,23 @@ const canDecide = (profile) => ['admin', 'support', 'accountant', 'reviewer'].in
 const cashOf = (g) => gapCash(g.items);
 
 // بيكتب القرار على الطلب نفسه (وعلى طلب الاستلام الأول لو طلب التعديل حلّ مكانه)
-function writeDecision(b, g, status, profile, result = null) {
-  const at = { status, decidedBy: profile.name, decidedAt: serverTimestamp(), result };
+function writeDecision(b, g, status, profile, result = null, extra = {}) {
+  const at = { status, decidedBy: profile.name, decidedAt: serverTimestamp(), result, ...extra };
   if (g.src === 'doc') { b.update(doc(db, 'receiveGaps', g.id), at); return; }
   const { id, src, legacy, ...rest } = g; // eslint-disable-line no-unused-vars
   b.update(doc(db, 'shifts', g.toShiftId), { editGap: { ...rest, ...at } });
-  if (g.baseId) b.update(doc(db, 'receiveGaps', g.baseId), { status: status === 'approved' ? 'approved' : 'rejected', decidedBy: profile.name, decidedAt: serverTimestamp(), result, items: g.items });
+  if (g.baseId) b.update(doc(db, 'receiveGaps', g.baseId), { status: status === 'approved' ? 'approved' : 'rejected', decidedBy: profile.name, decidedAt: serverTimestamp(), result, items: g.items, ...extra });
 }
+
+// الوردية اللي استلمت: أرقام استلامها بتمشي مع القرار (إلا لو اتقفلت خلاص)
+async function receiverOf(g) {
+  const s = await getDoc(doc(db, 'shifts', g.toShiftId));
+  const d = s.exists() ? { id: s.id, ...s.data() } : null;
+  return d?.receive && d.status !== 'closed' ? d : null;
+}
+const nowText = (items, k) => items.map((x) => `${x.label} ${fmt(x[k])}${x.unit === 'قطعة' ? ' قطعة' : ' ج'}`).join(' · ');
+const tellReceiver = (g, title, body) => { if (g.toUid) pushEvent({ type: 'close', shopId: g.shopId, shiftId: g.toShiftId, to: 'cashier', toUid: g.toUid, title, body }); };
+
 
 // حد تاني قرر، أو الكاشير عدّل تاني وإحنا بنبص؟
 async function assertFresh(g) {
@@ -103,8 +113,11 @@ async function approveGap(g, profile, shop) {
     // لسه بتتراجع: التسليم يتعدّل والمحاسب هيقفلها بالأرقام الجديدة
     b.update(doc(db, 'shifts', shift.id), { handover: newH, receiveGapFixes: fixes });
   }
+  const to = await receiverOf(g);
+  if (to) b.update(doc(db, 'shifts', to.id), { receive: settleReceive(to.receive, g.items, true, { shop }) });
   writeDecision(b, g, 'approved', profile, result);
   await b.commit();
+  if (to && g.items.some((x) => x.report)) tellReceiver(g, 'المحاسب وافق على بلاغ الجانبي', `الجانبي في ورديتك بقى ${fmt(g.items.find((x) => x.report).to)} ج`);
   const what = g.items.map((x) => `${x.label} ${x.from}→${x.to}`).join('، ');
   logAct('receive_gap', `وافق على فرق استلام ${g.toCashier} من ${g.fromCashier}: ${what}${result !== null ? ` · وردية ${g.fromCashier} بقت ${diffText(result)}` : ''}`, { shopId: g.shopId, shiftId: g.fromShiftId });
   if (shift.cashierUid) {
@@ -114,12 +127,78 @@ async function approveGap(g, profile, shop) {
   return result;
 }
 
-async function rejectGap(g, profile) {
+// الرفض بيرجّع أرقام اللي استلم زي ما اتسلّمت بالظبط (16,500 اتكتبت 14,000 → ترجع 16,500)
+async function rejectGap(g, profile, shop) {
   await assertFresh(g);
-  const b = writeBatch(db);
-  writeDecision(b, g, 'rejected', profile);
-  await b.commit();
+  await putBack(g, profile, shop, g.items);
   logAct('receive_gap', `رفض فرق استلام ${g.toCashier} من ${g.fromCashier}`, { shopId: g.shopId, shiftId: g.toShiftId });
+}
+
+async function putBack(g, profile, shop, items) {
+  const to = await receiverOf(g);
+  const b = writeBatch(db);
+  if (to) {
+    const needHand = items.some((x) => x.kind === 'wallet' && to.receive.walletParts?.[x.key]);
+    const hand = needHand ? await getDoc(doc(db, 'shifts', g.fromShiftId)).then((s) => s.data()?.handover || null).catch(() => null) : null;
+    b.update(doc(db, 'shifts', to.id), { receive: settleReceive(to.receive, items, false, { shop, hand }) });
+  }
+  writeDecision(b, g, 'rejected', profile, null, to ? { reverted: true } : {});
+  await b.commit();
+  if (to && items.length) tellReceiver(g, 'المحاسب رفض فرق الاستلام', `الأرقام رجعت زي ما اتسلّمت: ${nowText(items, 'from')}`);
+  return !!to;
+}
+
+// طلب اترفض قبل كده والرقم فضل زي ما الكاشير كتبه: نرجّعه دلوقتي (اللي لسه ماترجعش بس)
+async function restoreRejected(g, profile, shop) {
+  const to = await receiverOf(g);
+  if (!to) throw new Error('الوردية اتقفلت · افتحها للمراجعة الأول');
+  const items = leftAfterReject(to.receive, g.items);
+  if (!items.length) throw new Error('الأرقام راجعة زي ما اتسلّمت خلاص');
+  await putBack(g, profile, shop, items);
+  logAct('receive_gap', `رجّع أرقام استلام ${g.toCashier} زي ما ${g.fromCashier} سلّمها: ${nowText(items, 'from')}`, { shopId: g.shopId, shiftId: g.toShiftId });
+}
+
+// المحاسب بيسجّل بنفسه فرق في الجانبي (لو اللي سلّم واللي استلم اختلفوا): نفس الطلب، وبيقرر فيه بعدها
+async function staffSideGap({ shift, shop, entries, found, profile }) {
+  const fresh = await getDoc(doc(db, 'shifts', shift.id)).then((s) => ({ id: s.id, ...s.data() }));
+  if (fresh.status === 'closed') throw new Error('الوردية اتقفلت');
+  const prev = await getDoc(doc(db, 'shifts', fresh.receive?.prevShiftId)).then((s) => (s.exists() ? { id: s.id, ...s.data() } : null));
+  if (!prev?.handover) throw new Error('الوردية اللي سلّمت مش موجودة');
+  const gapDoc = await getDoc(doc(db, 'receiveGaps', shift.id)).then((s) => (s.exists() ? s.data() : null));
+  if (gapDoc?.status === 'pending' || fresh.editGap?.status === 'pending') throw new Error('فيه طلب فرق مستني · قرر فيه الأول');
+  const receive = { ...fresh.receive, diffFromPrev: true, sideReport: { status: 'pending', found: num(found), hours: 0, atMs: Date.now(), byStaff: profile.name } };
+  // التسليم اللي اتوافق عليه قبل كده متعدّل في الوردية نفسها خلاص
+  const editGap = buildEditGap({ last: { ...prev.handover, shiftId: prev.id, cashierName: prev.cashierName, cashierUid: prev.cashierUid }, receive, shop, topups: topupsOf(entries), gapDoc: null, old: null, shift: fresh });
+  if (!editGap || !editGap.items.some((x) => x.kind === 'side')) throw new Error(`ده نفس اللي اتسلّم (${fmt(prev.handover.side)} ج)`);
+  editGap.items = editGap.items.filter((x) => x.kind === 'side');
+  editGap.applied = [...(fresh.editGap?.applied || []), ...(fresh.editGap?.status === 'approved' ? fresh.editGap.items || [] : [])];
+  const b = writeBatch(db);
+  b.update(doc(db, 'shifts', shift.id), { receive, editGap });
+  await b.commit();
+  logAct('receive_gap', `سجّل فرق في الجانبي · ${shift.cashierName} لقى ${fmt(found)} ج بدل ${fmt(prev.handover.side)} ج`, { shopId: shift.shopId, shiftId: shift.id });
+}
+export function StaffSideGap({ shift, shop, entries, profile }) {
+  const toast = useToast();
+  const [v, setV] = useState(null);
+  const [busy, setBusy] = useState(false);
+  if (v === null) return <button type="button" className="btn soft sm no-print" style={{ alignSelf: 'flex-start' }} onClick={() => setV('')}>سجّل فرق في الجانبي</button>;
+  const save = async () => {
+    if (String(v).trim() === '') { toast('اكتب اللي لقاه في الجانبي', 'err'); return; }
+    setBusy(true);
+    try { await staffSideGap({ shift, shop, entries, found: num(v), profile }); toast('اتسجل · قرر فيه دلوقتي'); setV(null); }
+    catch (e) { console.error(e); toast(/[؀-ۿ]/.test(e.message || '') ? e.message : 'مش قادرين نحفظ · جرّب تاني', 'err'); }
+    setBusy(false);
+  };
+  return (
+    <div className="alert warn no-print" style={{ gap: 8 }}>
+      <strong>{shift.cashierName} لقى كام في الجانبي؟ <span className="small">(متسجل إنه استلم {fmt(shift.receive?.side)} ج)</span></strong>
+      <div className="row" style={{ gap: 8 }}>
+        <input className="input" inputMode="decimal" aria-label="اللي لقاه في الجانبي" value={v} onChange={(e) => setV(e.target.value)} style={{ maxWidth: 160 }} />
+        <button type="button" className="btn sm" disabled={busy} onClick={save}>{busy ? 'لحظة…' : 'سجّل'}</button>
+        <button type="button" className="btn soft sm" onClick={() => setV(null)}>رجوع</button>
+      </div>
+    </div>
+  );
 }
 
 // كل الطلبات المستنية (من المكانين) في الفروع دي
@@ -197,10 +276,11 @@ function GapItems({ g }) {
     <>
       {g.items.map((x, i) => (
         <span key={i} className="spread small">
-          <span>{x.label}: اتسلّم <b>{fmt(x.from)}</b> · اتعدّ <b>{fmt(x.to)}</b> {x.unit === 'قطعة' ? 'قطعة' : ''}{x.explained ? <span className="tiny muted"> · بعد شحنة المندوب {fmt(x.explained)} ج</span> : null}</span>
+          <span>{x.label}: اتسلّم <b>{fmt(x.from)}</b> · {x.report ? 'لقاه' : 'اتعدّ'} <b>{fmt(x.to)}</b> {x.unit === 'قطعة' ? 'قطعة' : ''}{x.explained ? <span className="tiny muted"> · بعد شحنة المندوب {fmt(x.explained)} ج</span> : null}</span>
           <b style={{ color: x.money >= 0 ? '#1B7F3B' : '#B3261E' }}>{x.money >= 0 ? '+' : ''}{fmt(x.money)} ج</b>
         </span>
       ))}
+      {g.items.filter((x) => x.report).map((x) => <span key="rep" className="tiny muted">{x.byStaff ? `سجّله ${x.byStaff}` : x.hours >= 1 ? `المحل كان قافل حوالي ${Math.round(x.hours)} ساعة` : 'بعد قفل بالنيابة'}{g.status === 'pending' ? ` · الجانبي محسوب ${fmt(x.from)} ج لحد قرارك` : ''}</span>)}
       {cash !== 0 && <span className="small">على كاش الوردية: <b style={{ color: cash > 0 ? '#1B7F3B' : '#B3261E' }}>{cash > 0 ? `+${fmt(cash)} ج لصالح ${g.fromCashier}` : `${fmt(cash)} ج على ${g.fromCashier}`}</b></span>}
     </>
   );
@@ -220,8 +300,8 @@ function GapButtons({ g, profile, shop }) {
     run(() => approveGap(g, profile, shop), (r) => (!g.items.length ? 'تمام · الطلب اتقفل' : r === null ? '✓ اتعدّل التسليم · هيتحسب لما الوردية تتقفل' : `✓ وردية ${g.fromCashier} بقت ${diffText(r)}`));
   };
   const reject = () => {
-    if (!window.confirm('ترفض الفرق؟ وردية اللي سلّم مش هتتغيّر.')) return;
-    run(() => rejectGap(g, profile), () => 'اترفض');
+    if (!window.confirm(`ترفض الفرق؟ أرقام ${g.toCashier} هترجع زي ما اتسلّمت: ${nowText(g.items, 'from')}. ولو طلع فيها نقص هيبقى على ${g.toCashier}.`)) return;
+    run(() => rejectGap(g, profile, shop), () => 'اترفض · الأرقام رجعت زي ما اتسلّمت');
   };
   return (
     <div className="row no-print" style={{ gap: 8, marginTop: 4 }}>
@@ -238,8 +318,18 @@ const GAP_LOOK = {
   cancelled: { cls: 'info', text: 'الأرقام رجعت زي ما اتسلّمت · قفله' },
 };
 // السطر اللي جوه الوردية: الفرق + القرار اتاخد ولا لأ
-export function GapStrip({ g, profile, shop, readOnly }) {
+export function GapStrip({ g, profile, shop, readOnly, next }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
   if (!g) return null;
+  const left = g.status === 'rejected' && !g.reverted && !readOnly && canDecide(profile) && next?.receive && next.status !== 'closed' ? leftAfterReject(next.receive, g.items) : [];
+  const restore = async () => {
+    if (!window.confirm(`ترجّع أرقام استلام ${g.toCashier} زي ما اتسلّمت؟ ${nowText(left, 'from')}`)) return;
+    setBusy(true);
+    try { await restoreRejected(g, profile, shop); toast('الأرقام رجعت زي ما اتسلّمت'); }
+    catch (e) { console.error(e); toast(/[؀-ۿ]/.test(e.message || '') ? e.message : 'مش قادرين نحفظ · جرّب تاني', 'err'); }
+    setBusy(false);
+  };
   const look = GAP_LOOK[g.status] || GAP_LOOK.pending;
   const at = toDate(g.decidedAt);
   return (
@@ -249,6 +339,8 @@ export function GapStrip({ g, profile, shop, readOnly }) {
         <span className="badge" style={{ background: '#fff', whiteSpace: 'normal' }}>{look.text}{g.status !== 'pending' ? ` ${g.decidedBy || ''}${at ? ` · ${dateStr(at)} ${timeStr(at)}` : ''}` : ''}</span>
       </span>
       <GapItems g={g} />
+      {g.reverted && <span className="tiny muted">أرقام {g.toCashier} رجعت زي ما اتسلّمت ✓</span>}
+      {left.length > 0 && <button type="button" className="btn sm no-print" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={restore}>{busy ? 'لحظة…' : `↩️ رجّع الأرقام زي ما اتسلّمت (${nowText(left, 'from')})`}</button>}
       {g.status === 'pending' && !readOnly && canDecide(profile) && <GapButtons g={g} profile={profile} shop={shop} />}
     </div>
   );
@@ -262,7 +354,7 @@ export function ReceiveGapsCard({ shops, profile }) {
   return (
     <section className="card" style={{ gap: 10, background: '#FFF7E6', border: '1px solid #F5D9A8' }}>
       <h2 style={{ fontSize: 17, fontWeight: 700 }}>🔁 فرق في الاستلام <span className="muted" style={{ fontWeight: 500 }}>· {list.length}</span></h2>
-      <span className="tiny muted" style={{ lineHeight: 1.7 }}>الكاشير اللي استلم عدّ غير اللي اتسلّم. لو اعتمدت، تسليم الوردية اللي قبله بيتعدّل بأرقامه ونتيجتها بتتحسب من جديد.</span>
+      <span className="tiny muted" style={{ lineHeight: 1.7 }}>الكاشير اللي استلم عدّ غير اللي اتسلّم. لو اعتمدت، تسليم الوردية اللي قبله بيتعدّل بأرقامه ونتيجتها بتتحسب من جديد. ولو رفضت، أرقامه بترجع زي ما اتسلّمت.</span>
       {list.map((g) => (
         <div key={g.src + g.id} className="card" style={{ gap: 6, padding: 12 }}>
           <strong>{g.toCashier} استلم من {g.fromCashier} {shops.length > 1 ? <span className="tiny muted">· {shopOf(g.shopId)?.name}</span> : null}</strong>
