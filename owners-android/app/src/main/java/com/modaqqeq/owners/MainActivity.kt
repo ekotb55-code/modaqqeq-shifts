@@ -3261,6 +3261,7 @@ class MainActivity : Activity() {
             // الصفحة فتحت وقفلت في ساعتها = الموبايل مش بيدعمها، نجرّب البديل
             quick && suWay + 1 < suWays(n).size -> { val next = suWay + 1; suSet(n.key, suPhase, next); suOpen(next) }
             suPhase == "unblock" -> suSet(n.key, "again")
+            n.key == "brand" -> suSet(n.key, "sure", suWay)   // أندرويد مابيقولش اتفعّل ولا لأ: نسأله
             else -> {
                 suSet(n.key, if (n.canBeBlocked) "ask" else if (suPhase == "denied") "denied" else "retry", suWay)
                 // بعض الموبايلات بتسجّل التفعيل بعد لحظة
@@ -3317,6 +3318,7 @@ class MainActivity : Activity() {
     private fun setupStep(n: Setup.Need) {
         val l = Setup.list(this)
         val blockedAsk = suPhase == "ask"
+        val sure = suPhase == "sure"
         val ways = suWays(n)
         val way = ways[suWay.coerceIn(0, ways.lastIndex)]
         val inApp = n.perm != null && suPhase !in listOf("unblock", "denied", "ask")
@@ -3326,6 +3328,7 @@ class MainActivity : Activity() {
             addView(text("${n.icon} ${n.name}", 20f, INK, true))
             val (note, line, art) = when {
                 blockedAsk -> Triple("", "ظهرتلك رسالة: «تم منع التطبيق من الوصول»؟", SetupArt.Scene.Blocked)
+                sure -> Triple("", "فعّلتها لـ «مدقق Owners»؟", way.art)
                 suPhase == "unblock" -> Triple("دي حماية من أندرويد، وبتتفتح مرة واحدة بس.", way.say, way.art)
                 inApp -> Triple(when (suPhase) { "go" -> n.why; "again" -> "تمام، دلوقتي فعّل الإذن تاني وهيشتغل."; else -> "لسه مش متفعّلة، جرّب تاني." }, "هتطلعلك رسالة، دوس «السماح».",
                     SetupArt.Scene.Allow(when (n.key) { "sms" -> "السماح للتطبيق بقراية الرسايل؟"; "camera" -> "السماح للتطبيق بالكاميرا؟"; "mic" -> "السماح للتطبيق بتسجيل الصوت؟"; else -> "السماح للتطبيق بإرسال إشعارات؟" }))
@@ -3337,12 +3340,15 @@ class MainActivity : Activity() {
             if (blockedAsk) {
                 addView(big("آه، ظهرت", true) { suSet(n.key, "unblock"); suTop() })
                 addView(big("لأ، ماظهرتش", false) { suSet(n.key, if (n.perm != null) "denied" else "retry"); suTop() })
+            } else if (sure) {
+                addView(big("آه، فعّلتها", true) { Brand.setDone(this@MainActivity); suDone(n) })
+                addView(big("لأ، لسه", false) { suSet(n.key, "retry", suWay); suTop() })
             } else {
                 addView(big("افتح", true) { suOpen() })
                 if (suPhase == "unblock") addView(text("مش لاقي ⋮ أو الاختيار ده؟ غالبًا بيظهر بعد ما رسالة المنع تطلع مرة. ارجع فعّل الإذن الأول، ولما الرسالة تظهر تعالى هنا تاني.", 12.5f, MUTED).apply { setPadding(dp(4), dp(12), dp(4), 0) })
             }
         })
-        if (!blockedAsk && !inApp && suWay + 1 < ways.size) setupLink("الصفحة مافتحتش؟ جرّب طريقة تانية") { suSet(n.key, suPhase, suWay + 1); suTop() }
+        if (!blockedAsk && !sure && !inApp && suWay + 1 < ways.size) setupLink("الصفحة مافتحتش؟ جرّب طريقة تانية") { suSet(n.key, suPhase, suWay + 1); suTop() }
         if (suPhase == "unblock") setupLink("ارجع فعّل الإذن الأول") { suSet(n.key, "again"); suTop() }
         setupLink("عدّي الخطوة دي") { suNext() }
     }

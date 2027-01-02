@@ -64,6 +64,7 @@ function tick() {
     // الأول: مابيصرفش من حد الطلبات، فبيشتغل حتى لو الحد خلصان (الإشعارات ساعتها بتقف بخطأ)
     try { sharePhotosOnce_(); } catch (e) { console.log('sharePhotos: ' + e); }
     try { if (now.getMinutes() % 10 === 0) shortageReveal_(now); } catch (e) { console.log('shortageReveal: ' + e); }
+    try { if (now.getMinutes() % 10 === 5) watchPhones_(now); } catch (e) { console.log('watchPhones: ' + e); }
     sendNotifications_();
     movePhotos_(now.getTime() + 25000);
   } finally { lock.releaseLock(); }
@@ -104,7 +105,7 @@ function sendNotifications_() {
   docs.forEach(function (d) {
     const ev = fields_(d);
     let uids = [];
-    if (ev.to === 'cashier' && ev.toUid) uids = [ev.toUid];
+    if ((ev.to === 'cashier' || ev.to === 'user') && ev.toUid) uids = [ev.toUid];
     else if (ev.to === 'shopCashiers' && ev.shopId) uids = runUsers_({ fieldFilter: { field: { fieldPath: 'shopIds' }, op: 'ARRAY_CONTAINS', value: { stringValue: ev.shopId } } })
       .filter(function (u) { return u.role === 'cashier' && !u.disabled; }).map(function (u) { return u.id; });
     else if (ev.to === 'staff' && ev.shopId) {
@@ -188,7 +189,7 @@ function tokensOf_(uids) {
       from: [{ collectionId: 'pushTokens' }],
       where: { fieldFilter: { field: { fieldPath: 'uid' }, op: 'IN', value: { arrayValue: { values: part.map(function (u) { return { stringValue: u }; }) } } } },
     } });
-    (r.json || []).forEach(function (x) { if (x.document) { const t = fields_(x.document); if (t.token) out.push({ token: t.token, name: x.document.name, uid: t.uid || '' }); } });
+    (r.json || []).forEach(function (x) { if (x.document) { const t = fields_(x.document); if (t.token && t.device !== READER_) out.push({ token: t.token, name: x.document.name, uid: t.uid || '' }); } });
   }
   return out;
 }
@@ -205,6 +206,82 @@ function testPush() {
       webpush: { headers: { Urgency: 'high', TTL: '600' } } } });
     console.log((t.device || '') + ' ' + (t.uid || '') + ' → ' + res.code + ' ' + res.text.slice(0, 300));
   });
+}
+
+// ───────── موبايل بيستقبل تحويلات وسكت ─────────
+// كل موبايل بيقرا محافظ بيسيب «أنا شغال» كل شوية: موبايل الأونر/المدير في pushTokens/{uid}_reader (من غير ما يكلّم السكريبت)،
+// وموبايل المحل في shopPhones عن طريق alive. كل 10 دقايق: اللي بقاله 20 دقيقة ساكت بنصحّيه بإشعار صامت (يبعت المتأخر ويرد)،
+// ولو عدّى نص ساعة وبرضه ماردّش بعد ما صحّيناه: إشعار لصاحب المحل بس، مرة واحدة لكل سكتة.
+const READER_ = 'owners-reader';
+function watchPhones_(now) {
+  const h = Number(Utilities.formatDate(now, 'Africa/Cairo', 'H'));
+  if (h >= 2 && h < 8) return; // المحلات قافلة
+  const t = now.getTime(), MIN = 60 * 1000;
+  const find = function (from, where) {
+    const r = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: from }], where: { fieldFilter: where }, limit: 300 } });
+    return (r.json || []).filter(function (x) { return x.document; }).map(function (x) { const f = fields_(x.document); f.id = x.document.name.split('/').pop(); return f; });
+  };
+  const since = t - 3 * 24 * 60 * MIN; // ساكت من أكتر من 3 أيام: مبقاش موبايل شغال
+  const phones = find('pushTokens', { field: { fieldPath: 'device' }, op: 'EQUAL', value: { stringValue: READER_ } })
+    .map(function (x) { return { id: x.id, uid: x.uid, token: x.token, at: Number(x.atMs || 0) }; })
+    .concat(find('shopPhones', { field: { fieldPath: 'aliveMs' }, op: 'GREATER_THAN', value: { integerValue: String(since) } })
+      .map(function (x) { return { id: x.id, shopId: x.shopId, shopToken: x.shopToken, token: x.fcm, at: Number(x.aliveMs || 0) }; }))
+    .filter(function (x) { return x.at > since; });
+  const props = PropertiesService.getScriptProperties();
+  let old = {}; try { old = JSON.parse(props.getProperty('PHONE_WATCH') || '{}') || {}; } catch (e) { old = {}; }
+  const st = {}, wake = [];
+  phones.forEach(function (x) {
+    if (t - x.at < 20 * MIN) return; // شغال
+    const o = old[x.id] && old[x.id].at === x.at ? old[x.id] : { at: x.at, wake: t, said: 0 };
+    st[x.id] = o;
+    if (x.token) wake.push(x);
+    if (!o.said && t - x.at >= 30 * MIN && t - o.wake >= 9 * MIN) { phoneSilent_(x, t); o.said = 1; }
+  });
+  props.setProperty('PHONE_WATCH', JSON.stringify(st));
+  if (!wake.length) return;
+  const auth = headers_();
+  UrlFetchApp.fetchAll(wake.map(function (x) {
+    return { url: 'https://fcm.googleapis.com/v1/projects/' + PROJECT + '/messages:send', method: 'post', contentType: 'application/json', headers: auth, muteHttpExceptions: true,
+      payload: JSON.stringify({ message: { token: x.token, data: { type: 'wake' }, android: { priority: 'HIGH', ttl: '600s', collapse_key: 'wake' } } }) };
+  }));
+}
+function phoneSilent_(x, t) {
+  let ids = [], who = 'موبايل المحل', fallback = '';
+  if (x.shopId) {
+    const dr = req_('get', FS + '/shopDevices/' + x.shopId);
+    if (dr.code !== 200 || fields_(dr.json).token !== x.shopToken) return; // اتفك ربطه
+    ids = [x.shopId];
+  } else {
+    const r = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'smsKeys' }], where: eqF_('holder', x.uid) } });
+    (r.json || []).forEach(function (q) { if (q.document) { const k = fields_(q.document); [k.shopId].concat(k.shopIds || []).forEach(function (id) { if (id && ids.indexOf(id) < 0) ids.push(id); }); } });
+    const ur = req_('get', FS + '/users/' + x.uid);
+    const u = ur.code === 200 ? fields_(ur.json) : {};
+    if (u.disabled) return;
+    who = 'موبايل ' + (u.name || 'المدير'); fallback = x.uid;
+  }
+  // كل صاحب محل مرة واحدة، بأسماء الفروع بتاعته هو بس. الإدارة والدعم لأ.
+  const to = {};
+  ids.forEach(function (id) {
+    const name = (getShop_(id) || {}).name || '';
+    let owners = runUsers_({ fieldFilter: { field: { fieldPath: 'shopIds' }, op: 'ARRAY_CONTAINS', value: { stringValue: id } } })
+      .filter(function (u) { return u.role === 'owner' && !u.disabled; }).map(function (u) { return u.id; });
+    if (!owners.length && fallback) owners = [fallback]; // المحل مالوش أونر متسجّل
+    owners.forEach(function (o) { (to[o] = to[o] || { shopId: id, names: [] }).names.push(name); });
+  });
+  Object.keys(to).forEach(function (uid) {
+    req_('post', FS + '/outbox', { fields: toFields_({ type: 'phone_silent', to: 'user', toUid: uid, shopId: to[uid].shopId, shiftId: '', byUid: '', atMs: t,
+      title: '📵 ' + who + ' مش بيبعت التحويلات', body: to[uid].names.filter(String).join('، ') + ' · آخر إشارة منه الساعة ' + hmLate_(x.at, t) + ' · اتأكد إنه مفتوح وعليه نت، وافتح عليه «مدقق Owners»' }) });
+  });
+}
+// موبايل المحل (من غير أكونت): «أنا شغال» وعنوان الإشعارات بتاعه
+function alive_(b) {
+  const id = String(b.deviceId || '');
+  if (!/^p\w{6,20}$/.test(id)) return { ok: false, error: 'unpaired' };
+  const pr = req_('get', FS + '/shopPhones/' + id);
+  const p = pr.code === 200 ? fields_(pr.json) : null;
+  if (!p || !p.token || p.token !== String(b.token || '')) return { ok: false, error: 'unpaired' };
+  const r = req_('patch', FS + '/shopPhones/' + id + '?updateMask.fieldPaths=aliveMs&updateMask.fieldPaths=fcm', { fields: toFields_({ aliveMs: Date.now(), fcm: String(b.fcm || '').slice(0, 400) }) });
+  return r.code === 200 ? { ok: true } : { ok: false, error: 'save' };
 }
 
 // ───────── الصور → Google Drive ─────────
@@ -301,6 +378,7 @@ function doPost(e) {
     if (body.action === 'mykeys') return json_(myKeys_(body.idToken));
     if (body.action === 'pair') return json_(pair_(body.code));
     if (body.action === 'shopkeys') return json_(shopKeys_(body.shopId, body.token, body.deviceId));
+    if (body.action === 'alive') return json_(alive_(body));
     if (body.action === 'linkShops') return json_(linkShops_(body));
     if (body.action === 'linkStart') return json_(linkStart_(body));
     if (body.action === 'linkShown') return json_(linkShown_(body));
@@ -906,7 +984,7 @@ function phoneKeys_(deviceId, token) {
   const keys = keysWhere_([eqF_('shopId', p.shopId), eqF_('holder', 'shop')]).filter(function (k) {
     return sel.indexOf(k.k) >= 0 || (seen.indexOf(k.k) < 0 && sug.indexOf(k.wallet) >= 0);
   });
-  return { ok: true, shopName: shop.name || p.shopName || '', register: p.register || 'main', registerName: regName_(shop, p.register) || p.registerName || MAIN_REG_NAME_, keys: keys };
+  return { ok: true, shopName: shop.name || p.shopName || '', register: p.register || 'main', registerName: regName_(shop, p.register) || p.registerName || MAIN_REG_NAME_, keys: keys, push: ownersPush_() };
 }
 // ───────── المشتريات لصاحب المحل ─────────
 // من شيت «فواتير المشتريات» بتاع لوحة الدعم (متشارك مع الحساب ده مشاهدة بس) — من غير ما نلمس مشروع «دليل الموظفين».

@@ -60,6 +60,7 @@ object Setup {
             Need("overlay", "📌", "الظهور فوق التطبيقات", "الشباك العايم اللي بيطلعلك بالجديد وإنت فاتح أي تطبيق تاني.", true, null, 35, Settings.canDrawOverlays(c)),
             Need("battery", "🔋", "الشغل في الخلفية", "علشان توفير البطارية مايوقّفش التطبيق وتفوتك حاجة.", true, null, 999,
                 c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)),
+            if (reads(c) && Brand.name() != null) Need("brand", "⚡", "التشغيل التلقائي (${Brand.name()})", "موبايلات ${Brand.name()} ليها قفل خاص بيوقّف التطبيق والشاشة مقفولة. فكّه علشان التحويلات توصل المحل في ساعتها.", true, null, 999, Brand.done(c)) else null,
             Need("install", "📲", "تسطيب التحديثات", "علشان تحدّث التطبيق من جواه بدوسة واحدة.", false, null, 999, c.packageManager.canRequestPackageInstalls()),
             // الكاميرا: كود ربط موبايل المحل، وتصوير صورة لفهيم أفندي
             if (mode != "user" || asst) Need("camera", "📷", "الكاميرا", if (asst) "علشان تصوّر صورة وتسأل فهيم أفندي عنها." else "علشان تصوّر كود ربط موبايل المحل.", false, Manifest.permission.CAMERA, 999, has(c, Manifest.permission.CAMERA)) else null,
@@ -99,6 +100,7 @@ object Setup {
             Way(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), "اختار «كل التطبيقات» من فوق، دوس على «$APP»، واختار «بدون تحسين».", SetupArt.Scene.Pick("تحسين البطارية")),
             Way(details(c), "دوس على «البطارية»، واختار «غير مقيّد»، وارجع.", SetupArt.Scene.AppInfo("البطارية")),
             last("تحسين البطارية"))
+        "brand" -> Brand.ways(details(c), Intent(Settings.ACTION_SETTINGS))
         "install" -> listOf(
             Way(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkg(c)), "فعّل المفتاح اللي جنب «السماح من هذا المصدر»، وارجع.", SetupArt.Scene.Switch("تثبيت التطبيقات غير المعروفة", "السماح من هذا المصدر")),
             Way(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES), "دوّر على «$APP» في القايمة، فعّل المفتاح، وارجع.", SetupArt.Scene.Pick("تثبيت التطبيقات غير المعروفة")),

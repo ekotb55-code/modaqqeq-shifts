@@ -149,7 +149,9 @@ object Account {
         e.apply()
         val arr = j.optJSONArray("keys")
         Store.applyManaged(c, (0 until (arr?.length() ?: 0)).map { arr!!.getJSONObject(it) })
-        if (mode(c) == "user") { Push.saveConfig(c, j.optJSONObject("push")); Push.register(c) }
+        Push.saveConfig(c, j.optJSONObject("push"))
+        if (mode(c) == "user") Push.register(c)
+        Thread { Beat.send(c.applicationContext) }.start()
         schedule(c)
         InvoiceWatch.schedule(c)
         return null

@@ -89,13 +89,19 @@ object Push {
         if (uid != null && idt != null) runCatching {
             Net.authed("${Home.FS}:commit", idt, JSONObject().put("writes", JSONArray().put(JSONObject().put("delete", docName(uid)))).toString())
         }
+        Beat.stop(c, uid, idt)
         if (init(c.applicationContext)) runCatching { FirebaseMessaging.getInstance().deleteToken() }
         prefs(c).edit().remove("savedFor").remove("savedAt").apply()
     }
 
     // إشعار وصل من السيرفر
     fun onMessage(c: Context, d: Map<String, String>) {
-        if (Account.mode(c) != "user" || !Lock.has(c)) return
+        // السيرفر بيصحّي الموبايل: ابعت المتأخر وقول إنك شغال (من غير أي حاجة تظهر)
+        if (d["type"] == "wake") { SendWorker.kick(c); Beat.send(c, true); return }
+        if (Account.mode(c) != "user") return
+        // موبايل بيستقبل تحويلات سكت: لصاحب المحل
+        if (d["type"] == "phone_silent") { Popup.notify(c, d["title"].orEmpty(), d["body"].orEmpty(), ""); return }
+        if (!Lock.has(c)) return
         when (d["type"]) {
             "close_report" -> if (closeOn(c)) Popup.closeReport(c, d["title"].orEmpty().ifBlank { "📋 تقرير وردية" }, d["body"].orEmpty(), d["shiftId"].orEmpty(), d["shopId"].orEmpty())
             "expense" -> if (expenseOn(c)) Popup.expense(c, d["title"].orEmpty().ifBlank { "🧾 مصروف جديد" }, d["body"].orEmpty(), d["shiftId"].orEmpty(), d["shopId"].orEmpty())
@@ -107,7 +113,7 @@ object Push {
 
 // بيشتغل قبل أي حاجة (حتى لو الإشعار هو اللي صحّى التطبيق): نجهّز Firebase بالبيانات المتحفوظة
 class App : android.app.Application() {
-    override fun onCreate() { super.onCreate(); runCatching { Push.init(this) } }
+    override fun onCreate() { super.onCreate(); runCatching { Push.init(this) }; runCatching { Beat.schedule(this) } }
 }
 
 class PushService : FirebaseMessagingService() {
