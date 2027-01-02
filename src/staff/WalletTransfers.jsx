@@ -5,7 +5,7 @@ import { WalletMark, useToast } from '../ui.jsx';
 import { fmt, todayKey, walletModeOf, walletHolderOf, walletVisible } from '../lib';
 import { logAct } from '../activity.js';
 import { pushEvent } from '../cloud.js';
-import { windowOf } from '../cashier/WalletIn.jsx';
+import { lateText, windowOf } from '../cashier/WalletIn.jsx';
 
 // Bank transfers to the owner's wallet (InstaPay…), for the owner and the accountant. Newest on top:
 //  · «وصلت دلوقتي»: shown to the cashiers now → can be marked «شخصي»;
@@ -94,7 +94,7 @@ export default function WalletTransfers({ shops, profile }) {
   // تحويل تاني بنفس المبلغ على نفس المحفظة في نفس الوقت تقريبًا (45 دقيقة) ومش مرفوض: ممكن يكون نفس التحويل اتسجّل مرتين
   const twin = (x) => items.some((y) => y !== x && y.wallet === x.wallet && Number(y.amount) === Number(x.amount) && !['rejected', 'personal'].includes(y.status)
     && Math.abs((y.atMs || 0) - (x.atMs || 0)) < 45 * 60000);
-  const bank = (x) => (twin(x) && !['rejected', 'personal'].includes(x.status) ? ' · ⚠️ ممكن يكون متكرر · راجع الاسم' : '') + (x.src !== 'note' ? '' : x.bankOk ? ' · ✓ رسالة البنك' : now - (x.atMs || 0) > 30 * 60000 ? ' · ⚠️ من غير رسالة بنك' : ' · مستني رسالة البنك');
+  const bank = (x) => (x.late ? ` · ⏰ وصل متأخر (التحويل ${lateText(x)})` : '') + (twin(x) && !['rejected', 'personal'].includes(x.status) ? ' · ⚠️ ممكن يكون متكرر · راجع الاسم' : '') + (x.src !== 'note' ? '' : x.bankOk ? ' · ✓ رسالة البنك' : now - (x.atMs || 0) > 30 * 60000 ? ' · ⚠️ من غير رسالة بنك' : ' · مستني رسالة البنك');
   const branches = (x) => (x.shopNames.length && shops.length > 1 ? ` · ${x.shopNames.join('، ')}` : '');
   const Row = ({ x, sub, children }) => (
     <div className={'wt-row' + (now - (x.releasedAtMs || x.atMs || 0) < 120000 ? ' wt-new' : '')}>
