@@ -18,6 +18,7 @@ class NotifListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         runCatching { activeNotifications?.forEach { handle(it, live = false) } }
+        runCatching { SendWorker.kick(this) }
     }
 
     // الأندرويد فصل القراية (التطبيق اتقفل في الخلفية مثلًا): نطلب نرجع على طول
@@ -44,7 +45,7 @@ class NotifListener : NotificationListenerService() {
         if (live && Store.seenRecently(this, sbn.packageName + "|" + text)) return
         val appName = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
         val hm = Store.hm(at)
-        conns.forEach { SendWorker.enqueue(this, it.url, Store.withTime(text, at), "إشعار $appName · جه $hm") }
+        conns.forEach { SendWorker.enqueue(this, it.url, Store.withTime(text, at), "إشعار $appName · جه $hm", at) }
     }
 }
 
@@ -66,6 +67,9 @@ class SmsReceiver : BroadcastReceiver() {
         val conns = Store.active(c).filter { conn -> conn.senders.any { s -> s.isNotBlank() && from.contains(s.trim(), ignoreCase = true) } }
         if (conns.isEmpty() || !Filter.money(text)) return
         if (Store.seenRecently(c, "sms|$text")) return
-        conns.forEach { SendWorker.enqueue(c, it.url, text, "رسالة $from") }
+        // وقت الرسالة من الشبكة (لو الموبايل كان مقفول بتبقى أقدم من دلوقتي)
+        val now = System.currentTimeMillis()
+        val at = msgs[0].timestampMillis.takeIf { it in (now - 7 * 86_400_000L)..now } ?: now
+        conns.forEach { SendWorker.enqueue(c, it.url, text, "رسالة $from", at) }
     }
 }

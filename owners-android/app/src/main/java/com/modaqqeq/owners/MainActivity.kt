@@ -160,6 +160,7 @@ class MainActivity : Activity() {
         if (zoomNow != Zoom.get(this)) { rezoom(); return }   // اتغيّر من جوه المساعد
         suReturn()
         render()
+        bg({ SendWorker.kick(this); null }) {}   // رسايل متأخرة لسه متبعتتش؟
         // المحافظ بتتحدّث لوحدها كل ما التطبيق يتفتح (لو عدّى عشر دقايق)
         if (Account.mode(this).isNotEmpty() && System.currentTimeMillis() - Account.lastSync(this) > 10 * 60_000) bg({ Account.sync(this) }) { render() }
         // أرقام الصفحة الرئيسية: لو آخر تحديث أقدم من دقيقتين
@@ -1237,6 +1238,7 @@ class MainActivity : Activity() {
                 if (x.optBoolean("bankOk")) tag("✓ البنك", "#E3F7E8", "#1B7F3B")
                 else if (now - x.optDouble("atMs") > 30 * 60_000) tag("⚠️ من غير رسالة بنك", "#FFF3D6", "#8A5A00")
             }
+            if (x.optBoolean("late")) tag("⏰ وصل متأخر · تحويل ${Store.hm(x.optDouble("lateMs").toLong())}", "#FFF3D6", "#8A5A00")
             if (twin(x) && st !in listOf("rejected", "personal")) tag("⚠️ ممكن متكرر", "#FFE3E3", "#B3261E")
             val l2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(46), dp(4), 0, 0) }
             val tagBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }

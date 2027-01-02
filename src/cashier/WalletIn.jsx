@@ -49,8 +49,8 @@ export function useWalletIn(shopId, wallets, uid) {
   useEffect(() => {
     if (!uid) return undefined;
     const t = setTimeout(() => feed(uid, 'sms', fresh.map((s) => ({
-      key: 'sms:' + s.id, emoji: '💰', color: '#7B2FBE', title: `وصل تحويل ${fmt(s.amount)} ج على ${SRC_LABEL[s.wallet] || 'المحفظة'}`,
-      body: `من ${s.fromName || 'عميل'} · لو ده عميلك أكّده من الصفحة الرئيسية`, atMs: s.atMs,
+      key: 'sms:' + s.id, emoji: '💰', color: '#7B2FBE', title: `${s.late ? 'تحويل متأخر' : 'وصل تحويل'} ${fmt(s.amount)} ج على ${SRC_LABEL[s.wallet] || 'المحفظة'}`,
+      body: `من ${s.fromName || 'عميل'} · ${s.late ? `التحويل أصلًا ${lateText(s)} · ` : ''}لو ده عميلك أكّده من الصفحة الرئيسية`, atMs: s.atMs,
     }))), 1500);
     return () => clearTimeout(t);
   }, [keys, uid]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -74,6 +74,14 @@ const when = (s) => {
   return d.toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
 };
 
+// الموبايل بعت الإشعار بعد وقته بأكتر من 10 دقايق: الساعة الأصلية (واليوم لو مش النهارده)
+export const lateText = (s) => {
+  if (!s?.late || !s.lateMs) return '';
+  const d = new Date(s.lateMs);
+  const t = d.toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? t : `${t} يوم ${d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'numeric' })}`;
+};
+
 // Dashboard card.
 export function WalletInCard({ sms, shop, shift, profile }) {
   const [open, setOpen] = useState(null);
@@ -90,6 +98,7 @@ export function WalletInCard({ sms, shop, shift, profile }) {
           <span className="lbl" style={{ flex: '1 1 160px', minWidth: 0 }}>
             <span className="small" style={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{s.fromName || 'عميل'}</span>
             <span className="tiny muted">{SRC_LABEL[s.wallet] || ''} · الساعة {when(s)}{s.fromPhone ? ` · ${s.fromPhone}` : ''}</span>
+            {s.late && <span className="badge warn" style={{ alignSelf: 'flex-start', fontSize: 11, whiteSpace: 'normal' }}>⏰ وصل متأخر · التحويل {lateText(s)}</span>}
           </span>
           <strong style={{ fontSize: 20 }}>{fmt(s.amount)} ج</strong>
           <span style={{ display: 'flex', gap: 6 }}>
@@ -112,7 +121,7 @@ export function WalletInPick({ list, onPick }) {
       <span className="small" style={{ fontWeight: 700 }}>💰 وصل لصاحب المحل · لو التحويل ده منهم دوس عليه (مش محتاج صورة)</span>
       {list.slice(0, 6).map((s) => (
         <button key={s.id} type="button" className="m-row" onClick={() => onPick(s)} style={{ padding: '8px 12px', background: '#fff', border: 0, cursor: 'pointer', textAlign: 'start', width: '100%' }}>
-          <span className="lbl"><span className="small" style={{ fontWeight: 600 }}>{s.fromName || 'عميل'}</span><span className="tiny muted">{SRC_LABEL[s.wallet] || ''} · {when(s)}{s.fromPhone ? ` · ${s.fromPhone}` : ''}</span></span>
+          <span className="lbl"><span className="small" style={{ fontWeight: 600 }}>{s.fromName || 'عميل'}</span><span className="tiny muted">{SRC_LABEL[s.wallet] || ''} · {when(s)}{s.fromPhone ? ` · ${s.fromPhone}` : ''}{s.late ? ` · ⏰ متأخر (${lateText(s)})` : ''}</span></span>
           <strong>{fmt(s.amount)} ج</strong>
         </button>
       ))}
@@ -182,6 +191,11 @@ export function ClaimModal({ s, shop, shift, profile, onClose }) {
         {s.fromPhone && <span className="small" dir="ltr" style={{ textAlign: 'end' }}>📱 {s.fromPhone}</span>}
         <span className="tiny" style={{ opacity: 0.9 }}>{[s.smsDate, s.smsTime && `الساعة ${s.smsTime}`, s.ref && `رقم العملية ${s.ref}`].filter(Boolean).join(' · ')}</span>
       </div>
+      {s.late && (
+        <div className="alert warn small" style={{ lineHeight: 1.7 }}>
+          ⏰ التحويل ده اتعمل {lateText(s)} ووصل هنا متأخر. ممكن يكون عميل وردية قبلك أو اتسجّل قبل كده، فماتأكدوش غير لو متأكد إنه عميلك إنت.
+        </div>
+      )}
       {same.length > 0 && (
         <div className="alert warn small" style={{ lineHeight: 1.7 }}>
           ⚠️ إنت أكّدت تحويل بنفس المبلغ قبل كده في الوردية دي{same[0].smsName ? ` (من ${same[0].smsName})` : ''}. اتأكد إن ده تحويل تاني فعلًا من عميل تاني، مش نفس التحويل.

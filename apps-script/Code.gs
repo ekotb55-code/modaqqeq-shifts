@@ -293,7 +293,7 @@ function cleanup() {
 // فلو قواعد Firebase مش سامحاله يشوف الوردية دي، مش هياخد الصورة.
 function doPost(e) {
   try {
-    if (e.parameter && e.parameter.k) return json_(sms_(e.parameter.k, smsText_(e)));
+    if (e.parameter && e.parameter.k) return json_(sms_(e.parameter.k, smsText_(e), e.parameter.at));
     if (e.parameter && e.parameter.a === 'personal') return json_(personalFromNote_(e.parameter.g, e.parameter.t));
     const body = JSON.parse(e.postData.contents);
     if (body.action === 'img') return json_(getImg_(body));
@@ -329,7 +329,7 @@ function doPost(e) {
 function doGet(e) {
   if (e && e.parameter && e.parameter.a === 'personal') return json_(personalFromNote_(e.parameter.g, e.parameter.t));
   if (e && e.parameter && e.parameter.a === 'allow') return json_(e.parameter.t === actToken_('allow:' + e.parameter.s + ':' + e.parameter.u) ? allowEarly_(e.parameter.s, e.parameter.u) : { ok: false, error: 'bad token' });
-  if (e && e.parameter && e.parameter.k && e.parameter.t) return json_(sms_(e.parameter.k, e.parameter.t));
+  if (e && e.parameter && e.parameter.k && e.parameter.t) return json_(sms_(e.parameter.k, e.parameter.t, e.parameter.at));
   return json_({ ok: true, app: 'modaqqeq-shifts', asst: 1, photosShared: PropertiesService.getScriptProperties().getProperty('PHOTOS_SHARED') === '1' });
 }
 
@@ -416,25 +416,42 @@ function parseAny_(text) {
 
 // رسالة واحدة في المرة: لو الإشعار ورسالة البنك وصلوا في نفس اللحظة، التاني يلاقي الأول ويكمّل عليه بدل ما يتسجّل تحويل جديد.
 // تاريخ العملية المكتوب جوه الرسالة (21-11-26 أو 21/11/2026 + الساعة) → وقت بتوقيت القاهرة. 0 لو مش واضح.
-function smsWhen_(p) {
+// فيه موبايلات بتكتب الشهر الأول (12/31/26): بنجرّب الترتيبين وناخد أقرب واحد لدلوقتي مش في المستقبل.
+function smsWhen_(p, nowMs) {
   const d = String((p && p.smsDate) || '').match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/);
   if (!d) return 0;
   let y = Number(d[3]); if (y < 100) y += 2000;
-  const mo = Number(d[2]); const da = Number(d[1]);
-  if (mo < 1 || mo > 12 || da < 1 || da > 31 || y < 2020) return 0;
   const tm = String(p.smsTime || '').match(/^(\d{1,2}):(\d{2})$/);
   const pad = function (n) { return String(n).padStart(2, '0'); };
-  try { return Utilities.parseDate(y + '-' + pad(mo) + '-' + pad(da) + ' ' + (tm ? pad(tm[1]) + ':' + tm[2] : '23:59'), 'Africa/Cairo', 'yyyy-MM-dd HH:mm').getTime(); }
-  catch (e) { return 0; }
+  const at = function (da, mo) {
+    if (mo < 1 || mo > 12 || da < 1 || da > 31 || y < 2020) return 0;
+    try { return Utilities.parseDate(y + '-' + pad(mo) + '-' + pad(da) + ' ' + (tm ? pad(tm[1]) + ':' + tm[2] : '23:59'), 'Africa/Cairo', 'yyyy-MM-dd HH:mm').getTime(); }
+    catch (e) { return 0; }
+  };
+  const max = (nowMs || Date.now()) + 24 * 3600 * 1000;
+  const c = [at(Number(d[1]), Number(d[2])), at(Number(d[2]), Number(d[1]))].filter(function (x) { return x > 0 && x <= max; });
+  return c.length ? Math.max.apply(null, c) : 0;
 }
 const OLD_SMS_MS_ = 3 * 60 * 60 * 1000; // رسالة عمليتها أقدم من 3 ساعات = «رسالة قديمة» (الموبايل بعتها متأخر)
+const LATE_MS_ = 10 * 60 * 1000;        // وصلت بعد وقتها بأكتر من 10 دقايق = «متأخرة»: بتظهر عادي بس بعلامة وتحذير
+// «at» من مدقق Owners: الساعة اللي الإشعار/الرسالة جه فيها على الموبايل. 0 لو مش موجود أو مش منطقي.
+function phoneAt_(at, nowMs) { const n = Number(at); return n > nowMs - 7 * 24 * 3600 * 1000 && n <= nowMs + 5 * 60 * 1000 ? Math.min(n, nowMs) : 0; }
 
-function sms_(key, text) {
+// نسخ «مدقق Owners» القديمة بتكتب «وقت الإشعار 15:42» من غير تاريخ: آخر مرة الساعة كانت كده
+function noteAt_(text, nowMs) {
+  const m = String(text || '').match(/وقت الإشعار (\d{1,2}:\d{2})/);
+  if (!m) return 0;
+  const on = function (ms) { return Utilities.parseDate(Utilities.formatDate(new Date(ms), 'Africa/Cairo', 'yyyy-MM-dd') + ' ' + m[1], 'Africa/Cairo', 'yyyy-MM-dd HH:mm').getTime(); };
+  const t = on(nowMs);
+  return t <= nowMs + 5 * 60 * 1000 ? Math.min(t, nowMs) : on(nowMs - 24 * 3600 * 1000);
+}
+
+function sms_(key, text, at) {
   const lock = LockService.getScriptLock();
   try { lock.waitLock(25000); } catch (e) { /* busy: go on anyway */ }
-  try { return smsOne_(key, text); } finally { try { lock.releaseLock(); } catch (e) { /* ignore */ } }
+  try { return smsOne_(key, text, at); } finally { try { lock.releaseLock(); } catch (e) { /* ignore */ } }
 }
-function smsOne_(key, text) {
+function smsOne_(key, text, at) {
   if (!/^[a-z0-9]{10,40}$/.test(String(key))) return { ok: false, error: 'bad key' };
   const kr = req_('get', FS + '/smsKeys/' + key);
   if (kr.code !== 200) return { ok: false, error: 'bad key' };
@@ -453,40 +470,62 @@ function smsOne_(key, text) {
   if (!okMsg) return { ok: true, skipped: true };
   const now = new Date();
   // رسالة قديمة وصلت متأخر: متتحسبش على الوردية اللي شغالة دلوقتي
-  const whenMs = smsWhen_(p);
+  const nowMs = now.getTime();
+  const whenMs = smsWhen_(p, nowMs);
+  const phoneMs = phoneAt_(at, nowMs);
+  // وقت التحويل الحقيقي: وقت وصوله على الموبايل، ولو مش معروف (نسخة قديمة من التطبيق) الوقت المكتوب في الرسالة
+  const evMs = phoneMs || noteAt_(p.text, nowMs) || (whenMs > 0 && whenMs <= nowMs && p.smsTime ? whenMs : nowMs);
+  const firstMs = whenMs > 0 && p.smsTime ? Math.min(evMs, whenMs) : evMs;
+  const late = nowMs - firstMs > LATE_MS_;
   const old = whenMs > 0 && now.getTime() - whenMs > OLD_SMS_MS_;
   const home = shopMode ? k.shopId : ((k.shopIds && k.shopIds[0]) || k.shopId);
   // إشعار انستاباي بيوصل أسرع بس من غير رقم عملية، والرسالة النصية بتيجي بعده فيها رقم العملية.
   // الاتنين يبقوا تحويل واحد: اللي ييجي التاني يكمّل على الأول (نفس المحفظة ونفس المبلغ في آخر 45 دقيقة)، بالترتيب.
   // الإشعار فيه عنوان انستاباي (xxx@instapay) ومفيهوش رقم عملية؛ رسالة من غير رقم عملية ومن غير عنوان = رسالة بنك عادية (زي الأول)
   const isNote = !p.ref && /[a-z0-9._-]@[a-z]/i.test(p.text);
-  if (isNote && !old) {
-    // MacroDroid ممكن يبعت نفس الإشعار مرتين ورا بعض — ده بس اللي نعتبره تكرار؛ نفس المبلغ من نفس الشخص بعد كده = تحويل جديد
-    const ck = 'n:' + key + ':' + md5_(p.text);
-    const cache = CacheService.getScriptCache();
+  const cache = CacheService.getScriptCache();
+  let ck = '', refId = '';
+  // بنعلّم «وصلت قبل كده» بعد ما التحويل يتسجّل بس: لو التسجيل فشل (حد جوجل أو النت)، المحاولة اللي بعدها تتسجّل ومتضيعش.
+  const arrived = function () {
+    if (refId) req_('post', FS + '/smsRefs?documentId=' + refId, { fields: toFields_({ atMs: nowMs }) });
+    else if (phoneMs) cache.put(ck, '1', 21600);
+  };
+  if (isNote) {
+    // MacroDroid ممكن يبعت نفس الإشعار مرتين ورا بعض — ده بس اللي نعتبره تكرار؛ نفس المبلغ من نفس الشخص بعد كده = تحويل جديد.
+    // مدقق Owners بيبعت وقت الإشعار (at)، فنفس الإشعار لو اتبعت تاني (إعادة محاولة) بنعرفه مهما عدّى وقت.
+    ck = 'n:' + key + ':' + (phoneMs ? phoneMs + ':' : '') + md5_(p.text);
     if (cache.get(ck)) return { ok: true, dup: true };
-    cache.put(ck, '1', 30);
-    const mate = mateOf_(home, wallet, p, now, 'sms');
-    if (mate) { patchGroup_(mate, { noteSeen: true, fromIpa: p.fromName || '' }); return { ok: true, matched: true }; }
+    if (!phoneMs) cache.put(ck, '1', 30);
+    const mate = mateOf_(nearIn_(home, wallet, p, now, evMs), 'sms');
+    if (mate) { patchGroup_(mate, { noteSeen: true, fromIpa: p.fromName || '' }); arrived(); return { ok: true, matched: true }; }
   } else {
     // نفس الرسالة وصلت مرتين؟ (برقم العملية، ولو البرنامج ماقراهوش: بنص الرسالة)
-    if (req_('post', FS + '/smsRefs?documentId=' + encodeURIComponent(key + '_' + (p.ref || 't' + md5_(p.text))), { fields: toFields_({ atMs: now.getTime() }) }).code === 409) return { ok: true, dup: true };
-    const mate = old ? null : mateOf_(home, wallet, p, now, 'note');
+    refId = encodeURIComponent(key + '_' + (p.ref || 't' + md5_(p.text)));
+    if (req_('get', FS + '/smsRefs/' + refId).code === 200) return { ok: true, dup: true };
+    const near = nearIn_(home, wallet, p, now, evMs);
+    // إشعار البرنامج بييجي أحيانًا مقطوع (رقم العملية ناقص) والرسالة كاملة: نفس المبلغ ونفس الرصيد بعدها = نفس التحويل
+    if (twinSms_(near, p)) { arrived(); return { ok: true, dup: true }; }
+    const mate = mateOf_(near, 'note');
     if (mate) {
       patchGroup_(mate, { ref: p.ref || '', fromName: p.fromName || mate.fromName || '', fromIpa: mate.fromName || '', fromPhone: p.fromPhone || mate.fromPhone || '', smsDate: p.smsDate, smsTime: p.smsTime,
-        balance: p.balance, charge: p.charge || 0, smsText: p.text, bankOk: true, bankAtMs: now.getTime() });
+        balance: p.balance, charge: p.charge || 0, smsText: p.text, bankOk: true, bankAtMs: nowMs });
+      arrived();
       return { ok: true, matched: true };
     }
   }
-  const refKey = p.ref || (isNote ? 'n' + now.getTime().toString(36) + md5_(p.text).slice(0, 6) : md5_(p.text));
+  const refKey = p.ref || (isNote ? 'n' + (phoneMs || nowMs).toString(36) + md5_(p.text).slice(0, 6) : md5_(p.text));
   const base = { wallet: wallet, dir: p.dir, amount: p.amount, charge: p.charge || 0, balance: p.balance, fromName: p.fromName, fromPhone: p.fromPhone, ref: p.ref, smsDate: p.smsDate, smsTime: p.smsTime, text: p.text,
     src: isNote ? 'note' : 'sms', bankOk: !isNote, atMs: now.getTime(), day: Utilities.formatDate(now, 'Africa/Cairo', 'yyyy-MM-dd') };
   if (old) { base.old = true; base.smsAtMs = whenMs; }
+  base.evAtMs = evMs;
+  if (late) { base.late = true; base.lateMs = firstMs; }
+  const lateTxt = late ? '⏰ متأخر: التحويل الساعة ' + hmLate_(firstMs, nowMs) + ' ووصل دلوقتي · راجعه قبل ما تأكده' : '';
   if (shopMode) base.group = key + '_' + refKey;
   if (shopMode) {
     const r0 = req_('post', FS + '/walletIn?documentId=' + encodeURIComponent(k.shopId + '_' + refKey), { fields: toFields_(Object.assign({ shopId: k.shopId, status: old ? 'ignored' : 'auto' }, base)) });
-    if (r0.code === 409) return { ok: true, dup: true };
-    return r0.code === 200 ? { ok: true } : { ok: false, error: 'save ' + r0.code };
+    if (r0.code !== 200 && r0.code !== 409) return { ok: false, error: 'save ' + r0.code };
+    arrived();
+    return r0.code === 409 ? { ok: true, dup: true } : { ok: true };
   }
   // «بتروح لصاحب المحل»: one copy per branch of this account; one lock (smsLocks/group) so only one cashier takes it.
   // Bigger than the limit → not for the cashiers: the owner / accountant decide in «التحويلات».
@@ -503,34 +542,48 @@ function smsOne_(key, text) {
   base.holder = k.holder || '';
   const shopIds = (k.shopIds && k.shopIds.length ? k.shopIds : [k.shopId]).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
   const group = key + '_' + refKey;
-  let saved = 0;
+  let saved = 0, failed = 0;
   shopIds.forEach(function (sid) {
     const r = req_('post', FS + '/walletIn?documentId=' + encodeURIComponent(sid + '_' + refKey), { fields: toFields_(Object.assign({ shopId: sid, group: group, status: big ? 'big' : 'new' }, base)) });
-    if (r.code === 200) saved++;
+    if (r.code === 200) saved++; else if (r.code !== 409) failed = r.code;
   });
+  if (!saved && failed) return { ok: false, error: 'save ' + failed }; // متسجّلش: الموبايل يحاول تاني
+  arrived();
   if (!saved) return { ok: true, dup: true }; // نفس الرسالة وصلت مرتين
   // صاحب المحل: إشعار لكل تحويل، فيه زرار «شخصي» يشيله من عند الكاشيرية من غير ما يفتح التطبيق (أندرويد).
   // sms_big القديم بقى جوّه الإشعار ده.
   const actUrl = ScriptApp.getService().getUrl() + '?a=personal&g=' + encodeURIComponent(group) + '&t=' + actToken_(group);
   req_('post', FS + '/outbox', { fields: toFields_({ type: 'sms_owner', holder: k.holder || '', shopId: shopIds[0], shiftId: '', to: 'staff', toUid: '', byUid: '', atMs: now.getTime(), go: 'wallet', actUrl: g.personal ? actUrl : '',
-    title: (old ? '🕓 رسالة قديمة (' + p.smsDate + ') ' : big ? '⚠️ تحويل كبير ' : '💰 وصل ') + p.amount + ' ج' + (p.fromName ? ' من ' + p.fromName : ''),
-    body: old ? 'العملية دي من يوم ' + p.smsDate + ' والموبايل بعتها متأخر · مش ظاهرة للكاشير · قرر من «التحويلات»' : big ? 'أكبر من الحد · مش ظاهر للكاشير · ابعته للكاشير من «التحويلات» أو دوس «شخصي»' : (g.personal ? 'ظاهر للكاشيرية دلوقتي · لو بتاعك إنت دوس «شخصي»' : 'ظاهر للكاشيرية دلوقتي') }) });
+    title: (old ? '🕓 رسالة قديمة (' + p.smsDate + ') ' : big ? '⚠️ تحويل كبير ' : late ? '⏰ تحويل متأخر ' : '💰 وصل ') + p.amount + ' ج' + (p.fromName ? ' من ' + p.fromName : ''),
+    body: old ? 'العملية دي من يوم ' + p.smsDate + ' والموبايل بعتها متأخر · مش ظاهرة للكاشير · قرر من «التحويلات»' : (lateTxt ? lateTxt + ' · ' : '') + (big ? 'أكبر من الحد · مش ظاهر للكاشير · ابعته للكاشير من «التحويلات» أو دوس «شخصي»' : (g.personal ? 'ظاهر للكاشيرية دلوقتي · لو بتاعك إنت دوس «شخصي»' : 'ظاهر للكاشيرية دلوقتي')) }) });
   shopIds.forEach(function (sid) {
     if (big) return;
     const ev = big
       ? { type: 'sms_big', holder: k.holder || '', shopId: sid, shiftId: '', to: 'staff', toUid: '', byUid: '', atMs: now.getTime(), title: '⚠️ تحويل كبير ' + p.amount + ' ج', body: (p.fromName ? 'من ' + p.fromName + ' · ' : '') + 'أكبر من الحد · مش هيظهر للكاشير إلا لو بعته من «التحويلات»' }
-      : { type: 'sms', shopId: sid, shiftId: '', to: 'shopCashiers', toUid: '', byUid: '', atMs: now.getTime(), title: '💰 وصل تحويل ' + p.amount + ' ج', body: (p.fromName ? 'من ' + p.fromName + ' · ' : '') + (base.windowMin ? 'لو ده عميلك أكّده في التطبيق خلال ' + base.windowMin + ' دقيقة' : 'لو ده عميلك أكّده في التطبيق') };
+      : { type: 'sms', shopId: sid, shiftId: '', to: 'shopCashiers', toUid: '', byUid: '', atMs: now.getTime(), title: (late ? '⏰ تحويل متأخر ' : '💰 وصل تحويل ') + p.amount + ' ج', body: (p.fromName ? 'من ' + p.fromName + ' · ' : '') + (lateTxt ? lateTxt : base.windowMin ? 'لو ده عميلك أكّده في التطبيق خلال ' + base.windowMin + ' دقيقة' : 'لو ده عميلك أكّده في التطبيق') };
     req_('post', FS + '/outbox', { fields: toFields_(ev) });
   });
   // تطبيق «مدقق Owners» بيعرض شباك عايم بالتحويل وزرار «شخصي»
   const WL = WALLET_NAMES_;
-  return { ok: true, popup: { amount: p.amount, from: p.fromName || '', wallet: WL[wallet] || wallet, big: !!big, actUrl: g.personal ? actUrl : '' } };
+  return { ok: true, popup: { amount: p.amount, from: p.fromName || '', wallet: WL[wallet] || wallet, big: !!big, late: late ? hmLate_(firstMs, nowMs) : '', actUrl: g.personal ? actUrl : '' } };
+}
+// «15:17»، ولو من يوم تاني «15:17 يوم 1/1»
+function hmLate_(ms, nowMs) {
+  const d = new Date(ms), f = function (x, k) { return Utilities.formatDate(x, 'Africa/Cairo', k); };
+  return f(d, 'HH:mm') + (f(d, 'yyyy-MM-dd') === f(new Date(nowMs), 'yyyy-MM-dd') ? '' : ' يوم ' + f(d, 'd/M'));
 }
 function md5_(t) { return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(t)).map(function (b) { return ((b + 256) % 256).toString(16).padStart(2, '0'); }).join('').slice(0, 16); }
-// أقدم تحويل لسه مستني نصّه التاني: من «src» التاني، نفس المحفظة ونفس المبلغ، في آخر 45 دقيقة
-function mateOf_(shopId, wallet, p, now, src) {
-  const days = [Utilities.formatDate(now, 'Africa/Cairo', 'yyyy-MM-dd')];
-  if (Number(Utilities.formatDate(now, 'Africa/Cairo', 'H')) < 1) days.push(Utilities.formatDate(new Date(now.getTime() - 3600 * 1000), 'Africa/Cairo', 'yyyy-MM-dd'));
+// تحويلات المحفظة دي من يوم العملية لحد النهارده (رسالة متأخرة ممكن نصّها التاني يكون اتسجّل امبارح) — آخر 3 أيام بالكتير
+const evOf_ = function (x) { return Number(x.evAtMs || x.atMs || 0); };
+const NEAR_MS_ = 45 * 60 * 1000;
+function nearIn_(shopId, wallet, p, now, evMs) {
+  const key = function (ms) { return Utilities.formatDate(new Date(ms), 'Africa/Cairo', 'yyyy-MM-dd'); };
+  const days = [];
+  for (let ms = Math.max(evMs - NEAR_MS_, now.getTime() - 3 * 24 * 3600 * 1000); ; ms += 12 * 3600 * 1000) {
+    const k = key(Math.min(ms, now.getTime()));
+    if (days.indexOf(k) < 0) days.push(k);
+    if (ms >= now.getTime()) break;
+  }
   let list = [];
   days.forEach(function (day) {
     const r = req_('post', FS + ':runQuery', { structuredQuery: { from: [{ collectionId: 'walletIn' }], where: { compositeFilter: { op: 'AND', filters: [
@@ -538,13 +591,25 @@ function mateOf_(shopId, wallet, p, now, src) {
       { fieldFilter: { field: { fieldPath: 'day' }, op: 'EQUAL', value: { stringValue: day } } }] } } } });
     list = list.concat((r.json || []).filter(function (x) { return x.document; }).map(function (x) { const f = fields_(x.document); f.name = x.document.name; return f; }));
   });
-  const since = now.getTime() - 45 * 60 * 1000;
-  const cands = list.filter(function (x) {
-    if (x.wallet !== wallet || x.dir !== p.dir || Number(x.amount) !== Number(p.amount) || (x.atMs || 0) < since) return false;
+  return list.filter(function (x) { return x.wallet === wallet && x.dir === p.dir && Number(x.amount) === Number(p.amount) && Math.abs(evOf_(x) - evMs) <= NEAR_MS_; })
+    .sort(function (a, b) { return evOf_(a) - evOf_(b); });
+}
+// أقدم تحويل لسه مستني نصّه التاني: من «src» التاني، نفس المحفظة ونفس المبلغ، في حدود 45 دقيقة من وقت العملية نفسها (مش وقت الوصول)
+function mateOf_(near, src) {
+  return near.filter(function (x) {
     if (src === 'note') return x.src === 'note' && !x.bankOk;   // رسالة البنك بتدوّر على إشعار من غير رسالة
     return x.src === 'sms' && !x.noteSeen;                      // إشعار متأخر بيدوّر على رسالة من غير إشعار
-  }).sort(function (a, b) { return (a.atMs || 0) - (b.atMs || 0); });
-  return cands[0] || null;
+  })[0] || null;
+}
+// نفس رسالة البنك اتسجّلت قبل كده: نفس رقم العملية، أو رقم مقطوع منه (أو ناقص خالص) ونفس المبلغ ونفس الرصيد بعدها
+function twinSms_(near, p) {
+  const bal = function (v) { return v === null || v === undefined || v === '' ? null : Number(v); };
+  return near.some(function (x) {
+    const r = String(x.ref || ''), q = String(p.ref || '');
+    if (r && r === q) return true;
+    if (bal(p.balance) === null || bal(x.balance) !== bal(p.balance)) return false;
+    return r.indexOf(q) === 0 || q.indexOf(r) === 0;
+  });
 }
 // ───────── تطبيق «مدقق Owners» بيجيب محافظه لوحده ─────────
 // كل محفظة في الإعدادات ليها «مع مين؟»: موبايل المحل ('shop') أو أكونت شخص (uid).
